@@ -80,7 +80,7 @@ jobs:
         run: rm -f android/key.properties android/app/release-keystore.jks android/release-certificate.der
 
       - name: 保存已验证产物
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-${{ github.ref_name }}
           path: build/release-assets/
@@ -140,7 +140,7 @@ jobs:
         run: ./tool/package_windows.ps1
 
       - name: 保存已验证 Windows 产物
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-release-${{ github.ref_name }}
           path: build/windows-release-assets/
@@ -176,7 +176,7 @@ jobs:
           UPDATE_PUBLIC_KEY_JSON: ${{ vars.UPDATE_PUBLIC_KEY_JSON }}
         run: python3 tool/release_macos.py package --assets build/macos-release-assets
       - name: 保存 macOS 产物
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: macos-release-${{ github.ref_name }}
           path: build/macos-release-assets/
@@ -214,7 +214,7 @@ jobs:
       - name: 校验并打包完整 IPA
         run: python3 tool/release_ios.py package
       - name: 保存未签名 iOS 产物
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-unsigned-${{ github.ref_name }}
           path: build/ios-release-assets/
