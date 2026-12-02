@@ -461,6 +461,9 @@ void main() {
     'ci.yml': ci,
     'release.yml': release,
     'ios-release.yml': ios,
+    'issue-triage.yml':
+        loadYaml(File('.github/workflows/issue-triage.yml').readAsStringSync())
+            as YamlMap,
   };
   final shaPinned = RegExp(
     r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-fA-F]{40}$',

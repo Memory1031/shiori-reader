@@ -1,0 +1,11 @@
+name: 功能建议 / Feature request
+description: 告诉我们你想完成什么，以及现在遇到的困难。
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 使用场景与建议
+      placeholder: 你想完成什么？现在有什么不方便？希望 Shiori 怎么做？
+    validations:
+      required: true

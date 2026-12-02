@@ -6,6 +6,7 @@
 | --- | --- |
 | PR、推送 main / develop、手动 CI | [ci.yml](../.github/workflows/ci.yml)：质量检查 |
 | 推送 `v*` tag | [release.yml](../.github/workflows/release.yml)：并行构建签名 APK、Windows Setup / ZIP、macOS DMG与 iOS 未签名 IPA，四者通过后统一创建 / 更新 GitHub Release |
+| 新建 Issue | [issue-triage.yml](../.github/workflows/issue-triage.yml)：按表单字段贴标签；空白反馈或缺少信息的表单收到一次固定追问，不自动关闭 |
 
 日常 CI 负责质量检查，tag 工作流负责应用构建与发布。
 

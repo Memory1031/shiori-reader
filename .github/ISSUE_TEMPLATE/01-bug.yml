@@ -1,0 +1,50 @@
+name: 问题反馈 / Bug report
+description: 报告崩溃、导入失败、阅读异常等问题。
+labels: [bug]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options: [Android, iOS, Windows, macOS, 其他或不确定]
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统版本
+      placeholder: 例如 iPhone 15 / iOS 26.1
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Shiori 版本
+      description: 在「设置 → 关于与更新」查看。
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及功能
+      options: [导入书籍, 阅读器, 书架, 搜索, 其他或不确定]
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: 书籍格式
+      description: 导入问题请填写；非书籍相关问题可留空。
+      options: [EPUB, TXT, 其他或不确定]
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤与实际结果
+      placeholder: 从哪个入口开始？依次做了什么？看到什么报错，或本来期待发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或报错
+      description: 可粘贴截图或错误文字。请先遮住个人信息，不要上传私人书籍文件。
