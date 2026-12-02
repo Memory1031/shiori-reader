@@ -13,7 +13,7 @@ body:
     id: device
     attributes:
       label: 设备与系统版本
-      placeholder: 例如 iPhone 15 / iOS 26.1
+      placeholder: 例如 iPhone 15 / iOS 26.1、小米 14 / Android 15、Windows 11
     validations:
       required: true
   - type: input
@@ -40,11 +40,22 @@ body:
     id: reproduction
     attributes:
       label: 复现步骤与实际结果
-      placeholder: 从哪个入口开始？依次做了什么？看到什么报错，或本来期待发生什么？
+      placeholder: 例如：在书架点击「导入」→ 选择某本 EPUB → 弹出报错或没有反应。如果有报错文字，请一并写上。
     validations:
       required: true
   - type: textarea
     id: screenshots
     attributes:
       label: 截图或报错
-      description: 可粘贴截图或错误文字。请先遮住个人信息，不要上传私人书籍文件。
+      description: 可粘贴截图或错误文字。请先遮住个人信息。
+  - type: upload
+    id: reproduction-file
+    attributes:
+      label: 复现文件
+      description: >-
+        如果只有特定文件会触发问题，欢迎上传（方便的话可以删减到仍能复现的片段）。
+        TXT 可直接上传；EPUB 请压缩成 ZIP 再上传，不要直接改扩展名。
+        注意：附件公开可见，请勿上传含隐私或不便公开的书籍文件。
+    validations:
+      required: false
+      accept: '.txt,.zip'

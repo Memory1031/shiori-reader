@@ -28,8 +28,9 @@ def triage(body, existing_labels):
 
     if not body:
         return [], [
-            "设备与系统版本、Shiori 版本、复现步骤与实际结果",
-            "如果是导入问题，请注明书籍格式（EPUB / TXT）",
+            "设备与系统版本（例如 iPhone 15 / iOS 26.1、Windows 11）",
+            "Shiori 版本（可在「设置 → 关于与更新」查看）",
+            "复现步骤与实际结果（如果是导入问题，请顺便注明书籍格式 EPUB / TXT）",
         ]
     if not fields.keys() & {"平台", "设备与系统版本", "Shiori 版本", "涉及功能", "复现步骤与实际结果"}:
         # Free-form reports with details stay in human triage; don't guess.
@@ -42,7 +43,7 @@ def triage(body, existing_labels):
         if not filled(field)
     ]
     if fields.get("涉及功能") == "导入书籍" and not filled("书籍格式"):
-        missing.append("书籍格式（EPUB / TXT；不确定也可以注明）")
+        missing.append("书籍格式（EPUB / TXT，不确定也可说明）")
     return [label for label in labels if label and label not in existing_labels], missing
 
 
@@ -67,7 +68,7 @@ def handle(issue):
         items = "\n".join(f"- {item}" for item in missing)
         gh(
             "issue", "comment", number, "--body",
-            f"{MARKER}\n感谢反馈！为了定位问题，请补充：\n\n{items}\n\n"
+            f"{MARKER}\n感谢反馈！为了方便排查，请帮忙补充以下信息：\n\n{items}\n\n"
             "如果有报错截图，也欢迎附上；请先遮住个人信息。",
         )
 
