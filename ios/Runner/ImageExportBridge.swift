@@ -24,7 +24,7 @@ struct ImageExportPhotos {
 /// Retained by AppDelegate. Each request keeps its staging file borrowed until
 /// Photos or the document picker has finished consuming it.
 final class ImageExportBridge: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
-  private weak var host: UIViewController?
+  weak var host: UIViewController?
   private let photoLibrary: ImageExportPhotos
   private let temporary: URL
   private let channel: FlutterMethodChannel
@@ -38,7 +38,7 @@ final class ImageExportBridge: NSObject, UIDocumentPickerDelegate, UIAdaptivePre
     var picker: UIDocumentPickerViewController?
     init(id: String, result: @escaping FlutterResult) { self.id = id; self.result = result }
   }
-  init(messenger: FlutterBinaryMessenger, host: UIViewController,
+  init(messenger: FlutterBinaryMessenger, host: UIViewController? = nil,
        photos: ImageExportPhotos = .live,
        temporary: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]) {
     self.host = host

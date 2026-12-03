@@ -71,9 +71,13 @@ APK 校验固定使用 runner 预装的 Build Tools **35.0.0**，发布构建前
 
 参考：[apksigner](https://developer.android.com/tools/apksigner)、[GitHub job 权限](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)。
 
+## iOS 发布工具链
+
+AltStore 和 TestFlight 都使用 `xcode-27` runner，通过[共用构建步骤](../.github/actions/setup-ios-build/action.yml)固定 Xcode 27.2、校验 iOS SDK 至少为 27，并使用 `.fvmrc` 固定的 Flutter 和锁定依赖。两个渠道共用同一套 iOS 应用生命周期，最低运行版本保持 iOS 15。[Apple 上传要求](https://developer.apple.com/app-store/submitting/)
+
 ## iOS AltStore 兼容 IPA
 
-`release.yml` 的 `ios-altstore` job 使用 `macos-15`、明确选择 Xcode 26.3 和固定 Flutter；严格安装锁定依赖，校验 tag / pubspec 后，将发布身份和公开的 `UPDATE_PUBLIC_KEY_JSON` 写入 `assets/release/build-info.json`，以 `lib/main.dart` 执行未签名构建，并传入 `SHIORI_DISTRIBUTION=direct`。不读取 Apple Secrets、不调用签名准备脚本，也不修改官方 Team、Bundle ID 或 ShareExtension 配置。独立签名流程传入 `SHIORI_DISTRIBUTION=testFlight`，由 TestFlight 提供更新。
+`release.yml` 的 `ios-altstore` job 校验 tag / pubspec 后，将发布身份和公开的 `UPDATE_PUBLIC_KEY_JSON` 写入 `assets/release/build-info.json`，以 `lib/main.dart` 执行未签名构建，并传入 `SHIORI_DISTRIBUTION=direct`。不读取 Apple Secrets、不调用签名准备脚本，也不修改官方 Team、Bundle ID 或 ShareExtension 配置。
 
 `tool/release_ios.py package-release` 在临时目录生成未签名中间包，再对主应用和分享扩展做带 App Group 权限声明的 ad-hoc 签名。构建 job 校验签名和权限，不使用开发者证书或描述文件。只上传 AltStore 兼容 IPA 与内部回执；发布前再次核对平台、版本、包结构和摘要。继续使用草稿上传、相同附件幂等补齐及禁止覆盖规则。
 
@@ -81,9 +85,7 @@ APK 校验固定使用 runner 预装的 Build Tools **35.0.0**，发布构建前
 
 ## iOS TestFlight 发布
 
-签名构建显式选择 runner 上的 Xcode 26.3，并在安装依赖前验证 iOS SDK 主版本至少为 26，避免默认 Xcode 变化或旧 SDK 到上传阶段才失败。最低运行系统仍由 deployment target 决定，不随构建 SDK 提高到 iOS 26。要求来源：[Apple 上传要求](https://developer.apple.com/news/upcoming-requirements/)。
-
-工作流：[`.github/workflows/ios-release.yml`](../.github/workflows/ios-release.yml)。推送 `v*` tag 时与 Android 发布并行，在 macOS runner 上构建签名 IPA 并上传 App Store Connect（TestFlight）。手动入口只做签名构建冒烟（不上传 ASC，且无标签上下文时跳过版本预检）。质量检查不在发布工作流重复；tag 与 pubspec 版本一致性复用 `release_android.py version` 预检（仅 tag 触发时执行）。
+工作流：[`.github/workflows/ios-release.yml`](../.github/workflows/ios-release.yml)。推送 `v*` tag 时与 GitHub Release 并行，以 `SHIORI_DISTRIBUTION=testFlight` 构建签名 IPA 并上传 App Store Connect。手动入口只做签名构建冒烟（不上传 ASC，且无标签上下文时跳过版本预检）。质量检查不在发布工作流重复；tag 与 pubspec 版本一致性复用 `release_android.py version` 预检（仅 tag 触发时执行）。
 
 签名链路：分发证书 p12 导入临时钥匙串；`tool/ios_release_signing.py` 用 App Store Connect API 密钥按该证书查找或创建 Runner 和 ShareExtension 各自的 App Store profile，核对 Bundle ID、App Group、证书和有效期后安装到 runner。脚本仅在 CI 工作副本中将两个 target 的 Release archive 改为手动 Apple Distribution 签名，并生成含两份 profile 映射的导出配置；archive / export 不启用 Xcode 自动更新签名，因此不会请求 Development 证书。仓库工程的 Debug 和本地 Xcode 自动开发签名保持原样。导出配置基础文件为 [`ios/ExportOptions.plist`](../ios/ExportOptions.plist)，teamID 与工程 `DEVELOPMENT_TEAM` 一致（个人团队）。共 5 个 secrets：
 

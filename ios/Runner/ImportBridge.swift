@@ -13,9 +13,8 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
   private var copying = false
   private var deferredError: String?
   private let inboxes = AppImportInboxes()
-  init(messenger: FlutterBinaryMessenger, host: UIViewController) {
+  init(messenger: FlutterBinaryMessenger) {
     super.init()
-    self.host = host
     FlutterMethodChannel(name: "dev.shiori.reader/import", binaryMessenger: messenger)
       .setMethodCallHandler { [weak self] call, result in
         self?.handle(call, result)
@@ -129,8 +128,8 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
     activePicker = nil
     receive(urls, picked: true)
   }
-  func receive(_ url: URL, picked: Bool = false) {
-    receive([url], picked: picked)
+  func receive(_ urls: [URL]) {
+    receive(urls, picked: false)
   }
   private func receive(_ urls: [URL], picked: Bool) {
     guard !copying && (picked || pickerResult == nil) else {

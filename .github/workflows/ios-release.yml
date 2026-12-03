@@ -17,41 +17,17 @@ concurrency:
   group: ios-release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  # 必须与 .fvmrc 和 pubspec.yaml 的 Flutter 约束保持一致
-  FLUTTER_VERSION: 3.38.10
-  # pubspec.lock 记录此镜像；源地址不同也会导致严格锁定校验失败。
-  PUB_HOSTED_URL: https://pub.flutter-io.cn
-
 jobs:
   ios-release:
     name: iOS 签名构建并上传 TestFlight
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: 选择 Xcode 26.3 并检查上传 SDK
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
-          xcodebuild -version
-          SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
-          echo "iOS SDK: $SDK_VERSION"
-          if [ "${SDK_VERSION%%.*}" -lt 26 ]; then
-            echo "::error::App Store Connect 要求 iOS 26 SDK 或更高版本。"
-            exit 1
-          fi
-
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: 安装依赖
-        run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/setup-ios-build
 
       # 与 Android 共用的 tag / pubspec 版本一致性预检；手动冒烟无标签上下文，跳过。
       - name: 版本一致性检查

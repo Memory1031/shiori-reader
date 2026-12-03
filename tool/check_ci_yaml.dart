@@ -197,13 +197,10 @@ void main() {
   final unsignedCommands = unsignedSteps
       .map((s) => s['run']?.toString() ?? '')
       .join('\n');
-  if (unsigned['runs-on'] != 'macos-15' || unsigned['needs'] != null) {
+  if (unsigned['needs'] != null) {
     throw StateError('AltStore iOS must build independently on a macOS runner');
   }
   for (final required in [
-    '/Applications/Xcode_26.3.app/Contents/Developer',
-    'flutter pub get --enforce-lockfile',
-    'git diff --exit-code -- pubspec.lock',
     'release_android.py version',
     'flutter build ios --release --no-codesign --no-pub --target lib/main.dart',
     'update_manifest.py identity',
@@ -343,6 +340,45 @@ void main() {
     throw StateError('iOS release must contain only the release job');
   }
   final iosSteps = iosJobs['ios-release']['steps'] as YamlList;
+  const iosSetupPath = './.github/actions/setup-ios-build';
+  for (final job in [unsigned, iosJobs['ios-release'] as YamlMap]) {
+    final steps = job['steps'] as YamlList;
+    if (job['runs-on'] != 'xcode-27' ||
+        steps.length < 2 ||
+        steps[1]['uses'] != iosSetupPath ||
+        steps[1]['if'] != null) {
+      throw StateError('Both iOS releases must use the shared Xcode 27 setup');
+    }
+  }
+  final iosSetup =
+      loadYaml(File('$iosSetupPath/action.yml').readAsStringSync()) as YamlMap;
+  final iosSetupSteps = iosSetup['runs']['steps'] as YamlList;
+  if (!iosSetupSteps.any(
+        (step) => (step['run']?.toString() ?? '').contains(
+          'xcrun --sdk iphoneos --show-sdk-version',
+        ),
+      ) ||
+      !iosSetupSteps.any(
+        (step) =>
+            (step['uses']?.toString() ?? '').startsWith(
+              'subosito/flutter-action@',
+            ) &&
+            step['with']?['flutter-version-file'] == '.fvmrc',
+      ) ||
+      !iosSetupSteps.any(
+        (step) =>
+            (step['run']?.toString() ?? '').contains(
+              'flutter pub get --enforce-lockfile',
+            ) &&
+            (step['run']?.toString() ?? '').contains(
+              'git diff --exit-code -- pubspec.lock',
+            ),
+      ) ||
+      iosSetup.toString().contains('secrets.')) {
+    throw StateError(
+      'iOS setup must verify SDK and dependencies without signing',
+    );
+  }
   if (!iosSteps.any(
     (step) => (step['run']?.toString() ?? '').contains(
       'flutter build ios --config-only --no-codesign --no-pub --dart-define=SHIORI_DISTRIBUTION=testFlight',
@@ -468,6 +504,28 @@ void main() {
   final shaPinned = RegExp(
     r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-fA-F]{40}$',
   );
+  void checkActions(YamlList steps, String scope) {
+    for (final step in steps) {
+      final stepMap = step as YamlMap;
+      final uses = stepMap['uses']?.toString() ?? '';
+      if (uses.isEmpty || uses.startsWith('./')) continue;
+      // Mutable refs (@v4, @main) let a moved tag change the code CI runs.
+      if (!shaPinned.hasMatch(uses)) {
+        throw StateError(
+          'External action must be pinned to a full 40-hex commit SHA '
+          '($scope): $uses',
+        );
+      }
+      if (uses.startsWith('actions/checkout@') &&
+          (stepMap['with'] as YamlMap?)?['persist-credentials'] != false) {
+        throw StateError(
+          'actions/checkout must disable persist-credentials ($scope): $uses',
+        );
+      }
+    }
+  }
+
+  checkActions(iosSetupSteps, iosSetupPath);
   for (final entry in workflows.entries) {
     // pull_request_target runs workflow code from the target branch with
     // base-repo context; fork PRs must only use the plain pull_request CI.
@@ -477,25 +535,7 @@ void main() {
     for (final job in (entry.value['jobs'] as YamlMap).values) {
       final jobMap = job as YamlMap;
       if (jobMap['uses'] != null) continue;
-      for (final step in jobMap['steps'] as YamlList) {
-        final stepMap = step as YamlMap;
-        final uses = stepMap['uses']?.toString() ?? '';
-        if (uses.isEmpty || uses.startsWith('./')) continue;
-        // Mutable refs (@v4, @main) let a moved tag change the code CI runs.
-        if (!shaPinned.hasMatch(uses)) {
-          throw StateError(
-            'External action must be pinned to a full 40-hex commit SHA '
-            '(${entry.key}): $uses',
-          );
-        }
-        if (uses.startsWith('actions/checkout@') &&
-            (stepMap['with'] as YamlMap?)?['persist-credentials'] != false) {
-          throw StateError(
-            'actions/checkout must disable persist-credentials '
-            '(${entry.key}): $uses',
-          );
-        }
-      }
+      checkActions(jobMap['steps'] as YamlList, entry.key);
     }
   }
 

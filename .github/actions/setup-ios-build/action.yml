@@ -1,0 +1,28 @@
+name: Set up iOS release build
+description: Select the shared Xcode, Flutter, and locked dependencies for iOS releases.
+runs:
+  using: composite
+  steps:
+    - name: 选择固定 Xcode 并检查 iOS SDK
+      shell: bash
+      run: |
+        sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+        xcodebuild -version
+        sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)
+        echo "iOS SDK: $sdk_version"
+        if [ "${sdk_version%%.*}" -lt 27 ]; then
+          echo "::error::iOS 发布要求 iOS 27 SDK 或更高版本。"
+          exit 1
+        fi
+    - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+      with:
+        flutter-version-file: .fvmrc
+        channel: stable
+        cache: true
+    - name: 安装固定依赖
+      shell: bash
+      env:
+        PUB_HOSTED_URL: https://pub.flutter-io.cn
+      run: |
+        flutter pub get --enforce-lockfile
+        git diff --exit-code -- pubspec.lock

@@ -185,26 +185,15 @@ jobs:
 
   ios-altstore:
     name: iOS arm64 AltStore IPA
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: 选择固定 Xcode
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
-          xcodebuild -version
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: 校验版本并安装固定依赖
-        run: |
-          python3 tool/release_android.py version
-          flutter pub get --enforce-lockfile
-          git diff --exit-code -- pubspec.lock
+      - uses: ./.github/actions/setup-ios-build
+      - name: 校验版本
+        run: python3 tool/release_android.py version
       - name: 写入 iOS 发布身份与更新公钥
         env:
           UPDATE_PUBLIC_KEY_JSON: ${{ vars.UPDATE_PUBLIC_KEY_JSON }}
