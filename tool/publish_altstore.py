@@ -38,7 +38,7 @@ def empty_source(channel):
 
 def release_entry(root, assets, tag, commit, release, run=gh):
     expected = identity((root / "pubspec.yaml").read_text(encoding="utf-8"), tag, commit)
-    names = verify_assets(root, assets, tag, commit)
+    names = verify_assets(root, assets, tag, commit, altstore=True)
     path = assets / names.pop()
     record = file_record(path)
     if (release.get("draft") is not False or release.get("tag_name") != tag
@@ -78,8 +78,7 @@ def release_entry(root, assets, tag, commit, release, run=gh):
         "sha256": record["sha256"],
         "minOSVersion": info["MinimumOSVersion"],
     }
-    # Signing material is removed from the IPA. Declare the sharing capability
-    # used by Runner and ShareExtension; the sideloading tool owns re-signing.
+    # Matches the App Group metadata on the ad-hoc app and extension.
     permissions = {"entitlements": ["com.apple.security.application-groups"], "privacy": privacy}
     return expected["channel"], entry, permissions
 

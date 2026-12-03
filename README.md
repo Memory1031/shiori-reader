@@ -19,7 +19,7 @@ Shiori 是一款本地优先、无账号无广告的开源轻小说阅读器。�
 | 平台 | 下载入口 |
 | --- | --- |
 | Android 7.0+ | [APK](https://github.com/Memory1031/shiori-reader/releases/latest) |
-| iOS / iPadOS 15.0+ | [未签名 IPA](https://github.com/Memory1031/shiori-reader/releases/latest)，需自行签名；也可使用 [AltStore Classic 订阅源](docs/altstore.md) |
+| iOS / iPadOS 15.0+ | [AltStore Classic 订阅源](docs/altstore.md) · [iOS IPA](https://github.com/Memory1031/shiori-reader/releases/latest) |
 | Windows x64 | [安装版 EXE（推荐）/ 便携 ZIP](https://github.com/Memory1031/shiori-reader/releases/latest) |
 | macOS 12.0+ | [通用 DMG](https://github.com/Memory1031/shiori-reader/releases/latest)，支持 Apple Silicon / Intel |
 
@@ -31,7 +31,7 @@ Shiori 是一款本地优先、无账号无广告的开源轻小说阅读器。�
 - **Android**：打开 APK，按系统提示安装。覆盖安装需要相同签名；从 Debug 包切换到正式签名包前，请先备份数据。
 - **Windows**：推荐使用 EXE 安装版，默认安装至当前用户目录，支持开始菜单快捷方式和系统卸载。便携版需完整解压到可写目录后运行 `shiori.exe`。安装包未经 Authenticode 代码签名，可能出现 SmartScreen 提示；部分特殊版式 EPUB 页面需要系统具备 Microsoft WebView2 Runtime。
 - **macOS**：将 Shiori 从 DMG 拖入「应用程序」或其他可写目录后再运行和更新，请勿在 DMG 内直接启动。应用未经 Apple Developer ID 签名与公证，首次打开可能需要在系统「隐私与安全性」中确认。
-- **iOS**：通过 AltStore Classic 或其他签名工具安装 IPA，或使用 Xcode 自行构建。官方直接分发版可在应用内检查新版并查看更新说明，安装仍通过原签名方式完成；TestFlight 版本通过 TestFlight 更新。应用内导入 EPUB / TXT 不依赖 App Group；系统分享扩展需要主应用与扩展具备匹配的签名和 App Group 授权。更改 Bundle ID、卸载或更换签名方式前，请先备份数据。
+- **iOS**：用 AltStore Classic 签名安装，后续通过同一 Apple 账号和订阅源更新。TestFlight 版本通过 TestFlight 更新。应用内导入 EPUB / TXT 不依赖 App Group；系统分享扩展需要主应用与扩展具备匹配的签名和 App Group 授权。更改 Bundle ID、卸载或更换签名方式前，请先备份数据。
 
 本仓库发布的 Android、Windows（安装版与便携版）和 macOS 正式包均可在「设置 → 关于与更新」（桌面端侧边栏「关于与更新」）检查并安装新版。v1.4.0 用户升级新版需手动安装一次。
 

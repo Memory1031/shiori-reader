@@ -8,9 +8,22 @@ for (const tag of ['v0.0.1', 'v2.12.34', 'v10.20.30']) {
     const result = parseRelease(releaseFixture(tag));
     assert.equal(result.tag, tag);
     assert.deepEqual(Object.keys(result.downloads), ['android', 'windows', 'windowsPortable', 'macos', 'ios']);
-    assert.ok(result.downloads.ios?.url.endsWith('-ios-arm64-unsigned.ipa'));
+    assert.ok(result.downloads.ios?.url.endsWith('-ios-arm64-altstore.ipa'));
   });
 }
+test('legacy iOS packages remain downloadable without hiding the AltStore package', () => {
+  const input = releaseFixture('v1.4.4');
+  const current = input.assets.pop()!;
+  const legacy = {
+    ...current,
+    name: current.name.replace('-altstore.ipa', '-unsigned.ipa'),
+    browser_download_url: current.browser_download_url.replace('-altstore.ipa', '-unsigned.ipa'),
+  };
+  input.assets.push(legacy);
+  assert.equal(parseRelease(input).downloads.ios?.url, legacy.browser_download_url);
+  input.assets.push(current);
+  assert.equal(parseRelease(input).downloads.ios?.url, current.browser_download_url);
+});
 test('missing platform and unrelated checksum/update assets do not become downloads', () => {
   const input = releaseFixture();
   input.assets = input.assets.filter(a => !a.name.endsWith('android.apk'));

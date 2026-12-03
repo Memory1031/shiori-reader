@@ -12,8 +12,8 @@ from publish_altstore import (BRANCH, SOURCE_FILES, api, empty_source,
                               main, publish_source, release_entry, source_bytes, update_source)
 from publish_assets import REPOSITORY
 from release_android import ReleaseCheckError
-from release_receipt import file_record
-from test_release_ios import fixture_app, package
+from release_receipt import file_record, write_receipt
+from test_release_ios import fixture_altstore_release, fixture_app, package
 from update_manifest import encoded, identity
 
 
@@ -31,8 +31,7 @@ class AltStoreTest(unittest.TestCase):
         info = plistlib.loads(path.read_bytes())
         info["NSPhotoLibraryAddUsageDescription"] = "Save illustrations."
         path.write_bytes(plistlib.dumps(info))
-        package(self.root, app, self.assets, self.tag, self.commit)
-        self.path = self.assets / f"shiori-reader-{self.tag}-ios-arm64-unsigned.ipa"
+        self.path = fixture_altstore_release(self.root, app, self.assets, self.tag, self.commit)
         self.record = file_record(self.path)
         self.release = dict(tag_name=self.tag, draft=False, prerelease=True,
                             published_at="2026-10-20T01:00:00Z", body="Release notes", assets=[{
@@ -54,9 +53,23 @@ class AltStoreTest(unittest.TestCase):
                          f"https://github.com/{REPOSITORY}/releases/tag/v1.2.1-beta.1")
         self.assertEqual(entry["size"], self.path.stat().st_size)
         self.assertEqual(entry["sha256"], self.record["sha256"])
+        self.assertTrue(entry["downloadURL"].endswith("-ios-arm64-altstore.ipa"))
+        self.assertEqual(permissions["entitlements"], ["com.apple.security.application-groups"])
         self.assertEqual(permissions["privacy"], {"NSPhotoLibraryAddUsageDescription": "Save illustrations."})
         source = update_source(empty_source(channel), channel, entry, permissions)
         self.assertEqual(source["apps"][0]["versions"], [entry])
+
+    def test_source_rejects_plain_unsigned_ipa_under_the_public_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            unsigned = Path(directory)
+            package(self.root, self.root / "Runner.app", unsigned, self.tag, self.commit)
+            self.path.write_bytes((unsigned / f"shiori-reader-{self.tag}-ios-arm64-unsigned.ipa").read_bytes())
+        write_receipt(self.assets, "ios-arm64",
+                      identity("version: 1.2.1+11", self.tag, self.commit), [self.path])
+        record = file_record(self.path)
+        self.release["assets"][0].update(size=record["size"], digest="sha256:" + record["sha256"])
+        with self.assertRaises(ReleaseCheckError):
+            self.entry()
 
     def test_incomplete_wrong_channel_or_modified_public_asset_rejected(self):
         for changes in [dict(draft=True), dict(prerelease=False), dict(tag_name="v1.2.0"),
@@ -75,8 +88,8 @@ class AltStoreTest(unittest.TestCase):
 
     def test_stable_release_is_available_to_both_sources(self):
         self.tag = "v1.2.1"
-        package(self.root, self.root / "Runner.app", self.assets, self.tag, self.commit)
-        self.path = self.assets / f"shiori-reader-{self.tag}-ios-arm64-unsigned.ipa"
+        self.path = fixture_altstore_release(self.root, self.root / "Runner.app",
+                                             self.assets, self.tag, self.commit)
         record = file_record(self.path)
         self.release.update(tag_name=self.tag, prerelease=False, assets=[{
             "id": 124, "name": self.path.name, "size": record["size"],

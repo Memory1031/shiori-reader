@@ -86,9 +86,9 @@ try {
   await page.screenshot({ path: `${output}/en-mobile-gallery.png`, fullPage: true });
   const panel = page.locator('[data-download]');
   await panel.locator('[data-platform="ios"]').click();
-  assert.ok((await panel.locator('[data-install-note]').innerText()).includes('unsigned'));
+  assert.ok((await panel.locator('[data-install-note]').innerText()).includes('AltStore Classic'));
   assert.ok((await panel.locator('[data-install-guide]').getAttribute('href')).endsWith('/en/download/#install-ios'));
-  assert.ok((await panel.locator('[data-package]').getAttribute('href')).endsWith('-ios-arm64-unsigned.ipa'));
+  assert.ok((await panel.locator('[data-package]').getAttribute('href')).endsWith('-ios-arm64-altstore.ipa'));
   await page.keyboard.press('Home');
   assert.equal(await panel.locator('[data-platform="android"]').getAttribute('aria-selected'), 'true');
   await page.keyboard.press('End');
@@ -131,7 +131,7 @@ try {
   await waiting.locator('[data-platform="ios"]').click();
   await respond();
   await waiting.locator('[data-version]').filter({ hasText: nextRelease.tag_name }).waitFor();
-  assert.ok((await waiting.locator('[data-package]').getAttribute('href')).endsWith('-ios-arm64-unsigned.ipa'));
+  assert.ok((await waiting.locator('[data-package]').getAttribute('href')).endsWith('-ios-arm64-altstore.ipa'));
   await delayed.close();
   for (const kind of ['missing', 'rate', 'server', 'notfound', 'invalid', 'network', 'timeout']) {
     const ctx = await browser.newContext();

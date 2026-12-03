@@ -35,7 +35,7 @@ Windows 拉取固定提交的 WebView Git 依赖需要 Git 支持长路径；可
 
 iOS 安装依赖后，在 `ios` 目录执行 `pod install`，打开 `ios/Runner.xcworkspace` 构建 CocoaPods 工程。选择实际设备、自己的 Team 和唯一 Bundle ID，不使用公司 Team。
 
-使用系统分享扩展时，Runner 和 ShareExtension 还需获得同一 App Group 授权，并通过 `SHIORI_IMPORT_GROUP` 同步配置 entitlements 与 Info.plist。主应用取不到共享容器时使用私有 Inbox；签名错误仍需在 Xcode 或签名工具中解决。GitHub 未签名 IPA 的安装配置见[发布说明](release/README.md#ios-未签名-ipa)。
+使用系统分享扩展时，Runner 和 ShareExtension 还需获得同一 App Group 授权，并通过 `SHIORI_IMPORT_GROUP` 同步配置 entitlements 与 Info.plist。主应用取不到共享容器时使用私有 Inbox；签名错误仍需在 Xcode 或签名工具中解决。GitHub AltStore 兼容 IPA 的安装见[发布说明](release/README.md#ios-altstore-兼容-ipa)。
 
 macOS 使用 `fvm flutter run -d macos --target lib/main.dart`，或 `fvm flutter build macos --release --no-pub --target lib/main.dart`；Xcode 打开 `macos/Runner.xcworkspace`。构建无需 Apple Team；分发包对应用及嵌套代码做 ad-hoc 签名，未使用 Apple 开发者签名或公证。重新构建同一目录前先退出应用，避免替换运行中的原生库。
 
@@ -72,7 +72,7 @@ fvm flutter test --no-pub test/data/sources/lightnovel/session_test.dart test/wi
 
 macOS 更新与打包改动另运行 `python3 -m unittest discover -s tool -p 'test_release_macos.py'`；原生验签、替换和 ad-hoc 签名用例需要 macOS / Xcode。统一签名清单的公开测试向量可用 `python3 tool/generate_update_test_vectors.py` 生成，私钥不保留。Windows 安装器回归使用 `tool/test_windows_setup.py`，需显式提供已编译更新器与固定 Inno 编译器；已有安装注册时不会覆盖。
 
-iOS 未签名 IPA 打包与发布改动运行 `python3 -m unittest discover -s tool -p 'test_release_ios.py'` 和 `python3 -m unittest discover -s tool -p 'test_update_manifest.py'`。导入协议与双 Inbox 回归在 Xcode 的 `RunnerTests` 中执行；扩展界面与生命周期测试使用 `tool/ios_import_probe/` 的原生宿主。模拟器测试不代替自签工具和真实设备安装验证。
+iOS IPA 打包与发布改动运行 `python3 -m unittest discover -s tool -p 'test_release_ios.py'` 和 `python3 -m unittest discover -s tool -p 'test_update_manifest.py'`。导入协议与双 Inbox 回归在 Xcode 的 `RunnerTests` 中执行；扩展界面与生命周期测试使用 `tool/ios_import_probe/` 的原生宿主。模拟器测试不代替自签工具和真实设备安装验证。
 
 完整项目离线回归只在[测试规范](testing.md#按风险安排执行范围)规定的阶段收尾、发布候选、大范围测试基建／核心架构调整，或用户明确要求时执行：
 

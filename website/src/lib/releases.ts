@@ -10,7 +10,8 @@ export class ReleaseError extends Error {
 export const endpoint = 'https://api.github.com/repos/Memory1031/shiori-reader/releases/latest';
 const origin = 'https://github.com/Memory1031/shiori-reader/releases';
 const suffix = {
-  android: 'android.apk', windows: 'windows-x64-setup.exe', windowsPortable: 'windows-x64.zip', macos: 'macos-universal.dmg', ios: 'ios-arm64-unsigned.ipa',
+  android: 'android.apk', windows: 'windows-x64-setup.exe', windowsPortable: 'windows-x64.zip', macos: 'macos-universal.dmg',
+  ios: 'ios-arm64-altstore.ipa', iosLegacy: 'ios-arm64-unsigned.ipa',
 };
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -23,17 +24,19 @@ export function parseRelease(input: unknown): Release {
       input.html_url !== `${origin}/tag/${tag}` ||
       typeof date !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(date) || !Number.isFinite(Date.parse(date)) ||
       !Array.isArray(input.assets)) return invalid();
-  const downloads: Release['downloads'] = {};
+  const packages: Partial<Record<keyof typeof suffix, Download>> = {};
   for (const asset of input.assets) {
     if (!object(asset) || typeof asset.name !== 'string') return invalid();
     for (const platform of Object.keys(suffix) as (keyof typeof suffix)[]) {
       const name = `shiori-reader-${tag}-${suffix[platform]}`;
       if (asset.name !== name) continue;
-      if (downloads[platform] || asset.browser_download_url !== `${origin}/download/${tag}/${name}` ||
+      if (packages[platform] || asset.browser_download_url !== `${origin}/download/${tag}/${name}` ||
           typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size <= 0) return invalid();
-      downloads[platform] = { name, url: asset.browser_download_url, size: asset.size };
+      packages[platform] = { name, url: asset.browser_download_url, size: asset.size };
     }
   }
+  const { iosLegacy, ...downloads } = packages;
+  if (!downloads.ios && iosLegacy) downloads.ios = iosLegacy;
   return { tag, date, url: input.html_url as string, downloads };
 }
 

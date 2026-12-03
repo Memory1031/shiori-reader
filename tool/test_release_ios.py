@@ -10,9 +10,10 @@ import zipfile
 from unittest.mock import patch
 
 from release_android import ReleaseCheckError
-from release_ios import (PREFIX, MACH_MAGIC, macho, package as package_release,
+from release_ios import (IMPORT_GROUP, PREFIX, MACH_MAGIC, macho, package as package_release,
                          package_altstore, verify_archive, verify_assets)
-from update_manifest import encoded, identity
+from release_receipt import write_receipt
+from update_manifest import PACKAGE_SUFFIXES, encoded, identity
 
 
 def package(*args):
@@ -69,6 +70,34 @@ def fixture_app(root, expected):
     return app
 
 
+def fixture_altstore_release(root, app, assets, tag, commit):
+    """Represent the macOS-verified artifact in the platform-neutral publisher tests."""
+    expected = identity((root / 'pubspec.yaml').read_text(), tag, commit)
+    assets.mkdir(parents=True, exist_ok=True)
+    output = assets / f"shiori-reader-{tag}-{PACKAGE_SUFFIXES['ios-arm64']}"
+    bundles = [PREFIX, PREFIX + 'PlugIns/ShareExtension.appex/']
+    with tempfile.TemporaryDirectory() as directory:
+        staging = Path(directory)
+        package(root, app, staging, tag, commit)
+        with zipfile.ZipFile(staging / f'shiori-reader-{tag}-ios-arm64-unsigned.ipa') as original, \
+                zipfile.ZipFile(output, 'w') as result:
+            for entry in original.infolist():
+                raw = original.read(entry)
+                if entry.filename in {folder + 'Info.plist' for folder in bundles}:
+                    info = plistlib.loads(raw)
+                    info['ShioriImportGroup'] = IMPORT_GROUP
+                    raw = plistlib.dumps(info)
+                elif entry.filename in {bundles[0] + 'Runner', bundles[1] + 'ShareExtension'}:
+                    raw = device_code(signed=True)
+                result.writestr(entry, raw)
+            for folder in bundles:
+                resource = zipfile.ZipInfo(folder + '_CodeSignature/CodeResources')
+                resource.external_attr = (stat.S_IFREG | 0o644) << 16
+                result.writestr(resource, b'fixture')
+    write_receipt(assets, 'ios-arm64', expected, [output])
+    return output
+
+
 class IOSReleaseTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='shiori-ios-release-')
@@ -117,6 +146,23 @@ class IOSReleaseTest(unittest.TestCase):
         self.rewrite(change_groups)
         with self.assertRaisesRegex(ReleaseCheckError, 'must use the published import group'):
             package_altstore(self.root, self.assets, self.tag, self.commit)
+
+    def test_altstore_archive_verifies_both_bundles_and_rejects_provisioning_material(self):
+        self.archive = fixture_altstore_release(self.root, self.app, self.assets, self.tag, self.commit)
+        self.assertEqual(verify_assets(self.root, self.assets, self.tag, self.commit, altstore=True),
+                         {self.archive.name})
+        original = self.archive.read_bytes()
+        self.rewrite(lambda name, raw: device_code() if name == PREFIX
+                     + 'PlugIns/ShareExtension.appex/ShareExtension' else raw)
+        with self.assertRaisesRegex(ReleaseCheckError, 'requires signing metadata'):
+            verify_archive(self.archive, self.expected, altstore=True)
+        self.archive.write_bytes(original)
+        with zipfile.ZipFile(self.archive, 'a') as package_file:
+            profile = zipfile.ZipInfo(PREFIX + 'embedded.mobileprovision')
+            profile.external_attr = (stat.S_IFREG | 0o644) << 16
+            package_file.writestr(profile, b'not allowed')
+        with self.assertRaisesRegex(ReleaseCheckError, 'Signing material'):
+            verify_archive(self.archive, self.expected, altstore=True)
 
     def test_device_only_unencrypted_unsigned_code(self):
         for options in [dict(platform=7), dict(platform=1), dict(cpu=0x1000007),

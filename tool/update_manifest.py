@@ -27,7 +27,7 @@ PACKAGE_SUFFIXES = {
     "windows-x64-portable": "windows-x64.zip",
     "windows-x64-setup": "windows-x64-setup.exe",
     "macos-universal": "macos-universal.dmg",
-    "ios-arm64": "ios-arm64-unsigned.ipa",
+    "ios-arm64": "ios-arm64-altstore.ipa",
 }
 
 
@@ -214,7 +214,7 @@ def create_manifest(root, assets, tag, commit, key):
             asset.update(minimumSystem="12.0", updaterProtocol=2)
         else:
             from release_ios import verify_archive
-            verify_archive(path, expected)
+            verify_archive(path, expected, altstore=True)
             # IPA is verified for publication, but cannot be installed in-app.
             continue
         result["assets"].append(asset)

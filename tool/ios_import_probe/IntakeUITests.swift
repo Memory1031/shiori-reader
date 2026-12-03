@@ -34,10 +34,16 @@ final class IntakeUITests: XCTestCase {
       }
       XCTAssertTrue(target.waitForExistence(timeout: 5), fixture.debugDescription)
       target.tap()
-      let received = fixture.staticTexts.matching(NSPredicate(format: "label CONTAINS '已收下 1' OR label CONTAINS '1 file received'")).firstMatch
+      let received = fixture.staticTexts["share-received"]
       XCTAssertTrue(received.waitForExistence(timeout: 15), fixture.debugDescription)
-      let total = fixture.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "共有 \(index) 个", "\(index) file")).firstMatch
-      XCTAssertTrue(total.exists, fixture.debugDescription)
+      XCTAssertTrue(["已保存 1 个文件", "Saved 1 file"].contains(received.label))
+      let total = fixture.staticTexts["share-pending-total"]
+      if index == 1 {
+        XCTAssertFalse(total.exists)
+      } else {
+        XCTAssertTrue(total.exists, fixture.debugDescription)
+        XCTAssertTrue(total.label.contains("\(index)"))
+      }
       if index == 3 {
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "system-share-extension-third-receive"
@@ -68,8 +74,9 @@ final class IntakeUITests: XCTestCase {
     let shiori = fixture.descendants(matching: .any).matching(identifier: "Shiori").firstMatch
     XCTAssertTrue(shiori.waitForExistence(timeout: 5), fixture.debugDescription)
     shiori.tap()
-    let received = fixture.staticTexts.matching(NSPredicate(format: "label CONTAINS '已收下 2' OR label CONTAINS '2 files received'")).firstMatch
+    let received = fixture.staticTexts["share-received"]
     XCTAssertTrue(received.waitForExistence(timeout: 15), fixture.debugDescription)
+    XCTAssertTrue(["已保存 2 个文件", "Saved 2 files"].contains(received.label))
     fixture.buttons["share-action"].tap()
     app.activate()
     let review = app.buttons.matching(NSPredicate(format: "label == '查看' OR label == 'Review'")).firstMatch

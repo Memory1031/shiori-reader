@@ -5,7 +5,7 @@
 | 事件 | 工作流与行为 |
 | --- | --- |
 | PR、推送 main / develop、手动 CI | [ci.yml](../.github/workflows/ci.yml)：质量检查 |
-| 推送 `v*` tag | [release.yml](../.github/workflows/release.yml)：并行构建签名 APK、Windows Setup / ZIP、macOS DMG与 iOS 未签名 IPA，四者通过后统一创建 / 更新 GitHub Release |
+| 推送 `v*` tag | [release.yml](../.github/workflows/release.yml)：并行构建签名 APK、Windows Setup / ZIP、macOS DMG与 iOS AltStore 兼容 IPA，四者通过后统一创建 / 更新 GitHub Release |
 | 新建 Issue | [issue-triage.yml](../.github/workflows/issue-triage.yml)：按表单字段贴标签；空白反馈或缺少信息的表单收到一次固定追问，不自动关闭 |
 
 日常 CI 负责质量检查，tag 工作流负责应用构建与发布。
@@ -46,7 +46,7 @@ APK 校验固定使用 runner 预装的 Build Tools **35.0.0**，发布构建前
 
 已知校验错误输出受控原因（版本、证书、工具），不会输出工具参数、原始 stderr 或签名秘密；未知异常仍使用通用提示。
 
-按用户约定，tag 发布直接并行进入 `android-release`、`windows-release`、`macos-release` 与 `ios-unsigned`，不查询或等待 CI、不重复执行格式 / 分析 / UT。develop 日常 CI 保持独立；master 仅作为发布中间分支，不因推送触发 CI 或 Release。发布脚本优先快进 master，保留最终提交与标签的可追溯性。Android 构建仍保留工具预检、版本一致性、签名和 APK 校验；失败时不上传 Release。签名需要四个仓库 Actions secrets：
+按用户约定，tag 发布直接并行进入 `android-release`、`windows-release`、`macos-release` 与 `ios-altstore`，不查询或等待 CI、不重复执行格式 / 分析 / UT。develop 日常 CI 保持独立；master 仅作为发布中间分支，不因推送触发 CI 或 Release。发布脚本优先快进 master，保留最终提交与标签的可追溯性。Android 构建仍保留工具预检、版本一致性、签名和 APK 校验；失败时不上传 Release。签名需要四个仓库 Actions secrets：
 
 | Secret | 内容 |
 | --- | --- |
@@ -71,13 +71,13 @@ APK 校验固定使用 runner 预装的 Build Tools **35.0.0**，发布构建前
 
 参考：[apksigner](https://developer.android.com/tools/apksigner)、[GitHub job 权限](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)。
 
-## iOS 未签名 IPA
+## iOS AltStore 兼容 IPA
 
-`release.yml` 的 `ios-unsigned` job 使用 `macos-15`、明确选择 Xcode 26.3 和固定 Flutter；严格安装锁定依赖，校验 tag / pubspec 后，将发布身份和公开的 `UPDATE_PUBLIC_KEY_JSON` 写入 `assets/release/build-info.json`，以 `lib/main.dart` 执行未签名构建，并传入 `SHIORI_DISTRIBUTION=direct`。不读取 Apple Secrets、不调用签名准备脚本，也不修改官方 Team、Bundle ID 或 ShareExtension 配置。独立签名流程传入 `SHIORI_DISTRIBUTION=testFlight`，由 TestFlight 提供更新。
+`release.yml` 的 `ios-altstore` job 使用 `macos-15`、明确选择 Xcode 26.3 和固定 Flutter；严格安装锁定依赖，校验 tag / pubspec 后，将发布身份和公开的 `UPDATE_PUBLIC_KEY_JSON` 写入 `assets/release/build-info.json`，以 `lib/main.dart` 执行未签名构建，并传入 `SHIORI_DISTRIBUTION=direct`。不读取 Apple Secrets、不调用签名准备脚本，也不修改官方 Team、Bundle ID 或 ShareExtension 配置。独立签名流程传入 `SHIORI_DISTRIBUTION=testFlight`，由 TestFlight 提供更新。
 
-`tool/release_ios.py package` 在临时副本中处理完整 Runner.app，清除实际代码签名与主应用 / 扩展残留的嵌入描述文件；保留 Framework、资源和 ShareExtension，拒绝其他签名材料、符号文件和异常路径。打包后与发布前均校验 arm64 真机 Mach-O、未加密及未签名状态、主应用 / 扩展身份和版本、嵌入依赖及 Flutter 必需资源。输出 IPA 与内部验证回执，由统一发布脚本验证摘要及身份后纳入附件白名单，沿用草稿上传、相同附件幂等补齐及禁止覆盖规则。
+`tool/release_ios.py package-release` 在临时目录生成未签名中间包，再对主应用和分享扩展做带 App Group 权限声明的 ad-hoc 签名。构建 job 校验签名和权限，不使用开发者证书或描述文件。只上传 AltStore 兼容 IPA 与内部回执；发布前再次核对平台、版本、包结构和摘要。继续使用草稿上传、相同附件幂等补齐及禁止覆盖规则。
 
-四端产物齐备后才公开 GitHub Release，未签名 iOS 构建或校验失败也会阻止本次 GitHub 发布；现有独立的 `ios-release.yml` 签名上传流程不依赖这些 job。IPA 不进入应用内更新清单；发布 job 在 Release 公开后维护对应渠道的 AltStore Classic 订阅源，不增加应用内签名或下载安装。源维护和安装权限边界见[未签名 IPA 使用](release/README.md#ios-未签名-ipa)。
+四端产物齐备后才公开 GitHub Release，AltStore IPA 构建或校验失败也会阻止本次 GitHub 发布；现有独立的 `ios-release.yml` 签名上传流程不依赖这些 job。IPA 不进入应用内更新清单；发布 job 在 Release 公开后维护对应渠道的 AltStore Classic 订阅源，不增加应用内签名或下载安装。源维护和安装权限边界见[AltStore 兼容 IPA](release/README.md#ios-altstore-兼容-ipa)。
 
 ## iOS TestFlight 发布
 

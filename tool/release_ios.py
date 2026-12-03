@@ -1,4 +1,4 @@
-"""Package a complete unsigned device app for user-managed signing, not updates."""
+"""Package and verify iOS IPAs for re-signing, not in-app installation."""
 
 import argparse
 import os
@@ -12,10 +12,11 @@ import tempfile
 import zipfile
 
 from release_android import ReleaseCheckError
-from update_manifest import APPLICATION_ID, identity, read_json
+from update_manifest import APPLICATION_ID, PACKAGE_SUFFIXES, identity, read_json
 
 PREFIX = 'Payload/Runner.app/'
 MACH_MAGIC = {b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf'}
+IMPORT_GROUP = f'group.{APPLICATION_ID}.import'
 
 
 def macho(raw, allow_signature=False):
@@ -68,7 +69,7 @@ def macho(raw, allow_signature=False):
         raise ReleaseCheckError('Expected unsigned, unencrypted arm64 iOS device code') from None
 
 
-def verify_archive(path, expected):
+def verify_archive(path, expected, *, altstore=False):
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         if not 1 <= len(entries) <= 20000:
@@ -89,7 +90,7 @@ def verify_archive(path, expected):
                 raise ReleaseCheckError('Invalid IPA root directory')
             seen.add(name)
             folded.add(name.casefold())
-            if any(p == '_CodeSignature' or p.endswith('.dSYM') for p in parts) or Path(name).suffix.lower() in {
+            if (not altstore and '_CodeSignature' in parts) or any(p.endswith('.dSYM') for p in parts) or Path(name).suffix.lower() in {
                     '.mobileprovision', '.p12', '.pfx', '.pem', '.key', '.p8', '.cer', '.crt', '.bcsymbolmap'}:
                 raise ReleaseCheckError('Signing material, signature or debug symbols in IPA')
             if not entry.is_dir():
@@ -111,10 +112,15 @@ def verify_archive(path, expected):
                     or info.get('CFBundleVersion') != str(expected['build'])
                     or info.get('MinimumOSVersion') != '15.0'
                     or info.get('CFBundleSupportedPlatforms') != ['iPhoneOS']
-                    or not executable or '/' in executable or '\\' in executable):
+                    or not executable or '/' in executable or '\\' in executable
+                    or (altstore and info.get('ShioriImportGroup') != IMPORT_GROUP)):
                 raise ReleaseCheckError('iOS application or extension identity mismatch')
             executables.add(PREFIX + folder + executable)
-            macho(read(folder + executable))
+            signed, _ = macho(read(folder + executable), allow_signature=altstore)
+            if altstore:
+                if not signed:
+                    raise ReleaseCheckError('AltStore requires signing metadata on the app and share extension')
+                read(folder + '_CodeSignature/CodeResources')
             if not (files[PREFIX + folder + executable].external_attr >> 16) & 0o111:
                 raise ReleaseCheckError('Missing iOS executable permission')
         read('Frameworks/Flutter.framework/Flutter')
@@ -135,28 +141,27 @@ def verify_archive(path, expected):
             with archive.open(entry) as stream:
                 magic = stream.read(4)
             if magic in MACH_MAGIC or name in executables:
-                _, libraries = macho(archive.read(entry))
+                _, libraries = macho(archive.read(entry), allow_signature=altstore)
                 for library in libraries:
                     if library.startswith('@rpath/') and not library.startswith('@rpath/libswift'):
                         if PREFIX + 'Frameworks/' + library.removeprefix('@rpath/') not in files:
                             raise ReleaseCheckError('Missing embedded iOS dependency: ' + library)
-        for executable in executables:
-            macho(archive.read(files[executable]))
         if {name.split('/')[3] for name in files if name.startswith(PREFIX + 'PlugIns/')} != {'ShareExtension.appex'}:
             raise ReleaseCheckError('Unexpected iOS extension')
 
 
-def verify_assets(root, assets, tag, commit):
+def verify_assets(root, assets, tag, commit, *, altstore=False):
     from release_receipt import file_record
     expected = identity((root / 'pubspec.yaml').read_text(encoding='utf-8'), tag, commit)
-    name = f'shiori-reader-{tag}-ios-arm64-unsigned.ipa'
+    suffix = PACKAGE_SUFFIXES['ios-arm64'] if altstore else 'ios-arm64-unsigned.ipa'
+    name = f'shiori-reader-{tag}-{suffix}'
     path = assets / name
     if path.is_symlink() or not 0 < path.stat().st_size <= 2 * 1024**3:
         raise ReleaseCheckError('Invalid iOS release archive')
     value = read_json((assets / 'receipts/ios-arm64.json').read_bytes())
     if value != dict(schemaVersion=1, identity=expected, platform='ios-arm64', packages=[file_record(path)]):
         raise ReleaseCheckError('iOS release metadata mismatch')
-    verify_archive(path, expected)
+    verify_archive(path, expected, altstore=altstore)
     return {name}
 
 
@@ -205,7 +210,7 @@ def package_altstore(root, assets, tag, commit):
     """Create a re-signing input with App Groups, without a certificate or profile."""
     expected = identity((root / 'pubspec.yaml').read_text(encoding='utf-8'), tag, commit)
     source = assets / f'shiori-reader-{tag}-ios-arm64-unsigned.ipa'
-    target = assets / f'shiori-reader-{tag}-ios-arm64-altstore.ipa'
+    target = assets / f"shiori-reader-{tag}-{PACKAGE_SUFFIXES['ios-arm64']}"
     verify_archive(source, expected)
     with tempfile.TemporaryDirectory(prefix='shiori-altstore-') as temporary:
         temporary = Path(temporary)
@@ -216,12 +221,11 @@ def package_altstore(root, assets, tag, commit):
                     (temporary / item.filename).chmod(stat.S_IMODE(item.external_attr >> 16))
         app = temporary / PREFIX.rstrip('/')
         extension = app / 'PlugIns/ShareExtension.appex'
-        app_group = f'group.{APPLICATION_ID}.import'
-        entitlements = {'com.apple.security.application-groups': [app_group]}
+        entitlements = {'com.apple.security.application-groups': [IMPORT_GROUP]}
         entitlement_file = temporary / 'app-groups.plist'
         entitlement_file.write_bytes(plistlib.dumps(entitlements))
         for bundle in (app, extension):
-            if plistlib.loads((bundle / 'Info.plist').read_bytes()).get('ShioriImportGroup') != app_group:
+            if plistlib.loads((bundle / 'Info.plist').read_bytes()).get('ShioriImportGroup') != IMPORT_GROUP:
                 raise ReleaseCheckError('AltStore app and extension must use the published import group')
 
         # AltSign reads entitlements from the Mach-O signature, not the source JSON.
@@ -238,26 +242,47 @@ def package_altstore(root, assets, tag, commit):
                 ['codesign', '--display', '--entitlements', '-', '--xml', str(bundle)])
             if plistlib.loads(embedded) != entitlements:
                 raise ReleaseCheckError('AltStore package is missing the import group entitlement')
+            signature = subprocess.run(['codesign', '--display', '--verbose=4', str(bundle)],
+                                       capture_output=True, check=True, text=True).stderr.splitlines()
+            if 'Signature=adhoc' not in signature or 'TeamIdentifier=not set' not in signature:
+                raise ReleaseCheckError('AltStore release must not carry a developer signature')
         subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
         with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(app.rglob('*')):
                 if path.is_file():
                     archive.write(path, path.relative_to(temporary).as_posix())
+    verify_archive(target, expected, altstore=True)
     return target
+
+
+def package_release(root, app, assets, tag, commit):
+    from release_receipt import write_receipt
+    expected = identity((root / 'pubspec.yaml').read_text(encoding='utf-8'), tag, commit)
+    assets.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='shiori-ios-release-') as directory:
+        staging = Path(directory)
+        package(root, app, staging, tag, commit)
+        candidate = package_altstore(root, staging, tag, commit)
+        path = assets / candidate.name
+        shutil.move(candidate, path)
+    write_receipt(assets, 'ios-arm64', expected, [path])
+    verify_assets(root, assets, tag, commit, altstore=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['package', 'verify', 'altstore'])
+    parser.add_argument('mode', choices=['package', 'verify', 'altstore', 'package-release'])
     parser.add_argument('--app', type=Path, default=Path('build/ios/iphoneos/Runner.app'))
     parser.add_argument('--assets', type=Path, default=Path('build/ios-release-assets'))
     args = parser.parse_args()
     try:
         if args.mode == 'package':
             package(Path.cwd(), args.app, args.assets, os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA'])
+        elif args.mode == 'package-release':
+            package_release(Path.cwd(), args.app, args.assets, os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA'])
         elif args.mode == 'altstore':
             print(package_altstore(Path.cwd(), args.assets, os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA']))
         else:
             verify_assets(Path.cwd(), args.assets, os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA'])
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError, ReleaseCheckError) as error:
-        raise SystemExit('iOS unsigned packaging failed: ' + str(error)) from None
+        raise SystemExit('iOS packaging failed: ' + str(error)) from None

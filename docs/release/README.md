@@ -51,7 +51,7 @@ dart tool/publish_release.dart v1.2.1-beta.1
 dart tool/publish_release.dart v1.2.1-beta.1 --publish
 ```
 
-beta 附注标签直接指向已同步的 develop 提交。Android APK、Windows Setup / ZIP、macOS DMG 与未签名 iOS IPA 进入 GitHub 预发布，Latest 指向正式发布。可在 `docs/release/notes/<beta-tag>.md` 提供说明，缺失时由 GitHub 自动生成。
+beta 附注标签直接指向已同步的 develop 提交。Android APK、Windows Setup / ZIP、macOS DMG 与 iOS AltStore 兼容 IPA 进入 GitHub 预发布，Latest 指向正式发布。可在 `docs/release/notes/<beta-tag>.md` 提供说明，缺失时由 GitHub 自动生成。
 
 ## 2. 提交和发布
 
@@ -64,7 +64,7 @@ dart tool/publish_release.dart vX.Y.Z --publish
 
 第一条只预览；第二条用于已获授权的正式发布。要求工作区干净、develop 与 origin/develop 一致、标签不存在、标签版本与 pubspec 一致，且 ShareExtension 版本继承结构完整。脚本优先快进 master，核对合并后的 pubspec、iOS 工程及扩展 xcconfig 与已验证的 develop 一致，再创建附注标签并原子推送 master / tag，成功后回到 develop。
 
-master 仅是发布中间分支。tag 同时触发 Android 签名 APK、Windows x64 Setup / ZIP、macOS 通用 DMG与 iOS 未签名 IPA；四项均构建并校验成功后统一发布到 GitHub Release，不等待日常 CI，也不重复 UT / analyze。CI 绿色不能替代本地测试记录。
+master 仅是发布中间分支。tag 同时触发 Android 签名 APK、Windows x64 Setup / ZIP、macOS 通用 DMG与 iOS AltStore 兼容 IPA；四项均构建并校验成功后统一发布到 GitHub Release，不等待日常 CI，也不重复 UT / analyze。CI 绿色不能替代本地测试记录。
 
 GitHub Release 优先读取 `docs/release/notes/<tag>.md`，缺失时自动生成。新 Release 先建立草稿，资产完整上传后公开；重跑核对已有附件的大小与摘要，只补齐缺失附件，内容变化需分配新的构建号和标签。手动编辑过的正文需在 GitHub 单独更新。
 
@@ -76,7 +76,7 @@ Stable 只选择正式 Release，Beta 同时允许测试版与正式版。候选
 
 客户端从本仓库 GitHub Releases 有界读取发布列表，不能仅使用 latest 接口发现 Beta。先验签清单原始字节，再接受平台资产；SHA-256 校验下载完整性，不替代清单签名或 Android 安装签名。扫描未穷尽且没有可靠候选时报告检查不完整，不误报最新版。下载绑定官方仓库的指定 Release / asset，限制重定向与资源大小。更新说明使用受限原生 Markdown 预览，不执行 HTML、加载图片或响应文内链接；完整说明通过独立发布页入口打开。
 
-Android 使用系统 `PackageInstaller` 确认覆盖安装；Android 8+ 需授权当前来源安装应用，授权后重新发起安装。iOS 官方直接分发版支持应用内检查新版、查看更新说明和打开发布页，不在应用内下载或覆盖安装 IPA；用户通过原来的 AltStore 或其他自签名方式更新。TestFlight 版通过 TestFlight 更新。Windows 流程见下方 [Windows 安装与更新](#windows-安装与更新)。
+Android 使用系统 `PackageInstaller` 确认覆盖安装；Android 8+ 需授权当前来源安装应用，授权后重新发起安装。iOS 直接分发版通过 AltStore Classic 订阅源检查、签名并安装新版，不在应用内下载或覆盖安装 IPA。TestFlight 版通过 TestFlight 更新。Windows 流程见下方 [Windows 安装与更新](#windows-安装与更新)。
 
 设备验证入口包括 [Android 安装 runner](../../android/app/src/androidTest/kotlin/dev/shiori/reader/UpdateInstallSmokeRunner.kt) 和[进程恢复脚本](../../tool/test_android_update_recovery.py)。runner 需显式指定 mode；恢复脚本的 `--require-retained` 要求 session 真正跨进程保留。同进程清理不代替进程死亡验证，本地安装测试不代替真实发布源升级或用户数据保留验证。
 
@@ -84,7 +84,7 @@ Android 使用系统 `PackageInstaller` 确认覆盖安装；Android 8+ 需授�
 
 Android / Windows / macOS 和 iOS 直接分发版的 tag 构建将发布身份与更新公钥写入 `assets/release/build-info.json`。唯一公开更新文件为 `shiori-update.json`：`schemaVersion: 2` 的 Envelope 包含 Base64 编码的原始 Manifest 和签名。签名协议为 RSA-3072 / PKCS#1 v1.5 / SHA-256，指数 65537；必须先对原始字节验签，再解析发布身份、目标变体、大小和 SHA-256。Windows 使用系统 CNG，macOS 使用系统 Security。
 
-统一清单包含 Android APK 的证书身份、Windows 便携 ZIP 的逐文件清单、Windows Setup EXE 和 macOS DMG；原生安装器再次验证同一原始清单与实际包。内部 `receipts/` 只用于跨构建 Job 核对身份和产物字节，不上传 Release。公开附件仅有 APK、Windows Setup EXE、Windows ZIP、macOS DMG、未签名 IPA 和 `shiori-update.json`，不再附带独立签名、校验 TXT 或平台元数据。
+统一清单包含 Android APK 的证书身份、Windows 便携 ZIP 的逐文件清单、Windows Setup EXE 和 macOS DMG；原生安装器再次验证同一原始清单与实际包。内部 `receipts/` 只用于跨构建 Job 核对身份和产物字节，不上传 Release。公开附件仅有 APK、Windows Setup EXE、Windows ZIP、macOS DMG、AltStore 兼容 IPA 和 `shiori-update.json`，不再附带独立签名、校验 TXT 或平台元数据。
 
 新协议从 v1.4.1 起使用；v1.4.0 用户需手动安装一次。客户端跳过退役协议的旧 Release；未来版本缺失新清单或必要资产时报告检查不完整。发布历史以验签后的新清单检查构建号，仅发布工具允许读取截至构建号 20 的旧 `release-info.json`，客户端不实现旧协议双读。
 
@@ -110,7 +110,7 @@ GitHub Actions 需要以下仓库配置：
 - Android：核对 APK、统一签名清单、版本与安装证书，验证覆盖安装保留数据。
 - Windows：核对 Setup / ZIP 与统一签名清单；分别验证首次运行、升级与数据保留，安装版额外核对快捷方式、卸载注册和增删程序文件后的卸载。
 - macOS：核对 DMG 与统一签名清单，检查只读挂载、Bundle 复制、卸载映像和中断恢复；分别验证 Apple Silicon / Intel 的首次安装、退出和更新后数据保留。构建与 ad-hoc 签名校验不代替目标系统运行验收。
-- iOS 未签名 IPA：核对 Payload、arm64 真机平台、主应用 / 扩展版本及摘要，确认无签名材料；真实重签、安装、无 App Group 导入和正确授权的扩展分享分别验证，结构检查不代表设备可用。
+- iOS AltStore 兼容 IPA：核对 Payload、arm64 真机平台、主应用 / 扩展版本及摘要，确认是 ad-hoc 签名且不包含开发者证书或描述文件；使用 AltStore 验证重签、安装和扩展分享，结构检查不代表设备可用。
 - iOS 签名构建：核对现有独立流程的上传、处理和分发，再验证设备安装。构建成功不代表已可安装。
 - 在发布操作反馈中说明实际结果和未测项。脚本成功仅表示 Git 推送成功。
 
@@ -134,14 +134,14 @@ GitHub Actions 需要以下仓库配置：
 
 安装交接与恢复边界见[更新合同](../contracts.md#应用更新)。只读目录、其他实例或系统隔离导致更新不可用时，关闭应用后手动替换完整应用；用户数据保存在应用支持目录，不在 `.app` 中。
 
-## iOS 未签名 IPA
+## iOS AltStore 兼容 IPA
 
-GitHub Release 提供 `shiori-reader-<tag>-ios-arm64-unsigned.ipa`，适用于 iOS / iPadOS 15.0+ 真机。IPA 包含主应用、Flutter 资源和 ShareExtension，安装前需使用自选工具签名，后续通过原签名方式更新。系统分享扩展所需的授权配置见下文。
+GitHub Release 提供一份 `shiori-reader-<tag>-ios-arm64-altstore.ipa`，适用于 iOS / iPadOS 15.0+ 真机。主应用和 ShareExtension 带有 App Group 权限声明的 ad-hoc 签名，不含开发者证书或描述文件，不能直接安装。安装和升级均使用 AltStore Classic 重新签名；历史版本的未签名 IPA 保持原样。
 
-主应用成功安装后，即使 App Group 不可用，也能通过应用内选择 EPUB / TXT 或系统直接打开文件导入。系统分享扩展需要主应用及扩展的签名、描述文件与 `SHIORI_IMPORT_GROUP` 指向同一个获授权的共享容器；没有共享权限时明确接收失败。私有 Inbox 降级不能修复签名或扩展权限错误造成的安装失败，也不会让扩展访问主应用私有目录。收件箱切换与未处理文件保留见[导入规则](../local-import.md#ios)。
+主应用成功安装后，即使 App Group 不可用，也能通过应用内选择 EPUB / TXT 或系统直接打开文件导入。系统分享要求主应用与扩展获得同一个 App Group 的授权。Shiori 可识别 AltStore 重签后的组名。如果共享权限不可用，扩展会提示改用应用内导入。收件箱切换与未处理文件保留见[导入规则](../local-import.md#ios)。
 
 GitHub 附件摘要用于核对原始 IPA；重新签名会改变文件摘要。更改 Bundle ID、卸载应用或更换签名方式可能影响原有容器及数据，操作前先保全，不以卸载作为升级步骤。
 
-未签名 IPA 与其他三端产物在同一草稿验证并上传后统一公开，任何必需构建或校验失败都会阻止该次 GitHub Release；现有独立签名上传流程不受此依赖影响。IPA 不进入 Android、Windows 或 macOS 更新清单，不提供应用内自签或覆盖安装。
+AltStore 兼容 IPA 与其他三端产物在同一草稿验证并上传后统一公开，任何必需构建或校验失败都会阻止该次 GitHub Release；现有独立签名上传流程不受此依赖影响。IPA 不进入 Android、Windows 或 macOS 更新清单，不提供应用内自签或覆盖安装。
 
 GitHub Release 完整公开后，发布流程维护对应渠道的 AltStore Classic 订阅源。添加源与维护规则见 [AltStore 侧载](../altstore.md)。

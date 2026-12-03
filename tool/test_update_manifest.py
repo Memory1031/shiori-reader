@@ -5,7 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from publish_assets import publish, validate_history
-from test_release_ios import fixture_app, package as package_ios
+from test_release_ios import fixture_altstore_release, fixture_app
 from release_android import ReleaseCheckError
 from release_receipt import write_receipt
 from update_manifest import (ALGORITHM, APPLICATION_ID, IDENTITY_ASSET, ENVELOPE_NAME,
@@ -50,7 +50,8 @@ class UpdateManifestTest(unittest.TestCase):
         self.receipts()
         fixture_root = self.root / ("fixture-" + tag)
         fixture_root.mkdir()
-        package_ios(self.root, fixture_app(fixture_root, self.expected), self.assets, self.tag, self.commit)
+        fixture_altstore_release(self.root, fixture_app(fixture_root, self.expected),
+                                 self.assets, self.tag, self.commit)
 
     def path(self, platform):
         return self.assets / f"shiori-reader-{self.tag}-{PACKAGE_SUFFIXES[platform]}"
@@ -165,6 +166,8 @@ class UpdateManifestTest(unittest.TestCase):
         self.assertIn("--latest=false", calls[-1])
         self.assertEqual({Path(x).name for x in calls[2][5:]},
                          {self.path(p).name for p in PACKAGE_SUFFIXES} | {ENVELOPE_NAME})
+        self.assertEqual([Path(x).name for x in calls[2][5:] if x.endswith('.ipa')],
+                         [f'shiori-reader-{self.tag}-ios-arm64-altstore.ipa'])
         self.assertFalse(any("--clobber" in args for args in calls))
         release = dict(tag_name=self.tag, draft=False, assets=[
             dict(name=p.name, size=p.stat().st_size, digest="sha256:" + sha(p))

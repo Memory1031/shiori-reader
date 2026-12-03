@@ -25,6 +25,9 @@ final class ShareViewTests: XCTestCase {
   private func labels(_ view: UIView) -> [UILabel] {
     (view as? UILabel).map { [$0] } ?? view.subviews.flatMap(labels)
   }
+  private func accessibilityLabels(_ view: UIView) -> [String] {
+    (view.accessibilityLabel.map { [$0] } ?? []) + view.subviews.flatMap(accessibilityLabels)
+  }
   private func action(_ view: UIView) -> UIButton? {
     if let button = view as? UIButton { return button }
     return view.subviews.compactMap(action).first
@@ -42,7 +45,7 @@ final class ShareViewTests: XCTestCase {
     XCTAssertEqual(receiver.starts, 1)
     receiver.progress?(2, 3)
     drain()
-    XCTAssertFalse(labels(controller.view).contains { $0.text?.contains("已收下") == true })
+    XCTAssertFalse(labels(controller.view).contains { $0.accessibilityIdentifier == "share-received" })
     controller.close()
     controller.close()
     XCTAssertEqual(receiver.cancels, 1)
@@ -103,7 +106,7 @@ final class ShareViewTests: XCTestCase {
     let guidance = NSLocalizedString("sharingUnavailable", bundle: Bundle(for: ShareViewController.self), comment: "")
     XCTAssertNotEqual(guidance, "sharingUnavailable")
     XCTAssertTrue(labels(controller.view).contains { $0.text?.contains(guidance) == true })
-    XCTAssertFalse(labels(controller.view).contains { $0.text?.contains("已收下") == true })
+    XCTAssertFalse(labels(controller.view).contains { $0.accessibilityIdentifier == "share-received" })
     XCTAssertTrue(action(controller.view)!.isEnabled)
   }
   func testNativePreviewStatesAndSmallLargeTypeLayout() {
@@ -152,7 +155,7 @@ final class ShareViewTests: XCTestCase {
     controller.view.frame = CGRect(x: 0, y: 0, width: 320, height: 350)
     controller.view.layoutIfNeeded()
     XCTAssertTrue(controller.view.bounds.contains(action(controller.view)!.frame))
-    XCTAssertEqual(labels(controller.view).filter { $0.text?.hasPrefix("合成很长") == true }.count, 4)
-    XCTAssertTrue(labels(controller.view).contains { $0.accessibilityLabel?.contains("64.epub") == true })
+    XCTAssertEqual(labels(controller.view).filter { $0.text?.hasPrefix("合成很长") == true }.count, 5)
+    XCTAssertTrue(accessibilityLabels(controller.view).contains { $0.contains("64.epub") })
   }
 }

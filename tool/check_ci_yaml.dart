@@ -55,7 +55,7 @@ void main() {
       !releaseJobs.containsKey('android-release') ||
       !releaseJobs.containsKey('windows-release') ||
       !releaseJobs.containsKey('macos-release') ||
-      !releaseJobs.containsKey('ios-unsigned') ||
+      !releaseJobs.containsKey('ios-altstore') ||
       !releaseJobs.containsKey('publish') ||
       releaseJobs['android-release']['needs'] != null ||
       releaseJobs['windows-release']['needs'] != null ||
@@ -63,7 +63,7 @@ void main() {
         'android-release',
         'windows-release',
         'macos-release',
-        'ios-unsigned',
+        'ios-altstore',
       }).isNotEmpty ||
       (releaseJobs['publish']['needs'] as YamlList).length != 4) {
     throw StateError(
@@ -192,13 +192,13 @@ void main() {
     }
   }
   final publisher = releaseJobs['publish'] as YamlMap;
-  final unsigned = releaseJobs['ios-unsigned'] as YamlMap;
+  final unsigned = releaseJobs['ios-altstore'] as YamlMap;
   final unsignedSteps = unsigned['steps'] as YamlList;
   final unsignedCommands = unsignedSteps
       .map((s) => s['run']?.toString() ?? '')
       .join('\n');
   if (unsigned['runs-on'] != 'macos-15' || unsigned['needs'] != null) {
-    throw StateError('Unsigned iOS must build independently on a macOS runner');
+    throw StateError('AltStore iOS must build independently on a macOS runner');
   }
   for (final required in [
     '/Applications/Xcode_26.3.app/Contents/Developer',
@@ -208,10 +208,10 @@ void main() {
     'flutter build ios --release --no-codesign --no-pub --target lib/main.dart',
     'update_manifest.py identity',
     '--dart-define=SHIORI_DISTRIBUTION=direct',
-    'release_ios.py package',
+    'release_ios.py package-release',
   ]) {
     if (!unsignedCommands.contains(required)) {
-      throw StateError('Missing unsigned iOS release step: $required');
+      throw StateError('Missing AltStore iOS release step: $required');
     }
   }
   if (unsigned.toString().contains('secrets.') ||
@@ -219,7 +219,7 @@ void main() {
       unsignedCommands.contains('altool') ||
       unsignedCommands.contains('-exportArchive')) {
     throw StateError(
-      'Unsigned iOS must not use Apple signing or private uploads',
+      'AltStore iOS must not use Apple signing or private uploads',
     );
   }
   final iosIdentityIndex = unsignedSteps.indexWhere(
@@ -240,11 +240,11 @@ void main() {
   }
   final unsignedUpload = unsignedSteps.last as YamlMap;
   if (unsignedUpload['with']?['name'] !=
-          r'ios-unsigned-${{ github.ref_name }}' ||
+          r'ios-altstore-${{ github.ref_name }}' ||
       unsignedUpload['with']?['path'] != 'build/ios-release-assets/' ||
       unsignedUpload['with']?['if-no-files-found'] != 'error') {
     throw StateError(
-      'Unsigned iOS must retain its verified current-run artifact',
+      'AltStore iOS must retain its verified current-run artifact',
     );
   }
   if (publisher['concurrency']?['group'] != 'shiori-release-publish' ||
@@ -266,7 +266,7 @@ void main() {
         r'android-release-${{ github.ref_name }}',
         r'windows-release-${{ github.ref_name }}',
         r'macos-release-${{ github.ref_name }}',
-        r'ios-unsigned-${{ github.ref_name }}',
+        r'ios-altstore-${{ github.ref_name }}',
       }).isNotEmpty ||
       downloads.any(
         (step) =>
@@ -315,7 +315,7 @@ void main() {
     'android-release',
     'windows-release',
     'macos-release',
-    'ios-unsigned',
+    'ios-altstore',
   ]) {
     if (releaseJobs[builder]['permissions']?['contents'] == 'write') {
       throw StateError('Build jobs must not have release write permissions');
