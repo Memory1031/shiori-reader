@@ -30,6 +30,30 @@ final class AppImportInboxesTests: XCTestCase {
   }
   private func inbox(_ url: URL) throws -> ImportInbox { try ImportInbox(directory: url) }
 
+  func testAltStoreUsesAuthorizedRemappedImportGroup() throws {
+    let group = "group.dev.shiori.reader.import"
+    let remapped = group + ".EXAMPLETEAM"
+    let info: [String: Any] = [
+      "ShioriImportGroup": group, "ALTAppGroups": ["group.other", remapped],
+    ]
+    XCTAssertEqual(try ImportInbox.sharedDirectory(info: info) { $0 == remapped ? self.shared : nil },
+                   shared.appendingPathComponent("ImportInbox", isDirectory: true))
+  }
+
+  func testConfiguredGroupTakesPriorityAndUnavailableGroupsDoNotResolve() throws {
+    let group = "group.dev.shiori.reader.import"
+    let remapped = group + ".EXAMPLETEAM"
+    let info: [String: Any] = [
+      "ShioriImportGroup": group, "ALTAppGroups": ["group.other", remapped],
+    ]
+    XCTAssertEqual(try ImportInbox.sharedDirectory(info: info) { $0 == group ? self.shared : self.local },
+                   shared.appendingPathComponent("ImportInbox", isDirectory: true))
+    XCTAssertNil(try ImportInbox.sharedDirectory(info: info) { $0 == "group.other" ? self.local : nil })
+    var ambiguous = info
+    ambiguous["ALTAppGroups"] = [remapped, group + ".OTHERTEAM"]
+    XCTAssertNil(try ImportInbox.sharedDirectory(info: ambiguous) { $0 == group ? nil : self.local })
+  }
+
   func testSharedAvailableAndUnavailableUseTheirOwnInbox() throws {
     try receive("shared.epub")
     XCTAssertEqual(try inbox(shared).pending().count, 1)

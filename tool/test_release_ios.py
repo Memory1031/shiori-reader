@@ -10,7 +10,8 @@ import zipfile
 from unittest.mock import patch
 
 from release_android import ReleaseCheckError
-from release_ios import PREFIX, MACH_MAGIC, macho, package as package_release, verify_archive, verify_assets
+from release_ios import (PREFIX, MACH_MAGIC, macho, package as package_release,
+                         package_altstore, verify_archive, verify_assets)
 from update_manifest import encoded, identity
 
 
@@ -101,6 +102,21 @@ class IOSReleaseTest(unittest.TestCase):
             self.assertIn(PREFIX + 'Frameworks/Flutter.framework/Flutter', archive.namelist())
         # The release identity is metadata only: this channel does not create an updater manifest.
         self.assertEqual(set(p.name for p in self.assets.iterdir()), {self.archive.name, 'receipts'})
+
+    def test_altstore_package_rejects_an_extension_with_a_different_import_group(self):
+        self.package()
+
+        def change_groups(name, raw):
+            if name not in {PREFIX + 'Info.plist', PREFIX + 'PlugIns/ShareExtension.appex/Info.plist'}:
+                return raw
+            info = plistlib.loads(raw)
+            info['ShioriImportGroup'] = ('group.dev.shiori.reader.import' if name == PREFIX + 'Info.plist'
+                                         else 'group.dev.shiori.reader.other')
+            return plistlib.dumps(info)
+
+        self.rewrite(change_groups)
+        with self.assertRaisesRegex(ReleaseCheckError, 'must use the published import group'):
+            package_altstore(self.root, self.assets, self.tag, self.commit)
 
     def test_device_only_unencrypted_unsigned_code(self):
         for options in [dict(platform=7), dict(platform=1), dict(cpu=0x1000007),

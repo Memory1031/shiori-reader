@@ -28,6 +28,7 @@
 "tooLarge" = "Each file must be no larger than 128 MiB. Close and select smaller files.";
 "busy" = "Shiori is receiving or processing files. Close and try sharing again shortly.";
 "storage" = "Saving or cleanup did not finish. Earlier files are kept. Check free space and pending files in Shiori before sharing again.";
+"sharingUnavailable" = "This installation of Shiori cannot access its shared inbox. Open Shiori and choose the file from Local Files instead.";
 "publicationUncertain" = "Files may already be received. Check pending files in Shiori before sharing again.";
 "cancelled" = "Receiving cancelled.";
 "previous_preserved" = "These files were not received. Earlier files are kept.";

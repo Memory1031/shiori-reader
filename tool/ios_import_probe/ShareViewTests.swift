@@ -97,9 +97,12 @@ final class ShareViewTests: XCTestCase {
     controller.inputProviders = []
     controller.loadViewIfNeeded()
     controller.viewDidAppear(false)
-    receiver.completion?(.failure(.storage))
+    receiver.completion?(.failure(.sharingUnavailable))
     drain()
-    if case .failed(.storage) = controller.state {} else { XCTFail("Shared storage failure hidden") }
+    if case .failed(.sharingUnavailable) = controller.state {} else { XCTFail("Shared inbox failure hidden") }
+    let guidance = NSLocalizedString("sharingUnavailable", bundle: Bundle(for: ShareViewController.self), comment: "")
+    XCTAssertNotEqual(guidance, "sharingUnavailable")
+    XCTAssertTrue(labels(controller.view).contains { $0.text?.contains(guidance) == true })
     XCTAssertFalse(labels(controller.view).contains { $0.text?.contains("已收下") == true })
     XCTAssertTrue(action(controller.view)!.isEnabled)
   }

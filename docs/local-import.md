@@ -88,7 +88,7 @@ ack（确认消费回执）通过元数据定位匹配 ID，在锁内将该 item
 
 ### iOS
 
-Runner 与 ShareExtension 使用官方默认 App Group `group.dev.shiori.reader.import`，可通过 `SHIORI_IMPORT_GROUP` 构建设置覆盖；两个 target 的 entitlements 与 Info.plist 必须与签名授权一致。共享容器可取得时，两者共用其下的 `ImportInbox/`；只有容器无法取得时，Runner 的选择器和系统直接打开接收才使用自身 Application Support 下的 `ImportInbox/`。共享目录初始化、存储、锁或回执错误继续报错，不切换目录。ShareExtension 始终只使用共享容器，不可用时明确失败。
+Runner 与 ShareExtension 默认使用 App Group `group.dev.shiori.reader.import`，可通过 `SHIORI_IMPORT_GROUP` 构建设置覆盖。配置的组不可用时，两者也识别 AltStore 写入 `ALTAppGroups` 的对应组；仅使用唯一匹配且获得系统授权的容器。两个 target 的签名必须授权同一组，共用该组下的 `ImportInbox/`。只有共享容器不可用时，Runner 的选择器和系统直接打开入口才使用自己的 Application Support；ShareExtension 提示改用 App 内导入。共享目录初始化、存储、锁或回执错误继续报错，不切换目录。
 
 Runner 按私有、共享的固定顺序发现两处可访问的待处理回执，各自保留原批次顺序、额度、锁和恢复协议，不搬移或合并文件。回执 ID 附带来源，ACK 只消费对应目录；旧的无来源 ID 仅指向共享目录。恢复 App Group 权限后仍显示先前私有回执及扩展新接收的共享回执；失去权限时，共享文件原位保留，重新获得同一容器访问权后继续处理。两处回执不是跨签名身份的数据迁移保证，卸载或更改 Bundle ID 可能失去原容器。
 

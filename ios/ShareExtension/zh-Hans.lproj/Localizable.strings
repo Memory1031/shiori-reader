@@ -28,6 +28,7 @@
 "tooLarge" = "单个文件不能超过 128 MiB。请关闭后选择较小的文件。";
 "busy" = "Shiori 正在接收或处理文件。请关闭后稍候重新分享。";
 "storage" = "本次保存或清理未完成，此前文件保留。请检查可用空间，并在 Shiori 查看待导入文件后再决定是否重新分享。";
+"sharingUnavailable" = "当前安装的 Shiori 无法访问共享收件箱。请打开 Shiori，在「本地文件」中选择并导入文件。";
 "publicationUncertain" = "文件可能已接收。请先在 Shiori 查看待导入文件，再决定是否重新分享。";
 "cancelled" = "接收已取消。";
 "previous_preserved" = "本次文件未接收，此前文件保留。";

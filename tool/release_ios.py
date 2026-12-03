@@ -201,15 +201,62 @@ def package(root, app, assets, tag, commit):
     verify_assets(root, assets, tag, commit)
 
 
+def package_altstore(root, assets, tag, commit):
+    """Create a re-signing input with App Groups, without a certificate or profile."""
+    expected = identity((root / 'pubspec.yaml').read_text(encoding='utf-8'), tag, commit)
+    source = assets / f'shiori-reader-{tag}-ios-arm64-unsigned.ipa'
+    target = assets / f'shiori-reader-{tag}-ios-arm64-altstore.ipa'
+    verify_archive(source, expected)
+    with tempfile.TemporaryDirectory(prefix='shiori-altstore-') as temporary:
+        temporary = Path(temporary)
+        with zipfile.ZipFile(source) as archive:
+            archive.extractall(temporary)
+            for item in archive.infolist():
+                if not item.is_dir():
+                    (temporary / item.filename).chmod(stat.S_IMODE(item.external_attr >> 16))
+        app = temporary / PREFIX.rstrip('/')
+        extension = app / 'PlugIns/ShareExtension.appex'
+        app_group = f'group.{APPLICATION_ID}.import'
+        entitlements = {'com.apple.security.application-groups': [app_group]}
+        entitlement_file = temporary / 'app-groups.plist'
+        entitlement_file.write_bytes(plistlib.dumps(entitlements))
+        for bundle in (app, extension):
+            if plistlib.loads((bundle / 'Info.plist').read_bytes()).get('ShioriImportGroup') != app_group:
+                raise ReleaseCheckError('AltStore app and extension must use the published import group')
+
+        # AltSign reads entitlements from the Mach-O signature, not the source JSON.
+        sign = ['codesign', '--force', '--sign', '-', '--timestamp=none']
+        frameworks = app / 'Frameworks'
+        for code in sorted(frameworks.rglob('*.dylib')):
+            subprocess.run([*sign, str(code)], check=True)
+        for framework in sorted(frameworks.rglob('*.framework'), key=lambda p: (-len(p.parts), p)):
+            subprocess.run([*sign, str(framework)], check=True)
+        for bundle in (extension, app):
+            subprocess.run([*sign, '--entitlements', str(entitlement_file),
+                            '--generate-entitlement-der', str(bundle)], check=True)
+            embedded = subprocess.check_output(
+                ['codesign', '--display', '--entitlements', '-', '--xml', str(bundle)])
+            if plistlib.loads(embedded) != entitlements:
+                raise ReleaseCheckError('AltStore package is missing the import group entitlement')
+        subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+        with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(app.rglob('*')):
+                if path.is_file():
+                    archive.write(path, path.relative_to(temporary).as_posix())
+    return target
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['package', 'verify'])
+    parser.add_argument('mode', choices=['package', 'verify', 'altstore'])
     parser.add_argument('--app', type=Path, default=Path('build/ios/iphoneos/Runner.app'))
     parser.add_argument('--assets', type=Path, default=Path('build/ios-release-assets'))
     args = parser.parse_args()
     try:
         if args.mode == 'package':
             package(Path.cwd(), args.app, args.assets, os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA'])
+        elif args.mode == 'altstore':
+            print(package_altstore(Path.cwd(), args.assets, os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA']))
         else:
             verify_assets(Path.cwd(), args.assets, os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA'])
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError, ReleaseCheckError) as error:

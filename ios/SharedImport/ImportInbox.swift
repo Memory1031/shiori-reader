@@ -4,6 +4,7 @@ import Foundation
 
 enum ImportIssue: String, Error {
   case unreadable, tooLarge, batchLimit, unsupported, multiple, busy, storage, cancelled, inboxFull, publicationUncertain
+  case sharingUnavailable
 }
 
 struct ImportLimits {
@@ -51,16 +52,26 @@ final class ImportInbox {
   private static let receiptBytes: Int64 = 64 * 1024
 
   convenience init() throws {
-    guard let directory = try Self.sharedDirectory() else { throw ImportIssue.storage }
+    guard let directory = try Self.sharedDirectory() else { throw ImportIssue.sharingUnavailable }
     try self.init(directory: directory)
   }
 
   static func sharedDirectory() throws -> URL? {
-    guard let group = Bundle.main.object(forInfoDictionaryKey: "ShioriImportGroup") as? String,
-      !group.isEmpty
+    try sharedDirectory(info: Bundle.main.infoDictionary ?? [:],
+                        containerURL: FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:))
+  }
+
+  static func sharedDirectory(info: [String: Any], containerURL: (String) -> URL?) throws -> URL? {
+    guard let group = info["ShioriImportGroup"] as? String, !group.isEmpty
     else { throw ImportIssue.storage }
-    return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
-      .appendingPathComponent("ImportInbox", isDirectory: true)
+    if let directory = containerURL(group) {
+      return directory.appendingPathComponent("ImportInbox", isDirectory: true)
+    }
+    // AltStore publishes the re-signed groups in the bundle. The OS still
+    // checks the entitlement when we ask it for the container.
+    let remapped = (info["ALTAppGroups"] as? [String] ?? []).filter { $0.hasPrefix(group + ".") }
+    guard remapped.count == 1 else { return nil }
+    return containerURL(remapped[0])?.appendingPathComponent("ImportInbox", isDirectory: true)
   }
 
   // Tests own an isolated directory and small limits; app defaults never change.
