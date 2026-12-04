@@ -98,6 +98,7 @@ class ReaderContentView extends StatefulWidget {
     this.bookTitle,
     this.viewportController,
     this.returnToOrigin = false,
+    this.returnToOriginIcon,
     this.chrome,
     this.quickReturn,
     this.active = true,
@@ -146,6 +147,7 @@ class ReaderContentView extends StatefulWidget {
   onCompletionTurn;
   final PagedReaderController? viewportController;
   final bool returnToOrigin;
+  final IconData? returnToOriginIcon;
 
   /// Toolbar visibility, owned by the caller when it must outlive this view
   /// (e.g. so the screen can close the toolbars on back).
@@ -2091,6 +2093,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
               ? const {}
               : const {ReaderCommand.toggleBookmark},
           returnToOrigin: widget.returnToOrigin,
+          returnToOriginIcon: widget.returnToOriginIcon,
           showSearch: widget.search != null,
           onSearch: _command(context, ReaderCommand.search),
           onLeave: () => _leave(context),

@@ -45,6 +45,24 @@ void main() {
     expect(h.entries.length, 8);
     expect(h.entries.first.origin.chapter.chapterId, '4');
   });
+  test('closing a directory auxiliary preserves all eight existing lookups', () {
+    final h = ReaderReturnHistory(), directory = Object();
+    for (var i = 0; i < 8; i++) {
+      h.forward(kind('L'), point(i), point(i + 1), h.version);
+    }
+    final earlier = h.entries;
+    h.forward(
+      ReaderReturnKind.directoryAuxiliary,
+      point(8),
+      point(9, surface: directory),
+      h.version,
+    );
+    expect(h.top!.directoryScope, same(directory));
+    expect(h.entries.take(8), earlier);
+    // Also works when a lookup rebuilt the auxiliary above a different parent.
+    h.closeScope(directory, point(10), null);
+    expect(h.entries, earlier);
+  });
 
   for (final (path, targets) in [
     ('LL', [1, 0]),
