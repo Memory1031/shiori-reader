@@ -545,6 +545,7 @@ enum ImageRole { flow, page }
 final class ImageSizing extends ValueModel {
   ImageSizing({
     this.role = ImageRole.flow,
+    this.viewportPage = false,
     this.height,
     this.maxHeight,
     this.alignment,
@@ -555,11 +556,15 @@ final class ImageSizing extends ValueModel {
     }
   }
   final ImageRole role;
+
+  /// The author sized a pure image wrapper to fill the reading viewport.
+  final bool viewportPage;
   final LayoutLength? height, maxHeight;
   final ParagraphAlignment? alignment;
   final double fontScale;
   Map<String, Object?> toJson() => {
     'role': role.name,
+    if (viewportPage) 'viewportPage': true,
     if (height != null) 'height': height!.toJson(),
     if (maxHeight != null) 'maxHeight': maxHeight!.toJson(),
     if (alignment != null) 'alignment': alignment!.name,
@@ -567,6 +572,7 @@ final class ImageSizing extends ValueModel {
   };
   factory ImageSizing.fromJson(Map<String, dynamic> j) => ImageSizing(
     role: ImageRole.values.byName(j['role'] as String),
+    viewportPage: j['viewportPage'] == true,
     height: j['height'] == null
         ? null
         : LayoutLength.fromJson(j['height'] as Map<String, dynamic>),
@@ -580,13 +586,21 @@ final class ImageSizing extends ValueModel {
   );
   ImageSizing asPage() => ImageSizing(
     role: ImageRole.page,
+    viewportPage: viewportPage,
     height: height,
     maxHeight: maxHeight,
     alignment: alignment,
     fontScale: fontScale,
   );
   @override
-  List<Object?> get values => [role, height, maxHeight, alignment, fontScale];
+  List<Object?> get values => [
+    role,
+    viewportPage,
+    height,
+    maxHeight,
+    alignment,
+    fontScale,
+  ];
 }
 
 final class ImageBlock extends ContentBlock {
@@ -779,6 +793,7 @@ final class ChapterContent extends ValueModel {
     required String title,
     required Iterable<ContentBlock> blocks,
     bool lineSeparated = false,
+    Iterable<int> pageBreakBefore = const [],
   }) {
     final occurrences = <String, int>{};
     final indexed = <ContentBlock>[];
@@ -800,14 +815,25 @@ final class ChapterContent extends ValueModel {
       indexed.add(block.withOccurrence(occurrence));
     }
     if (!readable) throw ArgumentError('Chapter has no readable text or media');
+    final boundaries = pageBreakBefore.toSet().toList()..sort();
+    if (boundaries.any((i) => i <= 0 || i >= indexed.length)) {
+      throw ArgumentError('Invalid page break boundary');
+    }
     return ChapterContent._(
       key,
       nonBlank(ContentIdentity.normalizeText(title), 'title'),
       List.unmodifiable(indexed),
       lineSeparated,
+      List.unmodifiable(boundaries),
     );
   }
-  ChapterContent._(this.key, this.title, this.blocks, this.lineSeparated);
+  ChapterContent._(
+    this.key,
+    this.title,
+    this.blocks,
+    this.lineSeparated,
+    this.pageBreakBefore,
+  );
   final ChapterKey key;
   final String title;
   final List<ContentBlock> blocks;
@@ -816,6 +842,9 @@ final class ChapterContent extends ValueModel {
   /// structural separator, retained in source offsets but not painted as a row.
   /// Layout metadata only; content identity remains based on the original text.
   final bool lineSeparated;
+
+  /// Forced pagination at these block indices, independent of source identity.
+  final List<int> pageBreakBefore;
   late final String contentRevision = ContentIdentity.digest('chapter', [
     title,
     [for (final block in blocks) block.blockKey],
@@ -829,6 +858,7 @@ final class ChapterContent extends ValueModel {
     'title': title,
     'blocks': blocks.map((b) => b.toJson()).toList(),
     if (lineSeparated) 'lineSeparated': true,
+    if (pageBreakBefore.isNotEmpty) 'pageBreakBefore': pageBreakBefore,
     'contentRevision': contentRevision,
   };
 
@@ -844,6 +874,8 @@ final class ChapterContent extends ValueModel {
       title: json['title'] as String,
       blocks: input,
       lineSeparated: json['lineSeparated'] as bool? ?? false,
+      pageBreakBefore:
+          (json['pageBreakBefore'] as List?)?.cast<int>() ?? const [],
     );
     if (json['contentRevision'] != content.contentRevision ||
         List.generate(
@@ -855,5 +887,11 @@ final class ChapterContent extends ValueModel {
     return content;
   }
   @override
-  List<Object?> get values => [key, title, blocks, lineSeparated];
+  List<Object?> get values => [
+    key,
+    title,
+    blocks,
+    lineSeparated,
+    pageBreakBefore,
+  ];
 }

@@ -14,6 +14,7 @@ import 'package:shiori/features/reader/viewport/page_layout.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/features/reader/viewport/render_chunk.dart';
 
+import '../../data/local/epub_authored_layout_test.dart' show authoredContent;
 import 'settings_test.dart' show Store;
 
 const style = TextStyle(
@@ -267,6 +268,91 @@ void main() {
       );
     },
   );
+
+  test(
+    'forced boundaries win over natural fit without producing empty columns',
+    () {
+      final content = authoredContent(
+        '<p>First</p><p style="break-after:page">Second</p>'
+        '<section style="page-break-before:always;break-after:page">'
+        '<h2>Middle</h2><p>Section text</p></section><p>Last</p>',
+      ).chapters.first;
+      final single = pages(layout(content, columns: 1));
+      expect(single.map((p) => columnsOf(p).first), [
+        [0, 1],
+        [2, 3],
+        [4],
+      ]);
+      expect(pages(layout(content)).map(columnsOf), [
+        [
+          [0, 1],
+          [2, 3],
+        ],
+        [
+          [4],
+          <int>[],
+        ],
+      ]);
+      for (final page in single.reversed) {
+        expect(
+          identity(
+            PageBoundaries(layout(content, columns: 1)).backward(page.end)!,
+          ),
+          identity(page),
+        );
+      }
+    },
+  );
+
+  for (final count in [1, 2]) {
+    testWidgets('authored full-height image centers in its column ($count)', (
+      tester,
+    ) async {
+      final content = authoredContent(
+        '<figure style="height:100vh"><img style="width:200px;height:150px"'
+        ' src="../images/%E6%98%9F%20%E7%A9%BA.png"/></figure>'
+        '<h2>Opening</h2><p>Body text</p>',
+      ).chapters.first;
+      final image = content.blocks.first as ImageBlock;
+      expect(image.sizing!.viewportPage, isTrue);
+      final controller = PagedReaderController();
+      tester.view.physicalSize = const Size(1350, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        view(
+          content,
+          controller,
+          width: count == 1 ? 500 : 1072,
+          columns: count,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final picture = tester.getRect(find.byKey(ValueKey(image.media)));
+      final viewport = tester.getRect(find.byType(PagedReaderViewport));
+      expect(picture.center.dy, closeTo(viewport.center.dy, .5));
+      expect(picture.height, 150);
+      if (count == 2) {
+        final gutter = tester.getRect(
+          find.byKey(const ValueKey('reader-spread-gutter')),
+        );
+        expect(picture.right, lessThanOrEqualTo(gutter.left));
+        expect(
+          tester.getTopLeft(find.text('Opening', findRichText: true)).dx,
+          greaterThanOrEqualTo(gutter.right),
+        );
+      } else {
+        expect(visibleText(tester), isEmpty);
+        await turn(tester, controller, true);
+        expect(visibleText(tester), contains('Opening'));
+        await turn(tester, controller, false);
+        expect(
+          tester.getRect(find.byKey(ValueKey(image.media))).center.dy,
+          closeTo(viewport.center.dy, .5),
+        );
+      }
+    });
+  }
 
   for (final trailingImage in [false, true]) {
     test(

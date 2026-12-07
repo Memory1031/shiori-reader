@@ -1059,7 +1059,9 @@ final class PageLayout {
     if (fragments.length != 1) return false;
     final fragment = fragments.single;
     final blockIndex = index.chunks[fragment.unit].blockIndex;
-    return _centerableImage(index.content.blocks[blockIndex]) &&
+    final block = index.content.blocks[blockIndex];
+    if (block is ImageBlock && block.sizing?.viewportPage == true) return true;
+    return _centerableImage(block) &&
         (_requiresOwnColumn(blockIndex) || fragment.height >= height * .6);
   }
 
@@ -1114,6 +1116,11 @@ final class PageLayout {
               side.width.value == 0,
         );
   }
+
+  late final _pageBreaks = index.content.pageBreakBefore.toSet();
+
+  bool _breakBefore(RenderChunk chunk) =>
+      chunk.start == 0 && _pageBreaks.contains(chunk.blockIndex);
 
   bool _requiresOwnColumn(int blockIndex) {
     final block = index.content.blocks[blockIndex];
@@ -1211,6 +1218,7 @@ final class PageLayout {
     final end = normalize(until);
     if (end.unit == 0 && end.offset == 0) return null;
     if (!index.content.lineSeparated &&
+        _pageBreaks.isEmpty &&
         columns == 1 &&
         !index.content.blocks.any(
           (b) =>
@@ -1464,6 +1472,9 @@ final class PageLayout {
     final fragments = <PageFragment>[];
     while (cursor.unit < index.chunks.length) {
       final chunk = index.chunks[cursor.unit];
+      if (cursor.offset == 0 && fragments.isNotEmpty && _breakBefore(chunk)) {
+        break;
+      }
       final text = chunk.text;
       if (text == null || text.isEmpty) {
         final extent = _objectHeight(cursor.unit);
@@ -1515,6 +1526,7 @@ final class PageLayout {
           final nextBlock = index.content.blocks[next.blockIndex];
           if (heading != null &&
               heading.count == rest.runes.length &&
+              !_breakBefore(next) &&
               next.text?.isNotEmpty == true &&
               nextBlock is ParagraphBlock) {
             final firstLines =

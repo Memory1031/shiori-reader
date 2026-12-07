@@ -232,6 +232,7 @@ class LocalReadingRepository
             title: chapter.title,
             blocks: chapter.blocks,
             lineSeparated: lineSeparated,
+            pageBreakBefore: chapter.pageBreakBefore,
           );
         })
       : online.loadChapter(key, mode: mode, cancellation: cancellation);

@@ -587,6 +587,10 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
         'writing-mode',
         'height',
         'width',
+        'break-before',
+        'break-after',
+        'page-break-before',
+        'page-break-after',
         'text-align',
         'text-indent',
         'display',
@@ -839,6 +843,42 @@ bool _borderWidth(String t) =>
 bool _borderColor(String t) => t == 'currentcolor' || epubColor(t) != null;
 
 Map<String, String>? _expandNativeDeclaration(String name, String value) {
+  if (name.startsWith('page-break-')) {
+    if (!{
+      'auto',
+      'always',
+      'avoid',
+      'left',
+      'right',
+      'inherit',
+      'initial',
+      'unset',
+    }.contains(value)) {
+      return null;
+    }
+    return {name.substring(5): value == 'always' ? 'page' : value};
+  }
+  if (name == 'break-before' || name == 'break-after') {
+    return {
+          'auto',
+          'page',
+          'left',
+          'right',
+          'recto',
+          'verso',
+          'column',
+          'region',
+          'avoid',
+          'avoid-page',
+          'avoid-column',
+          'avoid-region',
+          'inherit',
+          'initial',
+          'unset',
+        }.contains(value)
+        ? {name: value}
+        : null;
+  }
   if (name == 'background') {
     if (value.toLowerCase() == 'none') {
       return {

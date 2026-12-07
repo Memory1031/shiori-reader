@@ -113,7 +113,9 @@ ReaderImageGeometry readerImageExtent(
     Size(w * scale, h * scale),
     caption,
     alignment,
-    authoredWidth && authoredHeight != null ? BoxFit.fill : BoxFit.contain,
+    authoredWidth && authoredHeight != null && !sizing.viewportPage
+        ? BoxFit.fill
+        : BoxFit.contain,
   );
 }
 

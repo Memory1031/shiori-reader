@@ -1,5 +1,6 @@
 import 'epub_inline_stack.dart';
 import 'epub_paragraph_layout.dart';
+import 'epub_page_layout.dart';
 import 'epub_table_layout.dart';
 import 'epub_decoration_table.dart';
 import '../../html/prose_semantics.dart';
@@ -500,6 +501,7 @@ class EpubParser {
             key: key,
             title: original.title,
             blocks: original.blocks,
+            pageBreakBefore: original.pageBreakBefore,
           ),
         );
         if (presentations[original.key.chapterId] case final html?) {
@@ -704,6 +706,7 @@ class EpubParser {
       final updated = ChapterContent(
         key: chapter.key,
         title: chapter.title,
+        pageBreakBefore: chapter.pageBreakBefore,
         blocks: chapter.blocks.map(
           (b) => b == image
               ? ImageBlock(
@@ -1294,6 +1297,7 @@ class EpubParser {
     }
 
     final blocks = <ContentBlock>[];
+    final pageBreakBefore = <int>{};
     final anchors = <String, (int, int)>{};
     final pendingAnchors = <String>[];
     int? activeLink;
@@ -1994,6 +1998,11 @@ class EpubParser {
           }
         }
         flush();
+        final css = styles[node] ?? const <String, String>{};
+        final breakBox = epubPageBreakBox(css);
+        if (breakBox && epubForcesPageBreak(node, 'break-before', styles)) {
+          pageBreakBefore.add(blocks.length);
+        }
         if (id != null && id.isNotEmpty) anchors[id] = (blocks.length, 0);
         if (img != null) {
           final size = imageSizes[img];
@@ -2005,7 +2014,6 @@ class EpubParser {
           ) {
             imageAlignment = styles[owner]?['text-align'];
           }
-          final css = styles[node] ?? const <String, String>{};
           final dedicatedImage =
               doc.body!.text.trim().isEmpty &&
               doc.querySelectorAll('img,image').length == 1;
@@ -2021,10 +2029,14 @@ class EpubParser {
                   styles[owner]?['height'] == '100%';
             }
           }
+          final viewportPage = epubViewportImage(node, styles);
           blocks.add(
             ImageBlock(
               sizing: ImageSizing(
-                role: fillsDocument ? ImageRole.page : ImageRole.flow,
+                role: fillsDocument || viewportPage
+                    ? ImageRole.page
+                    : ImageRole.flow,
+                viewportPage: viewportPage,
                 height: epubLayoutLength(css['height']),
                 maxHeight: epubLayoutLength(css['max-height']),
                 fontScale: richStyles[node]?.scale ?? 1,
@@ -2086,6 +2098,9 @@ class EpubParser {
           blocks.add(
             ParagraphBlock(text: alt?.isNotEmpty == true ? '[$alt]' : '[▧]'),
           );
+        }
+        if (breakBox && epubForcesPageBreak(node, 'break-after', styles)) {
+          pageBreakBefore.add(blocks.length);
         }
         return;
       }
@@ -2227,6 +2242,33 @@ class EpubParser {
     walk = (node) {
       final previousBox = activeBox;
       final previousBoxOwner = activeBoxOwner;
+      var breakAfter = false;
+      if (node is dom.Element) {
+        final tag = node.localName;
+        final css = styles[node];
+        final display = css?['display'];
+        if ((css?.containsKey('break-before') == true ||
+                css?.containsKey('break-after') == true) &&
+            !excluded(node) &&
+            visibility(node, visible) &&
+            tag != 'img' &&
+            tag != 'image' &&
+            epubPageBreakBox(css) &&
+            (containers.contains(tag) ||
+                paragraphs.contains(tag) && !contentsCells.contains(node) ||
+                contentsRows.containsKey(node) ||
+                proseHeadingLevel(tag ?? '') != null ||
+                {'table', 'hr'}.contains(tag) ||
+                {'block', 'flow-root', 'flex', 'grid'}.contains(display) ||
+                tag == 'picture' &&
+                    node.parent != null &&
+                    epubIsImageOnlyWrapper(node.parent!, node))) {
+          final breakBefore = epubForcesPageBreak(node, 'break-before', styles);
+          breakAfter = epubForcesPageBreak(node, 'break-after', styles);
+          if (breakBefore || breakAfter) flush();
+          if (breakBefore) pageBreakBefore.add(blocks.length);
+        }
+      }
       // A single decorated container is shared across its flattened blocks.
       // Element-local blank borders do not introduce another container group.
       if (node is dom.Element &&
@@ -2276,6 +2318,10 @@ class EpubParser {
         }
       }
       visit(node);
+      if (breakAfter) {
+        flush();
+        pageBreakBefore.add(blocks.length);
+      }
       if (trace != null &&
           node is dom.Element &&
           activeBox != null &&
@@ -2438,6 +2484,8 @@ class EpubParser {
           ? docTitle!
           : filenameTitle(path),
       blocks: blocks,
+      // A leading, trailing or coincident break needs no empty page.
+      pageBreakBefore: pageBreakBefore.where((i) => i > 0 && i < blocks.length),
     );
     if (_retainPresentationInputs &&
         !_renderingForImport &&
