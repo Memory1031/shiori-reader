@@ -27,8 +27,12 @@ ChapterContent chapter(List<ContentBlock> blocks) => ChapterContent(
   title: 'Illustrations',
   blocks: blocks,
 );
-ImageBlock illustration(int n) =>
-    ImageBlock(media: fixtureMediaRef(n), width: 500, height: 400);
+ImageBlock illustration(int n) => ImageBlock(
+  media: fixtureMediaRef(n),
+  width: 500,
+  height: 400,
+  sizing: ImageSizing(role: ImageRole.page),
+);
 PageLayout layout(ChapterContent content, {int columns = 2}) => PageLayout(
   index: ChunkIndex(content),
   width: 500,
@@ -210,6 +214,59 @@ void main() {
     ]);
     expect(single[1].centered, isTrue);
   });
+
+  test(
+    'flow illustrations share space without shrinking or leaving a divider alone',
+    () {
+      ImageBlock flow(int height, {String? caption}) => ImageBlock(
+        media: fixtureMediaRef(0),
+        width: 500,
+        height: height,
+        sizing: ImageSizing(),
+        caption: caption,
+      );
+      for (final leading in [
+        <ContentBlock>[a, b],
+        <ContentBlock>[DividerBlock()],
+      ]) {
+        final content = chapter([...leading, flow(400, caption: 'Caption')]);
+        for (final columns in [1, 2]) {
+          final reader = layout(content, columns: columns);
+          final page = pages(reader).single;
+          expect(columnsOf(page), [
+            List.generate(leading.length + 1, (i) => i),
+            <int>[],
+          ]);
+          final picture = page.fragments.last;
+          expect(picture.height, greaterThan(400));
+          expect(page.centered, isFalse);
+          expect(
+            identity(
+              PageBoundaries(
+                layout(content, columns: columns),
+              ).backward(page.end)!,
+            ),
+            identity(page),
+          );
+        }
+      }
+      final content = chapter([a, b, flow(590)]);
+      final chunks = pages(layout(content, columns: 1));
+      expect(chunks.map((page) => columnsOf(page).first).toList(), [
+        [0, 1],
+        [2],
+      ]);
+      expect(chunks.last.fragments.single.height, 590);
+      expect(
+        identity(
+          PageBoundaries(
+            layout(content, columns: 1),
+          ).backward(chunks.last.end)!,
+        ),
+        identity(chunks.last),
+      );
+    },
+  );
 
   for (final trailingImage in [false, true]) {
     test(
@@ -464,7 +521,7 @@ void main() {
   );
 
   testWidgets(
-    'real narrow spread does not use 680px for the standalone threshold',
+    'real narrow spread measures and fits flow images at its actual column width',
     (tester) async {
       tester.view.physicalSize = const Size(1132, 800);
       tester.view.devicePixelRatio = 1;
@@ -491,10 +548,8 @@ void main() {
       final bounds = tester.getRect(find.byType(PagedReaderViewport));
       expect(viewport.columns, 2);
       expect((bounds.width - 72) / 2, 500);
-      expect(viewport.imageExtent!(image), lessThan(bounds.height * .6));
-      expect(680 * .7, greaterThan(bounds.height * .6));
-      // At the real width this image fits between the two short paragraphs in
-      // the LEFT column. A 680px extent incorrectly isolates it on the right.
+      expect(viewport.imageExtent!(image), 350);
+      // The image fits between the two short paragraphs in the left column.
       expect(find.byType(ReaderLinkedText), findsNWidgets(2));
       for (final e in find.byType(ReaderLinkedText).evaluate()) {
         expect(
@@ -521,6 +576,7 @@ void main() {
             media: fixtureMediaRef(0),
             width: 1000,
             height: 800,
+            sizing: ImageSizing(role: ImageRole.page),
             caption: 'W' * 40,
           );
           final content = chapter([

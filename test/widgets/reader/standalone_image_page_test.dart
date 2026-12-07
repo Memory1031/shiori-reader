@@ -497,7 +497,7 @@ void main() {
   }
 
   for (final imageFirst in [false, true]) {
-    testWidgets('responsive body illustration keeps one column ($imageFirst)', (
+    testWidgets('body illustration shares a column ($imageFirst)', (
       tester,
     ) async {
       final image = ImageBlock(
@@ -510,9 +510,7 @@ void main() {
           maxWidthLength: LayoutLength(1, LayoutUnit.fraction),
         ),
       );
-      final paragraph = ParagraphBlock(
-        text: 'Body text remains in its own column.',
-      );
+      final paragraph = ParagraphBlock(text: 'Body text shares the column.');
       final content = ChapterContent(
         key: fixtureChapterKey(FixtureScenario.singleImage),
         title: 'Body illustration',
@@ -544,16 +542,13 @@ void main() {
         find.byKey(const ValueKey('reader-spread-gutter')),
       );
       expect(picture.width, (viewport.width - gutter.width) / 2);
-      expect(picture.center.dy, closeTo(viewport.center.dy, .5));
-      expect(
-        imageFirst
-            ? picture.right <= gutter.left
-            : picture.left >= gutter.right,
-        isTrue,
-      );
+      expect(picture.right, lessThanOrEqualTo(gutter.left));
+      expect(picture.height, 400);
       final page = controller.inspectDisplayedPage()!.page;
       expect(page.fullWidth, isFalse);
-      expect(page.columnBreak, isNotNull);
+      expect(page.columnBreak, isNull);
+      expect(page.fragments.map((f) => f.unit), [0, 1]);
+      expect(page.centered, isFalse);
     });
   }
 
@@ -596,9 +591,13 @@ void main() {
       title: 'Centered',
       blocks: [
         ParagraphBlock(text: 'Intro line stays at the top of its page.'),
-        // 100x160 at a 300px column renders 480px: above the 60% threshold
-        // but short of the 600px page, so the centered gap is observable.
-        ImageBlock(media: fixtureMediaRef(0), width: 100, height: 160),
+        // A dedicated image is short of the page height so centering is visible.
+        ImageBlock(
+          media: fixtureMediaRef(0),
+          width: 300,
+          height: 480,
+          sizing: ImageSizing(role: ImageRole.page),
+        ),
       ],
     );
     final controller = PagedReaderController();

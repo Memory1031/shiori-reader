@@ -1054,16 +1054,14 @@ final class PageLayout {
         edges.bottom;
   }
 
-  /// A large illustration owns one column, not necessarily the whole spread.
-  bool isIllustrationColumn(List<PageFragment> fragments) =>
-      fragments.length == 1 &&
-      _centerableImage(
-        index.content.blocks[index.chunks[fragments.single.unit].blockIndex],
-      ) &&
-      _fullPageImage(
-        index.chunks[fragments.single.unit].blockIndex,
-        fragments.single.height,
-      );
+  /// Center an illustration that naturally occupies a column on its own.
+  bool isIllustrationColumn(List<PageFragment> fragments) {
+    if (fragments.length != 1) return false;
+    final fragment = fragments.single;
+    final blockIndex = index.chunks[fragment.unit].blockIndex;
+    return _centerableImage(index.content.blocks[blockIndex]) &&
+        (_requiresOwnColumn(blockIndex) || fragment.height >= height * .6);
+  }
 
   static bool _centerableImage(ContentBlock block) =>
       block is ImageBlock &&
@@ -1117,13 +1115,12 @@ final class PageLayout {
         );
   }
 
-  bool _fullPageImage(int blockIndex, double extent) =>
-      index.content.blocks[blockIndex] is ImageBlock &&
-      ((index.content.blocks[blockIndex] as ImageBlock).sizing?.role ==
-              ImageRole.page ||
-          extent >= height * .6 ||
-          (index.content.blocks[blockIndex] as ImageBlock).sizing == null &&
-              index.content.blocks.length == 1);
+  bool _requiresOwnColumn(int blockIndex) {
+    final block = index.content.blocks[blockIndex];
+    return block is ImageBlock &&
+        (block.sizing?.role == ImageRole.page ||
+            block.sizing == null && index.content.blocks.length == 1);
+  }
 
   ReaderPage? forward(PageCursor from) {
     if (_standaloneImageUnit case final unit?) {
@@ -1470,8 +1467,8 @@ final class PageLayout {
       final text = chunk.text;
       if (text == null || text.isEmpty) {
         final extent = _objectHeight(cursor.unit);
-        final fullPageImage = _fullPageImage(chunk.blockIndex, extent);
-        if (extent > remaining + .01 || fullPageImage && fragments.isNotEmpty) {
+        final exclusive = _requiresOwnColumn(chunk.blockIndex);
+        if (extent > remaining + .01 || exclusive && fragments.isNotEmpty) {
           break;
         }
         final edges = readerBoxEdges(
@@ -1495,7 +1492,7 @@ final class PageLayout {
         );
         remaining -= extent;
         cursor = PageCursor(cursor.unit + 1, 0);
-        if (fullPageImage) break;
+        if (exclusive) break;
       } else {
         final rest = _slice(text, cursor.offset, text.runes.length);
         final block = index.content.blocks[chunk.blockIndex];
@@ -1584,8 +1581,8 @@ final class PageLayout {
       final text = chunk.text;
       if (text == null || text.isEmpty) {
         final extent = _objectHeight(cursor.unit);
-        final fullPageImage = _fullPageImage(chunk.blockIndex, extent);
-        if (extent > remaining + .01 || fullPageImage && fragments.isNotEmpty) {
+        final exclusive = _requiresOwnColumn(chunk.blockIndex);
+        if (extent > remaining + .01 || exclusive && fragments.isNotEmpty) {
           break;
         }
         final edges = readerBoxEdges(
@@ -1609,7 +1606,7 @@ final class PageLayout {
         );
         remaining -= extent;
         cursor = PageCursor(cursor.unit, 0);
-        if (fullPageImage) break;
+        if (exclusive) break;
       } else {
         final prefix = _slice(text, 0, cursor.offset);
         final fitted = _fit(
