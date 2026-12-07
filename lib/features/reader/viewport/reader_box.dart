@@ -122,13 +122,14 @@ class ReaderBoxGeometry {
     double? minimumContentHeight,
     double leadingOffset = 0,
     double trailingOffset = 0,
+    bool omitVerticalMargins = false,
   }) {
     final cap = pageHeight.isFinite
         ? math.max(0.0, (pageHeight - (minimumContentHeight ?? em * 1.6)) / 2)
         : double.infinity;
     double length(LayoutLength? v) => v?.resolve(available, em) ?? 0;
     final m = box.margins, p = box.paddingEdges;
-    requestedMarginTop = length(m?.top);
+    requestedMarginTop = omitVerticalMargins ? 0 : length(m?.top);
     var ml = length(m?.left), mr = length(m?.right);
     final horizontalBudget = math.max(
       0.0,
@@ -220,7 +221,7 @@ class ReaderBoxGeometry {
       true,
     );
     vertical(
-      length(m?.bottom),
+      omitVerticalMargins ? 0 : length(m?.bottom),
       p == null ? box.padding : length(p.bottom),
       borderBottom,
       false,
@@ -255,6 +256,7 @@ ReaderBoxGeometry? readerBoxGeometry(
   double? minimumContentHeight,
   double leadingOffset = 0,
   double trailingOffset = 0,
+  bool omitVerticalMargins = false,
 }) {
   if (box == null) return null;
   final headingScale = box.headingRelative
@@ -268,6 +270,7 @@ ReaderBoxGeometry? readerBoxGeometry(
     minimumContentHeight: minimumContentHeight,
     leadingOffset: leadingOffset,
     trailingOffset: trailingOffset,
+    omitVerticalMargins: omitVerticalMargins,
   );
 }
 
@@ -279,6 +282,7 @@ readerBlockBoxes(
   TextScaler scaler, {
   double pageHeight = double.infinity,
   double? minimumContentHeight,
+  bool standaloneBox = false,
 }) {
   final textStyle = block is HeadingBlock
       ? readerBlockStyle(block, style)
@@ -298,6 +302,9 @@ readerBlockBoxes(
   // Reserve one real text row across the bounded pair of boxes, including
   // authored heading size. Each level shares only the optional edge budget.
   final edgeHeight = (pageHeight - contentHeight) / levels + contentHeight;
+  final replaceMargins =
+      (standaloneBox || block.layout != null) &&
+      readerUsesUserParagraphSpacing(block);
   var outer = readerBoxGeometry(
     block.box,
     block,
@@ -306,6 +313,7 @@ readerBlockBoxes(
     scaler,
     pageHeight: edgeHeight,
     minimumContentHeight: contentHeight,
+    omitVerticalMargins: replaceMargins && standaloneBox,
   );
   final columns = block.box?.decorationColumns;
   var localAvailable = outer?.contentWidth ?? available;
@@ -332,6 +340,7 @@ readerBlockBoxes(
     minimumContentHeight: contentHeight,
     leadingOffset: columnOffset,
     trailingOffset: trailingOffset,
+    omitVerticalMargins: replaceMargins,
   );
   return (
     outer: outer,
@@ -364,6 +373,8 @@ double readerBoxInnerWidth(
   double outerBottom,
   double localTop,
   double localBottom,
+  ReaderBoxGeometry? outer,
+  ReaderBoxGeometry? local,
 })
 readerBoxEdges(
   ChapterContent content,
@@ -375,6 +386,11 @@ readerBoxEdges(
   double? minimumContentHeight,
 }) {
   final block = content.blocks[index], box = block.box;
+  final starts =
+      index == 0 || content.blocks[index - 1].box?.group != box?.group;
+  final ends =
+      index + 1 == content.blocks.length ||
+      content.blocks[index + 1].box?.group != box?.group;
   final boxes = readerBlockBoxes(
     block,
     width,
@@ -382,18 +398,11 @@ readerBoxEdges(
     scaler,
     pageHeight: pageHeight,
     minimumContentHeight: minimumContentHeight,
+    // Shared container margins still separate whole groups, not paragraphs.
+    standaloneBox: box != null && starts && ends,
   );
-  final outerTop =
-      boxes.outer != null &&
-          (index == 0 || content.blocks[index - 1].box?.group != box?.group)
-      ? boxes.outer!.top
-      : 0.0;
-  final outerBottom =
-      boxes.outer != null &&
-          (index + 1 == content.blocks.length ||
-              content.blocks[index + 1].box?.group != box?.group)
-      ? boxes.outer!.bottom
-      : 0.0;
+  final outerTop = starts ? boxes.outer?.top ?? 0.0 : 0.0;
+  final outerBottom = ends ? boxes.outer?.bottom ?? 0.0 : 0.0;
   final localTop = boxes.local?.top ?? 0.0,
       localBottom = boxes.local?.bottom ?? 0.0;
   return (
@@ -403,6 +412,8 @@ readerBoxEdges(
     outerBottom: outerBottom,
     localTop: localTop,
     localBottom: localBottom,
+    outer: boxes.outer,
+    local: boxes.local,
   );
 }
 

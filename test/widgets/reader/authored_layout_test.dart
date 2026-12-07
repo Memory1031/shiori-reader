@@ -14,6 +14,67 @@ import '../../data/local/epub_authored_layout_test.dart' show authoredContent;
 import 'media_decorations_test.dart' show pixels;
 
 void main() {
+  testWidgets('paragraph spacing replaces only ordinary EPUB gaps', (
+    tester,
+  ) async {
+    final content = authoredContent(
+      '<div class="chapter"><p>First</p><p>Second</p></div>'
+          '<p class="note">Inset</p>'
+          '<p class="prose">Third</p><p class="prose">Fourth</p>',
+      '*{margin:0;padding:0;max-width:100%}'
+          '.chapter{width:80%;margin:12px auto 10px}'
+          '.prose{width:80%;margin:9px auto !important}'
+          '.note{border:1px solid blue;margin:7px 0;padding:5px}',
+    ).chapters.first;
+    final controller = PagedReaderController();
+    Rect rect(String label) =>
+        tester.getRect(find.text(label, findRichText: true));
+    Future<ReaderPage> render(double spacing) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 300,
+              height: 500,
+              child: PagedReaderViewport(
+                content: content,
+                controller: controller,
+                paragraphSpacing: spacing,
+                textStyle: const TextStyle(fontSize: 20, height: 1.6),
+                turnStyle: PageTurnStyle.none,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      return controller.inspectDisplayedPage()!.page;
+    }
+
+    final compact = await render(0);
+    final first = rect('First'), third = rect('Third');
+    expect(rect('Second').top - first.bottom, closeTo(0, .01));
+    expect(rect('Fourth').top - third.bottom, closeTo(0, .01));
+    expect(first.width, closeTo(240, .01));
+    expect(third.width, closeTo(240, .01));
+    expect(compact.fragments[0].boxTop, 12);
+    expect(compact.fragments[1].boxBottom, 10);
+    expect(compact.fragments[2].boxTop, 13);
+    expect(compact.fragments[2].boxBottom, 13);
+
+    final spaced = await render(32);
+    expect(rect('Second').top - rect('First').bottom, closeTo(32, .01));
+    expect(rect('Fourth').top - rect('Third').bottom, closeTo(32, .01));
+    expect(rect('First').left, first.left);
+    expect(rect('Third').left, third.left);
+    expect(rect('First').width, first.width);
+    expect(rect('Third').width, third.width);
+    expect(spaced.fragments[0].boxTop, 12);
+    expect(spaced.fragments[1].boxBottom, 10);
+    expect(spaced.fragments[2].height, compact.fragments[2].height);
+  });
+
   testWidgets(
     'missing authored ink uses readable link accent; paper links and geometry remain unchanged',
     (tester) async {

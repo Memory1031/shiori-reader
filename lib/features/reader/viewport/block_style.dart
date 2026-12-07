@@ -97,6 +97,31 @@ String readerIndentPrefix(
   return '\u2003' * indent.clamp(0, capacity.clamp(0, 2));
 }
 
+bool _hasAuthoredDecoration(BlockBox? box) {
+  if (box == null) return false;
+  if (box.decorationColumns != null ||
+      box.backgroundImage != null ||
+      (box.backgroundColor ?? 0) >>> 24 != 0) {
+    return true;
+  }
+  final borders = box.borders;
+  if (borders == null) return box.borderWidth > 0;
+  return [borders.top, borders.right, borders.bottom, borders.left].any(
+    (side) =>
+        side != null &&
+        side.style != BoxBorderStyle.none &&
+        side.width.value > 0,
+  );
+}
+
+bool readerUsesUserParagraphSpacing(ContentBlock block) =>
+    block is ParagraphBlock &&
+    block.text.isNotEmpty &&
+    block.tableRow == null &&
+    block.linkDecoration == null &&
+    !_hasAuthoredDecoration(block.box) &&
+    !_hasAuthoredDecoration(block.layout);
+
 /// Shared vertical rhythm; measurement must reserve the same space as painting.
 double readerBlockSpacing(
   ContentBlock block,
@@ -104,9 +129,9 @@ double readerBlockSpacing(
   ChapterKey? chapter,
   double pageHeight = double.infinity,
 }) {
-  if (block.box != null ||
-      block.layout != null ||
-      block is ParagraphBlock && block.tableRow != null) {
+  if (block is ParagraphBlock && block.tableRow != null ||
+      (block.box != null || block.layout != null) &&
+          !readerUsesUserParagraphSpacing(block)) {
     return 0;
   }
   if (_isChapterHeading(block, chapter)) {

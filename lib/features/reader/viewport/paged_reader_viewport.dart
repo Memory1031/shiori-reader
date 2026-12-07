@@ -1044,14 +1044,6 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       );
       Widget frameFragment(PageFragment f, double width, Widget child) {
         final chunk = _layout!.index.chunks[f.unit], block = fragmentBlock(f);
-        final boxes = readerBlockBoxes(
-          block,
-          width,
-          textStyle,
-          scaler,
-          pageHeight: constraints.maxHeight,
-          minimumContentHeight: f.boxContentHeight,
-        );
         final edges = readerBoxEdges(
           widget.content,
           chunk.blockIndex,
@@ -1073,8 +1065,8 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
         final local = ReaderBoxFrame(
           images: widget.images,
           box: block.layout,
-          width: boxes.local?.width ?? boxes.innerWidth,
-          geometry: boxes.local,
+          width: edges.local?.width ?? edges.outer?.contentWidth ?? width,
+          geometry: edges.local,
           top: f.boxTop - outerTop,
           bottom: f.boxBottom - outerBottom,
           starts: starts,
@@ -1083,13 +1075,13 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
         );
         return ReaderBoxFrame(
           images: widget.images,
-          box: boxes.outer?.box,
+          box: edges.outer?.box,
           linkOwnsDecoration:
               f.linkLayout != null &&
               block is ParagraphBlock &&
               block.linkDecoration?.onBlock == true,
-          width: boxes.outer?.width ?? width,
-          geometry: boxes.outer,
+          width: edges.outer?.width ?? width,
+          geometry: edges.outer,
           top: outerTop,
           bottom: outerBottom,
           starts:
