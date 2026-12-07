@@ -91,6 +91,7 @@ Future<MixedReader> mount(
   bool searchable = true,
   PageTurnStyle pageTurn = PageTurnStyle.none,
   bool reduceMotion = false,
+  bool directoryAuxiliary = false,
 }) async {
   await s.fonts(t);
   final db = UserDatabase(NativeDatabase.memory());
@@ -103,6 +104,7 @@ Future<MixedReader> mount(
     scale: scale,
     pageTurn: pageTurn,
     reduceMotion: reduceMotion,
+    directoryAuxiliary: directoryAuxiliary,
   );
   await t.runAsync(
     () => db.customStatement(
@@ -555,6 +557,36 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
   });
+  testWidgets(
+    'search from a directory auxiliary returns through it before an older bookmark',
+    (t) async {
+      final m = await mount(t, directoryAuxiliary: true), r = m.reader;
+      final a = r.position(t);
+      await m.lookup(t, 'b');
+      final b = r.position(t);
+      await f.selectContents(t, 'Supplement');
+      final auxiliary = r.position(t);
+      await m.search(t, 'c');
+      expect(r.view(t).content.key, r.key('c'));
+      await r.back(t);
+      expect(r.view(t).content.key, r.key('notes'));
+      expect(r.position(t), auxiliary);
+      expect(r.view(t).actions.previousLocationLabel, 'Return to reading');
+      await r.back(t);
+      expect(r.view(t).content.key, r.key('b'));
+      expect(r.position(t), b);
+      expect(
+        r.view(t).actions.previousLocationLabel,
+        'Back to previous reading position',
+      );
+      await r.back(t);
+      expect(r.view(t).content.key, r.key('a'));
+      expect(r.position(t), a);
+      expect(r.view(t).actions.previousLocation, isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+  );
   testWidgets(
     'bookmark search bookmark only merges the current top and deletes no origins',
     (t) async {

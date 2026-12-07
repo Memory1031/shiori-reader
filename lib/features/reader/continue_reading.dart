@@ -80,6 +80,20 @@ class ContinueController extends ScopedController {
           chapter = saved.chapterKey;
           return;
         }
+      } else if (repository case LocalContentLinkRepository local
+          when novel.sourceId == LocalBookIdentity.sourceId) {
+        final order = await local.loadReadingOrder(
+          novel,
+          cancellation: cancellation,
+        );
+        if (isClosed) return;
+        switch (order) {
+          case Success(:final value):
+            chapter = value.firstOrNull;
+          case Failure(:final failure):
+            this.failure = failure;
+        }
+        return;
       }
       var catalog = await repository.loadCatalog(
         novel,

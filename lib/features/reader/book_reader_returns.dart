@@ -23,10 +23,12 @@ class _ReaderReturnScope extends InheritedWidget {
   const _ReaderReturnScope({
     required this.session,
     required this.scope,
+    required this.directoryAuxiliary,
     required super.child,
   });
   final _ReaderReturnSession session;
   final Object scope;
+  final bool directoryAuxiliary;
   @override
   bool updateShouldNotify(_ReaderReturnScope oldWidget) => false;
 }
@@ -37,6 +39,7 @@ extension _BookReaderReturns on _BookReaderScreenState {
         .getInheritedWidgetOfExactType<_ReaderReturnScope>();
     _returns = inherited?.session ?? _ReaderReturnSession(this);
     _returnScope = inherited?.scope ?? Object();
+    _directoryAuxiliary = inherited?.directoryAuxiliary ?? false;
     _returns.surfaces[_returnScope] = this;
   }
 
@@ -52,6 +55,7 @@ extension _BookReaderReturns on _BookReaderScreenState {
     return switch (_returns.history.top?.kind) {
       ReaderReturnKind.search => l.readerSearchReturn,
       ReaderReturnKind.bookmark => l.readerBookmarkReturn,
+      ReaderReturnKind.directoryAuxiliary => l.readerLinkReturn,
       _ => null,
     };
   }
@@ -73,6 +77,13 @@ extension _BookReaderReturns on _BookReaderScreenState {
         case _LocationIntent.bookmark:
           history.forward(
             ReaderReturnKind.bookmark,
+            origin,
+            destination,
+            ticket,
+          );
+        case _LocationIntent.directoryAuxiliary:
+          history.forward(
+            ReaderReturnKind.directoryAuxiliary,
             origin,
             destination,
             ticket,

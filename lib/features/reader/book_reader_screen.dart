@@ -197,6 +197,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   }
 
   final _quickReturn = ValueNotifier(false);
+  late final bool _directoryAuxiliary;
   Timer? _returnTimer;
   int _navigationGeneration = 0;
   UserBookmarkRepository? _bookmarkRepository;
@@ -2159,7 +2160,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         target,
         blockKey,
         blockOffset,
-        intent: intent,
+        intent: intent == _LocationIntent.explicit
+            ? _LocationIntent.directoryAuxiliary
+            : intent,
         origin: origin,
       );
     }
@@ -2270,6 +2273,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     _cancelChapter(immediate: true);
     _hideQuickReturn();
     final surface = scope ?? Object();
+    final directoryAuxiliary =
+        intent == _LocationIntent.directoryAuxiliary ||
+        _returns.history.hasDirectoryScope(surface);
     ReaderReturnEntry? boundary;
     var confirmed = false;
     late final Route<void> auxiliaryRoute;
@@ -2279,6 +2285,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       builder: (_) => _ReaderReturnScope(
         session: _returns,
         scope: surface,
+        directoryAuxiliary: directoryAuxiliary,
         child: BookReaderScreen(
           chapter: target,
           search: _search,
@@ -2598,7 +2605,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       },
       bookContents: _changing || widget.linkDepth > 0 ? null : _bookContents,
       links: _changing || reader.contentLinks.isEmpty ? null : _links,
-      leave: () => unawaited(_exit()),
+      leave: identical(_returns.history.top?.directoryScope, _returnScope)
+          ? () => unawaited(_returnLocation())
+          : () => unawaited(_exit()),
       prefetch: !widget.offline && _cache?.prefetch != null
           ? (panels) => unawaited(_prefetch(panels, reader))
           : null,
@@ -2711,6 +2720,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         }
       },
       returnToOrigin: widget.linkDepth > 0,
+      returnToOriginIcon: _directoryAuxiliary ? Icons.undo_rounded : null,
       quickReturn: _quickReturn,
       chrome: _chrome,
       active: active && (!_changing || _restoringLocation),
@@ -3027,6 +3037,7 @@ enum _LocationIntent {
   link,
   sequential,
   explicit,
+  directoryAuxiliary,
   returnLocation,
   search,
   bookmark,

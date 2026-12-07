@@ -1,6 +1,6 @@
 import '../../domain/models/models.dart';
 
-enum ReaderReturnKind { link, search, bookmark }
+enum ReaderReturnKind { link, search, bookmark, directoryAuxiliary }
 
 /// Layout-free semantic position; scope identifies an ephemeral Reader surface.
 class ReaderReturnPoint {
@@ -13,9 +13,10 @@ class ReaderReturnPoint {
 }
 
 final class ReaderReturnEntry {
-  ReaderReturnEntry(this.kind, this.origin);
+  ReaderReturnEntry(this.kind, this.origin, {this.directoryScope});
   final ReaderReturnKind kind;
   final ReaderReturnPoint origin;
+  final Object? directoryScope;
 }
 
 /// One book session's confirmed history. Tickets reject late navigation commits.
@@ -26,6 +27,9 @@ final class ReaderReturnHistory {
   ReaderReturnEntry? get top => _entries.lastOrNull;
   List<ReaderReturnEntry> get entries => List.unmodifiable(_entries);
 
+  bool hasDirectoryScope(Object scope) =>
+      _entries.any((entry) => identical(entry.directoryScope, scope));
+
   bool forward(
     ReaderReturnKind kind,
     ReaderReturnPoint origin,
@@ -33,12 +37,26 @@ final class ReaderReturnHistory {
     int ticket,
   ) {
     if (ticket != _version || origin.sameLocation(destination)) return false;
-    if (kind != ReaderReturnKind.link && top?.kind == kind) {
+    if ((kind == ReaderReturnKind.search ||
+            kind == ReaderReturnKind.bookmark) &&
+        top?.kind == kind) {
       _version++;
       return true;
     }
-    _entries.add(ReaderReturnEntry(kind, origin));
-    if (_entries.length > 8) _entries.removeAt(0);
+    _entries.add(
+      ReaderReturnEntry(
+        kind,
+        origin,
+        directoryScope: kind == ReaderReturnKind.directoryAuxiliary
+            ? destination.scope
+            : null,
+      ),
+    );
+    // Opening a directory document must not evict a previous lookup.
+    final lookups = _entries.where((entry) => entry.directoryScope == null);
+    if (lookups.length > 8) {
+      _entries.removeRange(0, _entries.indexOf(lookups.first) + 1);
+    }
     _version++;
     return true;
   }
@@ -72,7 +90,11 @@ final class ReaderReturnHistory {
     ReaderReturnEntry? boundary,
   ) {
     final count = _entries.length;
-    _entries.removeWhere((e) => identical(e.origin.scope, scope));
+    _entries.removeWhere(
+      (e) =>
+          identical(e.origin.scope, scope) ||
+          identical(e.directoryScope, scope),
+    );
     if (boundary != null &&
         identical(top, boundary) &&
         parent != null &&

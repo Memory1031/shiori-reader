@@ -19,6 +19,7 @@ class ReaderTopBar extends StatelessWidget {
     required this.onMenu,
     this.disabledCommands = const {},
     this.returnToOrigin = false,
+    this.returnToOriginIcon,
     this.showSearch = false,
     this.onSearch,
   });
@@ -30,6 +31,7 @@ class ReaderTopBar extends StatelessWidget {
 
   /// A linked (auxiliary) reader returns to its origin instead of going back.
   final bool returnToOrigin;
+  final IconData? returnToOriginIcon;
   final List<(ReaderCommand, String)> menu;
   final ValueChanged<ReaderCommand> onMenu;
 
@@ -38,7 +40,13 @@ class ReaderTopBar extends StatelessWidget {
     final l = AppLocalizations.of(context);
     return Row(
       children: [
-        if (returnToOrigin)
+        if (returnToOriginIcon case final icon?)
+          IconButton(
+            tooltip: l.readerLinkReturn,
+            onPressed: onLeave,
+            icon: Icon(icon),
+          )
+        else if (returnToOrigin)
           TextButton(onPressed: onLeave, child: Text(l.readerLinkReturn))
         else
           BackButton(onPressed: onLeave),

@@ -16,6 +16,7 @@ import 'package:shiori/data/repositories/local_reading_repository.dart';
 import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
+import 'package:shiori/features/local_books/local_catalog.dart';
 import 'package:shiori/features/reader/book_reader_screen.dart';
 import 'package:shiori/features/reader/reader_contents.dart';
 import 'package:shiori/features/reader/reader_progress_panel.dart';
@@ -29,14 +30,16 @@ import 'local_reading_test.dart' show MemoryBooks;
 const backLabel = 'Back to previous location';
 final quickButton = find.byKey(const ValueKey('reader-location-return'));
 
-LocalBookContent returnBook() {
+LocalBookContent returnBook({bool directoryAuxiliary = false}) {
   final files = epubFiles();
   final docs = ['toc', 'a', 'b', 'c', 'd'];
-  files['OPS/book.opf'] = utf8.encode('''
+  files['OPS/book.opf'] = utf8.encode(
+    '''
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">return</dc:identifier><dc:title>合成测试书籍 A very long book title that must stay centered beside the return arrow</dc:title></metadata>
 <manifest>${[...docs, 'notes'].map((d) => '<item id="$d" href="$d.xhtml" media-type="application/xhtml+xml"/>').join()}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest>
-<spine>${docs.map((d) => '<itemref idref="$d"/>').join()}</spine></package>''');
+<spine>${docs.map((d) => '<itemref idref="$d"/>').join()}${directoryAuxiliary ? '<itemref idref="notes" linear="no"/>' : ''}</spine></package>''',
+  );
   for (final d in [...docs, 'notes']) {
     files['OPS/$d.xhtml'] = utf8.encode(
       '''<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
@@ -51,6 +54,7 @@ ${List.generate(18, (i) => '<p>$d $i ${'确定性的合成正文。Readable fixt
   files['OPS/nav.xhtml'] = utf8.encode(
     '''<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
 ${docs.map((d) => '<li><a href="$d.xhtml">$d opening</a><ol><li><a href="$d.xhtml#later">$d later</a></li></ol></li>').join()}
+${directoryAuxiliary ? '<li><a href="notes.xhtml">Supplement</a></li>' : ''}
 </ol></nav></body></html>''',
   );
   return EpubParser(
@@ -162,6 +166,7 @@ Future<ReturnReader> mount(
   ReaderPaper paper = ReaderPaper.paper,
   PageTurnStyle pageTurn = PageTurnStyle.none,
   bool reduceMotion = false,
+  bool directoryAuxiliary = false,
   ReturnRepository Function(MemoryBooks)? repositoryFactory,
   UserBookmarkRepository? bookmarks,
   ReadingStatisticsController? statistics,
@@ -170,7 +175,7 @@ Future<ReturnReader> mount(
     ..physicalSize = size
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final book = returnBook();
+  final book = returnBook(directoryAuxiliary: directoryAuxiliary);
   final repository = (repositoryFactory ?? ReturnRepository.new)(
     MemoryBooks(
       LocalBookRecord(
@@ -243,6 +248,29 @@ Future<void> toggle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> selectContents(WidgetTester tester, String label) async {
+  if (find.byType(ReaderTopBar).evaluate().isEmpty) await toggle(tester);
+  await tester.tap(find.byIcon(Icons.list));
+  await tester.pumpAndSettle();
+  final row = find.descendant(
+    of: find.byType(LocalNavigationView),
+    matching: find.text(label),
+  );
+  if (row.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find.descendant(
+        of: find.byType(LocalNavigationView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+  }
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+}
+
 Future<void> snapshot(
   WidgetTester tester,
   ReturnReader reader,
@@ -264,7 +292,85 @@ Future<void> snapshot(
   });
 }
 
+Future<void> loadSnapshotFonts(WidgetTester tester) async {
+  final fonts = {
+    'Microsoft YaHei UI': Platform.environment['SHIORI_RETURN_FONT'],
+    'MaterialIcons': Platform.environment['SHIORI_RETURN_ICON_FONT'],
+  };
+  for (final MapEntry(key: family, value: path) in fonts.entries) {
+    if (path == null) continue;
+    await tester.runAsync(() async {
+      final bytes = await File(path).readAsBytes();
+      await (FontLoader(
+        family,
+      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+    });
+  }
+}
+
 void main() {
+  testWidgets(
+    'directory auxiliary returns before the existing lookup chain',
+    (tester) async {
+      await loadSnapshotFonts(tester);
+      final reader = await mount(
+        tester,
+        size: const Size(1200, 900),
+        directoryAuxiliary: true,
+        paper: ReaderPaper.warm,
+      );
+      final a = reader.position(tester);
+      await reader.link(tester, 'B');
+      final b = reader.position(tester), session = reader.view(tester).session;
+      for (final entry in ['quick', 'toolbar', 'menu', 'system']) {
+        await selectContents(tester, 'Supplement');
+        expect(reader.view(tester).content.key, reader.key('notes'));
+        expect(reader.view(tester).session!.library, isNull);
+        switch (entry) {
+          case 'quick':
+            await snapshot(tester, reader, 'directory-auxiliary-quick');
+            expect(find.byType(ReaderTopBar), findsNothing);
+            expect(quickButton.hitTestable(), findsOneWidget);
+            await tester.tap(quickButton);
+          case 'toolbar':
+            await toggle(tester);
+            await snapshot(tester, reader, 'directory-auxiliary-toolbar');
+            await tester.tap(
+              find.descendant(
+                of: find.byType(ReaderTopBar),
+                matching: find.byIcon(Icons.undo_rounded),
+              ),
+            );
+          case 'menu':
+            await tester.pump(const Duration(seconds: 8));
+            await tester.pumpAndSettle();
+            expect(quickButton.hitTestable(), findsNothing);
+            await toggle(tester);
+            await tester.tap(find.byTooltip('More'));
+            await tester.pumpAndSettle();
+            await snapshot(tester, reader, 'directory-auxiliary-menu');
+            await tester.tap(find.text('Return to reading'));
+          case 'system':
+            await tester.binding.handlePopRoute();
+        }
+        await tester.pumpAndSettle();
+        expect(reader.view(tester).session, same(session), reason: entry);
+        expect(reader.position(tester), b, reason: entry);
+        expect(reader.view(tester).actions.previousLocation, isNotNull);
+      }
+      await reader.back(tester);
+      expect(reader.view(tester).content.key, reader.key('a'));
+      expect(reader.position(tester), a);
+      expect(reader.view(tester).actions.previousLocation, isNull);
+
+      await reader.link(tester, 'B');
+      await selectContents(tester, 'c opening');
+      expect(reader.view(tester).content.key, reader.key('c'));
+      expect(reader.view(tester).actions.previousLocation, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   for (final platform in [
     TargetPlatform.android,
     TargetPlatform.iOS,
@@ -817,24 +923,7 @@ void main() {
     testWidgets(
       'render return UI ${scenario.$1}',
       (tester) async {
-        final font = Platform.environment['SHIORI_RETURN_FONT'];
-        if (font != null) {
-          await tester.runAsync(() async {
-            final bytes = await File(font).readAsBytes();
-            await (FontLoader(
-              'Microsoft YaHei UI',
-            )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-          });
-        }
-        final icons = Platform.environment['SHIORI_RETURN_ICON_FONT'];
-        if (icons != null) {
-          await tester.runAsync(() async {
-            final bytes = await File(icons).readAsBytes();
-            await (FontLoader(
-              'MaterialIcons',
-            )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-          });
-        }
+        await loadSnapshotFonts(tester);
         final reader = await mount(
           tester,
           size: scenario.$2,

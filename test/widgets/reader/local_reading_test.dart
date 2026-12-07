@@ -15,9 +15,12 @@ import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/reader/book_reader_screen.dart';
+import 'package:shiori/features/reader/continue_reading.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/viewport/page_turn.dart';
 import 'package:shiori/features/local_books/local_catalog.dart';
+import '../../data/local/epub_front_matter_test.dart'
+    show frontMatterFiles, page, picture;
 import '../../data/local/support/epub_fixtures.dart';
 import '../../data/local/support/mixed_epub_fixture.dart';
 import '../../data/local/local_reading_test.dart' show ForbiddenOnline;
@@ -51,6 +54,106 @@ class MemoryBooks implements LocalBookStore {
 }
 
 void main() {
+  testWidgets(
+    'first open starts at the first linear EPUB page and keeps the cover in contents',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 950));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final key = LocalBookIdentity.book('a' * 64);
+      final parsed = EpubParser(
+        zipFiles(
+          frontMatterFiles(
+            {
+              'cover': page('Jacket', picture),
+              'title': page(
+                'Unknown',
+                '<p>Edition details</p>',
+                type: 'titlepage',
+              ),
+              'a': page('First', '<p>First chapter body.</p>'),
+            },
+            entries: const {'a': 'First'},
+            guide: '<reference type="cover" href="text/cover.xhtml"/>',
+            ncx: true,
+            spine:
+                '<itemref idref="cover" linear="no"/>'
+                '<itemref idref="title"/><itemref idref="a"/>',
+          ),
+        ),
+        key,
+        'first-open.epub',
+      ).parse();
+      final book = parsed.content;
+      final store = MemoryBooks(
+        LocalBookRecord(
+          content: book,
+          format: LocalBookFormat.epub,
+          importedAt: DateTime.utc(2026),
+        ),
+      );
+      final library = FixtureLibraryRepository();
+      addTearDown(library.close);
+      final settings = FixtureSettingsStore();
+      await settings.save(
+        ReaderSettings(controlsHintSeen: true, pageTurn: PageTurnStyle.none),
+        cancellation: CancellationSource().token,
+      );
+      await tester.pumpWidget(
+        ShioriApp(
+          locale: const Locale('en'),
+          routes: AppRoutes(
+            home: (_) => ContinueReadingScreen(
+              novel: key,
+              repository: LocalReadingRepository(
+                local: store,
+                online: ForbiddenOnline(),
+              ),
+              library: library,
+              settings: settings,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      ChapterKey activeChapter() => tester
+          .widgetList<ReaderContentView>(find.byType(ReaderContentView))
+          .singleWhere((view) => view.appearanceActive == true)
+          .content
+          .key;
+
+      expect(activeChapter(), book.chapters[1].key);
+      expect(
+        find.textContaining('Edition details', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(activeChapter(), book.chapters[2].key);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.list));
+      await tester.pumpAndSettle();
+      final contents = find.byType(LocalNavigationView);
+      expect(
+        find.descendant(of: contents, matching: find.text('Title page')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.descendant(of: contents, matching: find.text('Cover')),
+      );
+      await tester.pumpAndSettle();
+      expect(activeChapter(), book.chapters.first.key);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(activeChapter(), book.chapters[2].key);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
       'local contents turn by reading order on $platform',
