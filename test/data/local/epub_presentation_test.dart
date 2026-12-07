@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'dart:convert';
+import 'package:shiori/shared/epub_presentation_policy.dart';
 import 'package:shiori/data/local/epub/epub_parser.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'support/epub_fixtures.dart';
@@ -8,6 +9,34 @@ import 'package:html/parser.dart';
 import 'package:shiori/data/local/epub/epub_presentation.dart';
 
 void main() {
+  test(
+    'an authored Flex imprint is fit-gated without opting ordinary pages in',
+    () {
+      EpubParser load(String type) {
+        final files = epubFiles();
+        files['OPS/text/a.xhtml'] = utf8.encode(
+          '<html><head><style>.pair{display:flex}</style></head>'
+          '<body><section epub:type="$type"><div class="pair">'
+          '<img src="../images/星 空.png"/><p>Imprint</p>'
+          '</div></section></body></html>',
+        );
+        return EpubParser(
+          zipFiles(files),
+          NovelKey(sourceId: SourceId('local'), novelId: 'test'),
+          'fixture.epub',
+          includePresentations: true,
+        )..parse();
+      }
+
+      final imprint = load('imprint');
+      expect(
+        epubPresentationRequiresFit(imprint.presentations.values.single),
+        isTrue,
+      );
+      expect(imprint.chapters.first.blocks, isNotEmpty);
+      expect(load('chapter').presentations, isEmpty);
+    },
+  );
   for (final (name, prefix, level) in [
     ('one authored blank', '<p><br/></p>', 2),
     ('consecutive authored blanks', '<p><br/></p><p><br/></p>', 2),

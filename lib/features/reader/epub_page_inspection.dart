@@ -1,3 +1,31 @@
+/// Fixed host-side fit check for a one-screen imprint. It does not scroll,
+/// modify the document or call any authored code.
+const epubSinglePageFitScript = r'''(() => {
+  if (document.fonts.status !== 'loaded') return 'pending';
+  const root = document.scrollingElement || document.documentElement;
+  const w = root.clientWidth, h = root.clientHeight;
+  if (!w || !h || root.scrollWidth > w || root.scrollHeight > h)
+    return 'overflow';
+  const elements = document.body.querySelectorAll('*');
+  if (elements.length > 512) return 'overflow';
+  for (const e of elements) {
+    if (e.tagName === 'IMG') {
+      if (!e.complete) return 'pending';
+      if (!e.naturalWidth) return 'unavailable';
+    }
+    const css = getComputedStyle(e);
+    if (css.visibility === 'hidden' || !e.getClientRects().length) continue;
+    const r = e.getBoundingClientRect();
+    if (r.left < -1 || r.top < -1 || r.right > w + 1 || r.bottom > h + 1 ||
+        (css.overflowX !== 'visible' && e.clientWidth &&
+          e.scrollWidth > e.clientWidth + 1) ||
+        (css.overflowY !== 'visible' && e.clientHeight &&
+          e.scrollHeight > e.clientHeight + 1))
+      return 'overflow';
+  }
+  return 'fits';
+})()''';
+
 /// Fixed, optional host-side measurement. It never enables author scripts,
 /// fetches a resource, changes styles or installs a JavaScript bridge.
 const epubPageInspectionSynchronousScript = r'''(() => {

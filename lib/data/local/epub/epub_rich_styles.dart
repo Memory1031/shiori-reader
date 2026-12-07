@@ -16,6 +16,8 @@ int? epubColor(String? value) {
     'grey': '#808080',
     'orange': '#ffa500',
     'pink': '#ffc0cb',
+    'lightcoral': '#f08080',
+    'deepskyblue': '#00bfff',
   };
   v = named[v] ?? v;
   if (RegExp(r'^#[0-9a-f]{3}$').hasMatch(v)) {

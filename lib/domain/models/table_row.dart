@@ -13,6 +13,7 @@ final class TableRowLayout extends ValueModel {
     required this.dividerWidth,
     required this.dividerColor,
     this.gapAfterEm = 0,
+    this.stackWhenNarrow = false,
   }) {
     nonNegative(group, 'table group');
     if (leftEnd < 1 ||
@@ -31,6 +32,7 @@ final class TableRowLayout extends ValueModel {
     }
   }
   final int group, leftEnd, rightStart, dividerColor;
+  final bool stackWhenNarrow;
   final double leftWidthEm,
       leftPaddingEm,
       rightPaddingEm,
@@ -46,6 +48,7 @@ final class TableRowLayout extends ValueModel {
     dividerWidth: dividerWidth,
     dividerColor: dividerColor,
     gapAfterEm: gap,
+    stackWhenNarrow: stackWhenNarrow,
   );
   factory TableRowLayout.fromJson(Map<String, Object?> json) => TableRowLayout(
     group: json['group'] as int,
@@ -57,6 +60,7 @@ final class TableRowLayout extends ValueModel {
     dividerWidth: (json['dividerWidth'] as num).toDouble(),
     dividerColor: json['dividerColor'] as int,
     gapAfterEm: (json['gapAfterEm'] as num?)?.toDouble() ?? 0,
+    stackWhenNarrow: json['stackWhenNarrow'] == true,
   );
   Map<String, Object?> toJson() => {
     'group': group,
@@ -68,6 +72,7 @@ final class TableRowLayout extends ValueModel {
     'dividerWidth': dividerWidth,
     'dividerColor': dividerColor,
     'gapAfterEm': gapAfterEm,
+    if (stackWhenNarrow) 'stackWhenNarrow': true,
   };
   @override
   List<Object?> get values => [
@@ -80,5 +85,6 @@ final class TableRowLayout extends ValueModel {
     dividerWidth,
     dividerColor,
     gapAfterEm,
+    stackWhenNarrow,
   ];
 }

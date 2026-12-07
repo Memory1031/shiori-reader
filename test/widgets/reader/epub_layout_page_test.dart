@@ -1,3 +1,4 @@
+import 'package:shiori/shared/epub_presentation_policy.dart';
 import 'package:flutter/services.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
@@ -157,6 +158,8 @@ class _Controller extends PlatformInAppWebViewController {
     nativeScrollRestores.add(nativeScroll);
   }
 
+  String fitResult = 'fits';
+
   @override
   Future<dynamic> evaluateJavascript({
     required String source,
@@ -167,6 +170,7 @@ class _Controller extends PlatformInAppWebViewController {
       return [title, loading ? 'loading' : 'complete'];
     }
     scripts.add(source);
+    if (source == epubSinglePageFitScript) return fitResult;
     if (source == epubPageInspectionSynchronousScript) {
       expectSync(source, isNot(contains('await')));
       return {'clientWidth': 400, 'clientHeight': 700, 'fontsReady': true};
@@ -505,6 +509,33 @@ void main() {
       );
       expect(epubPageInspectionScript, contains('root.scrollLeft=original[0]'));
       expect(epubPageInspectionScript, isNot(contains('fetch(')));
+    },
+  );
+
+  testWidgets(
+    'one-screen imprint waits for fit and rejects a smaller viewport',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        page(
+          html:
+              '<!doctype html><html><head><meta charset="utf-8">\n'
+              '$epubSinglePageFitMarker\n</head><body>Imprint</body></html>',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(ready, 0);
+      platform.heads.last.finish();
+      await tester.pumpAndSettle();
+      final host = platform.views.last.controller;
+      expect(host.scripts, contains(epubSinglePageFitScript));
+      expect(ready, 1);
+      expect(failed, 0);
+      host.fitResult = 'overflow';
+      tester.view.physicalSize = const Size(300, 200);
+      await tester.pumpAndSettle();
+      expect(ready, 1);
+      expect(failed, 1);
     },
   );
 

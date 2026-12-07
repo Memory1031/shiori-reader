@@ -425,6 +425,13 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
       ? null
       : <(String?, int)>[];
   final sheetPaths = stylesheetPaths?.iterator;
+  // Utility sheets can define thousands of classes absent from this page.
+  // Only rule out a bare, unescaped class here; compound selectors still
+  // go through the normal bounded cascade and selector engine.
+  final classes = {
+    for (final e in doc.querySelectorAll('[class]')) ...e.classes,
+  };
+  final bareClass = RegExp(r'^\.([a-zA-Z_][a-zA-Z0-9_-]*)$');
   var trackedOrigins = 0;
   final origins = trace == null
       ? null
@@ -461,7 +468,10 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
           if (!trace.collecting) break;
         }
       }
-      for (final selector in selectors.split(',')) {
+      for (final part in selectors.split(',')) {
+        final selector = part.trim();
+        final className = bareClass.firstMatch(selector)?.group(1);
+        if (className != null && !classes.contains(className)) continue;
         if (selector.contains('@') || rules.length >= 1000) {
           trace?.record(
             'css.syntax',
@@ -474,8 +484,8 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
         final score =
             '#'.allMatches(selector).length * 100 +
             RegExp(r'[.:\[]').allMatches(selector).length * 10 +
-            RegExp(r'(?:^|\s)[a-zA-Z]').allMatches(selector).length;
-        rules.add((selector.trim(), declarations, score));
+            RegExp(r'(?:^|\s)[a-zA-Z]').allMatches(part).length;
+        rules.add((selector, declarations, score));
         sources?.add((sheetPath, sourceRule));
       }
       sourceRule++;

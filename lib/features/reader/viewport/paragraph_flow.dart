@@ -305,6 +305,7 @@ ParagraphFlow readerParagraphFlow({
     final naturalLeft =
         tableLeftWidth ??
         readerTableLabelWidth(block, style, scaler, locale: locale);
+    final stacked = row.stackWhenNarrow && width - naturalLeft < 7 * em;
     final divider = row.dividerWidth;
     final lp = row.leftPaddingEm * em, rp = row.rightPaddingEm * em;
     // Preserve a readable right column at very narrow widths. The label can
@@ -327,27 +328,48 @@ ParagraphFlow readerParagraphFlow({
       labelPainter = painter(
         0,
         (row.leftEnd - offset).clamp(0, runes.length),
-        left,
+        stacked ? width : left,
       );
     }
     final labelHeight = labelPainter?.height ?? 0.0;
     try {
+      // Keep the stacked label with at least the first title line. Only an
+      // unusually short viewport that cannot fit the pair may split them.
+      if (stacked &&
+          labelPainter != null &&
+          cursor < runes.length &&
+          labelHeight + measure(cursor, runes.length, width).height >
+              pageHeight + .01) {
+        lines.add(
+          ParagraphFlowLine(0, cursor, 0, labelHeight, [
+            ParagraphFlowPiece(
+              0,
+              (row.leftEnd - offset).clamp(0, runes.length),
+              Rect.fromLTWH(0, 0, labelPainter.width, labelHeight),
+              width,
+            ),
+          ]),
+        );
+        top = labelHeight;
+      }
       while (cursor < runes.length) {
         if (top > maxHeight) break;
-        final m = measure(cursor, runes.length, available);
+        final m = measure(cursor, runes.length, stacked ? width : available);
         final first = lines.isEmpty;
         final start = first ? 0 : cursor;
+        final lead = first && stacked ? labelHeight : 0.0;
+        final rowHeight = lead + m.height;
         final endsRow = offset + m.end == block.text.runes.length;
         // The right cell advances by its own line height. Only the fragment's
         // extent (and final gap) must also contain the independently laid-out label.
-        final lastExtent = math.max(m.height, labelHeight - top);
+        final lastExtent = math.max(rowHeight, labelHeight - top);
         final h = endsRow
             ? lastExtent +
                   math.min(
                     row.gapAfterEm * em,
                     math.max(0.0, pageHeight - lastExtent),
                   )
-            : m.height;
+            : rowHeight;
         lines.add(
           ParagraphFlowLine(start, m.end, top, h, [
             if (first && labelPainter != null)
@@ -355,17 +377,22 @@ ParagraphFlow readerParagraphFlow({
                 0,
                 (row.leftEnd - offset).clamp(0, runes.length),
                 Rect.fromLTWH(0, top, labelPainter.width, labelPainter.height),
-                left,
+                stacked ? width : left,
               ),
             ParagraphFlowPiece(
               cursor,
               m.end,
-              Rect.fromLTWH(rightX, top, m.width, m.height),
-              available,
+              Rect.fromLTWH(
+                stacked ? 0 : rightX,
+                top + lead,
+                m.width,
+                m.height,
+              ),
+              stacked ? width : available,
             ),
           ]),
         );
-        top += m.height;
+        top += rowHeight;
         cursor = m.end;
       }
     } finally {

@@ -1,6 +1,8 @@
 import 'package:html/dom.dart' as dom;
 import '../../../domain/models/models.dart';
 import 'epub_rich_styles.dart';
+import 'epub_front_matter.dart';
+import 'epub_footnotes.dart';
 
 class EpubTableRow {
   EpubTableRow(this.left, this.right, this.layout);
@@ -269,4 +271,78 @@ Map<dom.Element, EpubTableRow> epubTableRows(
     }
   }
   return result;
+}
+
+/// A printed contents list can express one link as two paragraphs. Keep its
+/// label and title together without depending on the publisher's negative CSS.
+Map<dom.Element, EpubTableRow> epubContentsRows(
+  dom.Document doc,
+  Map<dom.Element, Map<String, String>> styles,
+  int firstGroup,
+) {
+  final rows = <dom.Element, EpubTableRow>{};
+  final groups = <dom.Element, int>{};
+  for (final link in doc.querySelectorAll('li > a[href]')) {
+    final list = link.parent?.parent;
+    if (list == null || !{'ol', 'ul'}.contains(list.localName)) continue;
+    var contents = false, visible = true;
+    for (dom.Element? e = link; e != null; e = e.parent) {
+      if (e.attributes.containsKey('hidden') ||
+          styles[e]?['display'] == 'none' ||
+          {'hidden', 'collapse'}.contains(styles[e]?['visibility'])) {
+        visible = false;
+        break;
+      }
+      if (epubStructuralTypes(e).any({'toc', 'toc-brief'}.contains)) {
+        contents = true;
+      }
+    }
+    final cells = link.children;
+    if (!contents ||
+        !visible ||
+        epubNoteref(link) ||
+        link.parent!.children.length != 1 ||
+        link.parent!.text.trim() != link.text.trim() ||
+        link.nodes.whereType<dom.Text>().any((n) => n.text.trim().isNotEmpty) ||
+        cells.length != 2 ||
+        cells.any(
+          (e) =>
+              e.localName != 'p' ||
+              e.text.trim().isEmpty ||
+              [e, ...e.querySelectorAll('*')].any(
+                (n) =>
+                    !{
+                      'p',
+                      'span',
+                      'em',
+                      'strong',
+                      'i',
+                      'b',
+                    }.contains(n.localName) ||
+                    n.attributes.containsKey('hidden') ||
+                    styles[n]?['display'] == 'none' ||
+                    {'hidden', 'collapse'}.contains(styles[n]?['visibility']),
+              ),
+        ) ||
+        cells.first.text.trim().runes.length > 48) {
+      continue;
+    }
+    rows[link] = EpubTableRow(
+      cells.first,
+      cells.last,
+      TableRowLayout(
+        group: groups.putIfAbsent(list, () => firstGroup + groups.length),
+        leftEnd: 1,
+        rightStart: 1,
+        leftWidthEm: 5,
+        leftPaddingEm: 0,
+        rightPaddingEm: 1,
+        dividerWidth: 0,
+        dividerColor: 0,
+        gapAfterEm: .55,
+        stackWhenNarrow: true,
+      ),
+    );
+  }
+  return rows;
 }

@@ -1119,7 +1119,36 @@ class EpubParser {
     }
 
     final tableRows = epubTableRows(doc, styles, richStyles);
+    final contentsRows = epubContentsRows(
+      doc,
+      styles,
+      tableRows.values.fold(
+        0,
+        (n, row) => row.layout.group >= n ? row.layout.group + 1 : n,
+      ),
+    );
+    tableRows.addAll(contentsRows);
+    final contentsCells = {
+      for (final row in contentsRows.values) ...[row.left, row.right],
+    };
     final decorationTables = epubDecorationTables(doc, styles, richStyles);
+    bool authoredFrontMatter(dom.Element? owner) {
+      for (var node = owner; node != null; node = node.parent) {
+        if (epubStructuralTypes(node).any(
+          {
+            'titlepage',
+            'title-page',
+            'contributors',
+            'credits',
+            'copyright-page',
+          }.contains,
+        )) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     dom.Element? activeCell;
     final cellSpans = <dom.Element, (int, int)>{};
     final pendingTableLayouts = <int, TableRowLayout>{};
@@ -1397,6 +1426,7 @@ class EpubParser {
               dividerWidth: base.dividerWidth,
               dividerColor: base.dividerColor,
               gapAfterEm: base.gapAfterEm,
+              stackWhenNarrow: base.stackWhenNarrow,
             );
           }
         }
@@ -1518,21 +1548,62 @@ class EpubParser {
       if (tableLayout != null) pendingTableLayouts[blocks.length] = tableLayout;
       final decorationTable = decorationTables[activeBoxOwner];
       final inDecorationCell = decorationTable?.content == paragraphOwner;
+      final ownerStyles = styles[paragraphOwner] ?? const <String, String>{};
+      final styledFrontParagraph =
+          paragraphOwner?.localName == 'p' &&
+          authoredFrontMatter(paragraphOwner);
+      final hasLocalBorder =
+          styledFrontParagraph &&
+          ['top', 'right', 'bottom', 'left'].any(
+            (side) => !{
+              null,
+              'none',
+              'hidden',
+            }.contains(ownerStyles['border-$side-style']),
+          );
+      final hasFrontPadding =
+          styledFrontParagraph &&
+          ['top', 'right', 'bottom', 'left'].any(
+            (side) =>
+                (epubLayoutLength(ownerStyles['padding-$side'])?.value ?? 0) >
+                0,
+          );
+      // Keep a small author's credit group aligned and sized as a group even
+      // when its enclosing front-matter box already owns the outer geometry.
+      final parent = paragraphOwner?.parent;
+      final parentStyles = styles[parent] ?? const <String, String>{};
+      final innerWidth =
+          styledFrontParagraph &&
+          parent?.localName == 'div' &&
+          parent != activeBoxOwner &&
+          parent!.children.every((e) => e.localName == 'p') &&
+          parent.children.length <= 3 &&
+          epubLayoutLength(ownerStyles['width']) == null &&
+          epubLayoutLength(parentStyles['width']) != null;
+      final innerHorizontal = <String, String>{
+        if (innerWidth)
+          for (final key in ['width', 'margin-left', 'margin-right'])
+            key: ?parentStyles[key],
+      };
       final localLayout =
           (heading != null ||
                   decoration != null ||
                   inDecorationCell ||
+                  hasLocalBorder ||
+                  hasFrontPadding ||
+                  innerWidth ||
                   background(paragraphOwner) != null) &&
               paragraphOwner != activeBoxOwner
           ? epubBlockBox(
               {
                 if (inDecorationCell) 'margin-left': '0',
-                ...?styles[paragraphOwner],
+                ...ownerStyles,
+                ...innerHorizontal,
               },
               0,
               richStyles[paragraphOwner] ?? const EpubRichStyle(),
               allowEdges: true,
-              edgesOnly: true,
+              edgesOnly: !hasLocalBorder,
               backgroundImage: background(paragraphOwner),
             )
           : null;
@@ -1676,7 +1747,8 @@ class EpubParser {
       final boundary =
           tag == 'hr' ||
           containers.contains(tag) ||
-          paragraphs.contains(tag) ||
+          paragraphs.contains(tag) && !contentsCells.contains(node) ||
+          contentsRows.containsKey(node) ||
           heading != null;
       if (boundary) flush();
       final previousWhitespace = whitespace;
@@ -1753,7 +1825,8 @@ class EpubParser {
         visible = previousVisible;
         return;
       }
-      if (paragraphs.contains(tag) ||
+      if (paragraphs.contains(tag) && !contentsCells.contains(node) ||
+          contentsRows.containsKey(node) ||
           containers.contains(tag) ||
           heading != null) {
         paragraphOwner = node;
@@ -2193,7 +2266,15 @@ class EpubParser {
         activeFloat = node;
       }
       final previousCell = activeCell;
-      if (node is dom.Element && node.localName == 'td') activeCell = node;
+      if (node is dom.Element) {
+        if (contentsRows[node.parent]?.right == node &&
+            contentsCells.contains(node)) {
+          buffer.write(' ');
+        }
+        if (node.localName == 'td' || contentsCells.contains(node)) {
+          activeCell = node;
+        }
+      }
       visit(node);
       if (trace != null &&
           node is dom.Element &&

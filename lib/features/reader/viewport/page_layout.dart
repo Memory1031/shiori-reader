@@ -689,6 +689,7 @@ final class PageLayout {
     final em = scaler.scale(style.fontSize ?? 20);
     final tableFits =
         table == null ||
+        table.stackWhenNarrow ||
         ((_tableWidths[table.group] ?? 0) > table.leftWidthEm * em
                     ? _tableWidths[table.group]!
                     : table.leftWidthEm * em) +

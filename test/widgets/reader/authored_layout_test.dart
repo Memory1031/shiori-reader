@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/domain/models/models.dart';
+import 'package:shiori/domain/contracts/local_content_links.dart';
 import 'package:shiori/features/reader/viewport/reader_box.dart';
 import 'package:shiori/features/reader/viewport/page_layout.dart';
 import 'package:shiori/features/reader/viewport/page_boundaries.dart';
@@ -14,6 +15,74 @@ import '../../data/local/epub_authored_layout_test.dart' show authoredContent;
 import 'media_decorations_test.dart' show pixels;
 
 void main() {
+  testWidgets('printed contents pairs are one link in columns or stacked', (
+    tester,
+  ) async {
+    final book = authoredContent(
+      '<section epub:type="toc-brief"><ol><li><a href="#target">'
+      '<p>Part 1</p><p>Sunrise</p></a></li>'
+      '<li><a href="#target"><p>Part 2</p><p>Sunset</p></a></li>'
+      '</ol></section>'
+      '<p id="target">Destination</p>',
+    );
+    final content = book.chapters.first;
+    final row = content.blocks.first as ParagraphBlock;
+    expect(row.text, 'Part 1 Sunrise');
+    expect(row.tableRow!.stackWhenNarrow, isTrue);
+    final link = book.links.first;
+    expect(link.sourceBlockKey, row.blockKey);
+    expect(link.sourceLength, row.text.runes.length);
+    final tapped = <LocalContentLink>[];
+    Future<void> render(double width) => tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: width,
+            height: 600,
+            child: PagedReaderViewport(
+              content: content,
+              controller: PagedReaderController(),
+              contentLinks: book.links,
+              onLink: tapped.add,
+              turnStyle: PageTurnStyle.none,
+            ),
+          ),
+        ),
+      ),
+    );
+    Finder text(String label) => find.text(label, findRichText: true);
+    await render(420);
+    await tester.pumpAndSettle();
+    final label = text('Part 1');
+    final title = text('Sunrise');
+    expect(tester.getTopLeft(title).dy, tester.getTopLeft(label).dy);
+    expect(
+      tester.getTopLeft(title).dx,
+      greaterThan(tester.getTopLeft(label).dx),
+    );
+    await tester.tap(label);
+    await tester.tap(title);
+    expect(tapped, [link, link]);
+    await render(166);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(title).dy,
+      greaterThan(tester.getTopLeft(label).dy),
+    );
+    expect(tester.getTopLeft(title).dx, tester.getTopLeft(label).dx);
+
+    final short = PageLayout(
+      index: ChunkIndex(content),
+      width: 166,
+      height: 118,
+      style: const TextStyle(fontSize: 20, height: 1.7),
+      scaler: TextScaler.noScaling,
+      direction: TextDirection.ltr,
+    );
+    final first = short.forward(const PageCursor(0, 0))!;
+    expect(first.fragments.single.text, 'Part 1 Sunrise');
+    expect(short.forward(first.end)!.fragments.first.text, 'Part 2 Sunset');
+  });
   testWidgets('paragraph spacing replaces only ordinary EPUB gaps', (
     tester,
   ) async {

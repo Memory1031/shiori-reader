@@ -13,6 +13,7 @@ import 'svg_paper_art.dart';
 import '../../shared/capabilities.dart';
 import '../../domain/contracts/local_content_links.dart';
 import '../../shared/epub_link_address.dart';
+import '../../shared/epub_presentation_policy.dart';
 
 /// The exact themed document loaded by the static native host.
 String epubLayoutDocument(
@@ -38,11 +39,13 @@ String epubLayoutDocument(
     '<head>',
     '<head><meta http-equiv="Content-Security-Policy" content="script-src \'none\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'"><style>@layer{:where(body:not(.shiori-svg-page) p){max-width:100%;}}</style>',
   );
+  // Full-height author wrappers already consume the viewport.
+  final padding = epubPresentationRequiresFit(html) ? '0' : '8px';
   return document.replaceFirst('</head>', '''<style>
 html,body{background:#$background!important;color:#$ink;margin:0!important;}
 html,body{scrollbar-width:none;}
 ::-webkit-scrollbar{display:none;}
-body{font-size:clamp(12px,5.7vw,20px);padding:8px!important;box-sizing:border-box;display:flow-root;overflow-wrap:break-word;}
+body{font-size:clamp(12px,5.7vw,20px);padding:$padding!important;box-sizing:border-box;display:flow-root;overflow-wrap:break-word;}
 img{max-width:100%;height:auto;}
 $svgTextStyle
 $interactionStyle
@@ -87,10 +90,13 @@ class _EpubLayoutPageState extends State<EpubLayoutPage>
   Duration? _downTime;
   String? _loadedDocument;
   String? _reportedDocument;
+  (String, Size)? _fitRequest, _fitted;
   bool get _ready =>
       !_artworkPending &&
       _document != null &&
-      identical(_loadedDocument, _document);
+      identical(_loadedDocument, _document) &&
+      (!epubPresentationRequiresFit(widget.html) ||
+          _fitRequest != null && _fitRequest == _fitted);
   String? _preparedHtml;
   String? _preparingSource;
   Color? _preparingInk;
@@ -155,6 +161,7 @@ class _EpubLayoutPageState extends State<EpubLayoutPage>
       _down = null;
       _loadedDocument = null;
       _reportedDocument = null;
+      _fitRequest = _fitted = null;
     }
   }
 
@@ -319,6 +326,44 @@ return a?a.getAttribute('href'):null;
     }
   }
 
+  bool _fitsViewport(String document, Size size) {
+    if (!epubPresentationRequiresFit(widget.html)) return true;
+    final request = (document, size);
+    if (identical(_loadedDocument, document) && _fitRequest != request) {
+      _fitRequest = request;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkFit(request));
+    }
+    return _fitted == request;
+  }
+
+  Future<void> _checkFit((String, Size) request) async {
+    bool current() =>
+        mounted && _fitRequest == request && identical(request.$1, _document);
+    try {
+      final controller = _webController;
+      if (controller != null && current()) {
+        // Fonts may still be settling after the platform view reports loaded.
+        for (var attempt = 0; attempt < 20; attempt++) {
+          final result = await controller
+              .evaluateJavascript(source: epubSinglePageFitScript)
+              .timeout(const Duration(seconds: 2));
+          if (!current()) return;
+          if (result == 'fits') {
+            setState(() => _fitted = request);
+            _reportReady();
+            return;
+          }
+          if (result != 'pending') break;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          if (!current()) return;
+        }
+      }
+    } catch (_) {
+      // If the host cannot verify the geometry, keep native pagination.
+    }
+    if (current()) widget.onFailed?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -356,7 +401,10 @@ return a?a.getAttribute('href'):null;
         onPointerUp: (e) {
           final down = _down;
           _down = null;
-          if (down == null) return;
+          if (down == null ||
+              epubPresentationRequiresFit(widget.html) && !_ready) {
+            return;
+          }
           final delta = e.localPosition - down;
           if (delta.dx.abs() >= 48 && delta.dx.abs() > delta.dy.abs() * 1.5) {
             (delta.dx < 0 ? widget.onNext : widget.onPrevious)?.call();
@@ -408,6 +456,8 @@ return a?a.getAttribute('href'):null;
                 widget.onFailed?.call();
               },
             ),
+            if (!_fitsViewport(document, bounds.biggest))
+              ColoredBox(color: theme.scaffoldBackgroundColor),
             if (_ready && widget.onLink != null)
               for (final link in widget.links)
                 if (link.region case final region?)
@@ -560,7 +610,9 @@ class _StaticWebViewState extends State<_StaticWebView> {
   InAppWebViewSettings get _settings => InAppWebViewSettings(
     // Android requires this for the fixed DOM hit query. Authored scripts
     // remain stripped and forbidden by both parser and host CSPs.
-    javaScriptEnabled: widget.document.contains('href="$epubLinkPrefix'),
+    javaScriptEnabled:
+        widget.document.contains('href="$epubLinkPrefix') ||
+        epubPresentationRequiresFit(widget.document),
     javaScriptCanOpenWindowsAutomatically: false,
     supportMultipleWindows: true,
     blockNetworkLoads: true,

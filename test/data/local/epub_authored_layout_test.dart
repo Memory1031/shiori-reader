@@ -19,6 +19,25 @@ LocalBookContent authoredContent(String body, [String css = '']) {
 }
 
 void main() {
+  test('unmatched CSS utilities do not crowd out title and paragraph borders', () {
+    final unused = List.generate(1100, (i) => '.unused-$i{color:blue}').join();
+    final book = authoredContent(
+      '<div epub:type="contributors" style="width:100%"><h1 class="hidden">Do not print</h1>'
+          '<p class="title">Display title</p><p class="ruled">Credit</p></div>',
+      '$unused.hidden{display:none}.title{color:lightcoral}'
+          '.ruled{border-top:thin solid deepskyblue;padding-top:.25em}',
+    );
+    final blocks = book.chapters.first.blocks
+        .whereType<ParagraphBlock>()
+        .toList();
+    expect(blocks.map((b) => b.text), ['Display title', 'Credit']);
+    expect(blocks.first.inlineStyles.single.color, 0xfff08080);
+    expect(blocks.last.layout!.borders!.top!.color, 0xff00bfff);
+    expect(
+      blocks.last.layout!.paddingEdges!.top,
+      LayoutLength(.25, LayoutUnit.em),
+    );
+  });
   test(
     'paragraph link decoration keeps trailing br, identity and source range',
     () {

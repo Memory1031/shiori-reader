@@ -5,6 +5,8 @@ import 'epub_text_styles.dart';
 import 'epub_image_candidates.dart';
 import 'epub_svg_presentation.dart';
 import '../../../shared/epub_link_address.dart';
+import '../../../shared/epub_presentation_policy.dart';
+import 'epub_front_matter.dart';
 
 /// Builds a self-contained, inert document for short, authored layout pages.
 /// The caller resolves archive paths; no filesystem or network URLs survive.
@@ -42,13 +44,26 @@ String? epubPresentation(
     r'(?:float\s*:\s*(?:left|right)|(?:^|[;{])\s*(?:-webkit-)?transform\s*:|writing-mode\s*:\s*vertical|position\s*:\s*absolute)',
     caseSensitive: false,
   );
-  var authored = [
-    body,
-    ...body.querySelectorAll('[style]'),
-  ].any((e) => layout.hasMatch(e.attributes['style'] ?? ''));
+  final imprint =
+      [body, ...body.children].any(
+        (e) => epubStructuralTypes(e).any({'imprint', 'colophon'}.contains),
+      ) &&
+      body.querySelector('img') != null;
+  final flex = RegExp(
+    r'(?:^|;)\s*display\s*:\s*(?:-webkit-)?(?:inline-)?flex\s*(?:!important\s*)?(?:;|$)',
+    caseSensitive: false,
+  );
+  var authored = false, imprintFlex = false;
+  for (final element in [body, ...body.querySelectorAll('[style]')]) {
+    final declarations = element.attributes['style'] ?? '';
+    authored |= layout.hasMatch(declarations);
+    imprintFlex |= imprint && flex.hasMatch(declarations);
+  }
   for (final (_, css) in sheets) {
     for (final (selector, declarations) in epubScreenRules(css)) {
-      if (!layout.hasMatch(declarations)) continue;
+      final originalLayout = layout.hasMatch(declarations);
+      final imprintLayout = imprint && flex.hasMatch(declarations);
+      if (!originalLayout && !imprintLayout) continue;
       try {
         if (document.querySelectorAll(selector).any((e) {
           for (dom.Element? node = e; node != null; node = node.parent) {
@@ -56,7 +71,8 @@ String? epubPresentation(
           }
           return false;
         })) {
-          authored = true;
+          authored |= originalLayout;
+          imprintFlex |= imprintLayout;
         }
       } on FormatException {
         /* Unsupported selectors do not select a page. */
@@ -65,7 +81,7 @@ String? epubPresentation(
       }
     }
   }
-  if (!authored) return null;
+  if (!authored && !imprintFlex) return null;
   var resourceBytes = 0;
   final resources = <String, String>{};
   String resource(String base, String href, {bool rasterOnly = false}) {
@@ -207,8 +223,9 @@ String? epubPresentation(
     copy.attributes['style'] = css(path, value);
   }
   final styles = sheets.map((s) => css(s.$1, s.$2)).join('\n');
+  final fitMarker = imprintFlex ? '$epubSinglePageFitMarker\n' : '';
   return '''<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'">
+$fitMarker<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>$styles</style></head>${copy.outerHtml}</html>''';
 }
