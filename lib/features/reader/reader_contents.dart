@@ -59,9 +59,11 @@ class ReaderContentsPanel extends StatefulWidget {
 class _ReaderContentsPanelState extends State<ReaderContentsPanel> {
   late int _layer =
       (widget.initialLayer ??
-              widget.layers.indexWhere(
-                (l) => l.kind == widget.session?.selected,
-              ))
+              (widget.session?.selected == null
+                  ? 0
+                  : widget.layers.indexWhere(
+                      (l) => l.kind == widget.session!.selected,
+                    )))
           .clamp(0, widget.layers.length - 1);
 
   @override
@@ -78,22 +80,28 @@ class _ReaderContentsPanelState extends State<ReaderContentsPanel> {
             ShioriSpace.small,
             ShioriSpace.small,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.layers.length == 1 ? layer.label : l.catalogTitle,
-                  style: Theme.of(context).textTheme.titleLarge,
+          child: ConstrainedBox(
+            // Keep header height stable across layers with or without actions.
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.layers.length == 1 ? layer.label : l.catalogTitle,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-              ),
-              ?layer.action,
-              if (widget.closeButton)
-                IconButton(
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => widget.onDone(),
-                  icon: const Icon(Icons.close),
-                ),
-            ],
+                ?layer.action,
+                if (widget.closeButton)
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).closeButtonTooltip,
+                    onPressed: () => widget.onDone(),
+                    icon: const Icon(Icons.close),
+                  ),
+              ],
+            ),
           ),
         ),
         if (widget.layers.length > 1)

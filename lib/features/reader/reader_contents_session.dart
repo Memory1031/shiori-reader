@@ -4,7 +4,8 @@ enum ReaderContentsKind { article, book }
 
 /// Owned by one book reader, independent of chapter views and modal routes.
 class ReaderContentsSession {
-  ReaderContentsKind selected = ReaderContentsKind.article;
+  /// User-chosen contents layer for this reader; null until switched manually.
+  ReaderContentsKind? selected;
   CatalogBrowsingState article = CatalogBrowsingState();
   CatalogBrowsingState online = CatalogBrowsingState();
   CatalogBrowsingState local = CatalogBrowsingState();

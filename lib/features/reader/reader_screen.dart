@@ -612,6 +612,10 @@ class _ReaderContentViewState extends State<ReaderContentView>
   Future<void> _contents(BuildContext context, {bool book = false}) async {
     final layers = _contentsLayers(context);
     if (layers.isEmpty) return;
+    final emptyArticleFallback =
+        widget.contentsSession?.selected == null &&
+        widget.articleContents &&
+        _articleEntries.isEmpty;
     // The selection comes back as the panel's result and is applied only
     // after the panel has closed, to the page that opened it.
     await _deliver(
@@ -623,7 +627,9 @@ class _ReaderContentViewState extends State<ReaderContentView>
             : AppLocalizations.of(context).catalogTitle,
         builder: (context, panel) => ReaderContentsPanel(
           layers: layers,
-          initialLayer: book ? layers.length - 1 : null,
+          initialLayer: (book || emptyArticleFallback)
+              ? layers.length - 1
+              : null,
           session: widget.contentsSession,
           closeButton: !ShioriPanelScope.isSheet(context),
           onDone: ([then]) => panel.close(then),

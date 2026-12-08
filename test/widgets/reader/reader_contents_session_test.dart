@@ -532,12 +532,51 @@ void main() {
       );
       await tester.pumpWidget(app(initial: 1));
       expect(find.text('Book body'), findsOneWidget);
-      expect(session.selected, ReaderContentsKind.article);
+      expect(session.selected, isNull);
       await tester.pumpWidget(app());
       expect(find.text('Article body'), findsOneWidget);
       await tester.pumpWidget(app(single: true));
       expect(find.text('Book body'), findsOneWidget);
-      expect(session.selected, ReaderContentsKind.article);
+      expect(session.selected, isNull);
+    },
+  );
+
+  testWidgets(
+    'empty article contents defaults to book catalog without locking preference and switching layers keeps header height stable',
+    (tester) async {
+      final reader = OnlineReader();
+      reader.repository.chapters[key(1000)] = ChapterContent(
+        key: key(1000),
+        title: 'Bonus without headings',
+        blocks: [ParagraphBlock(text: 'Plain paragraph with no headings.')],
+      );
+      await reader.mount(tester, size: const Size(390, 800));
+      final session = view(tester).contentsSession!;
+
+      // First open on a chapter with no article headings lands on book catalog.
+      await open(tester);
+      expect(find.byType(CatalogView), findsOneWidget);
+      expect(session.selected, isNull);
+
+      // Switching between layers with/without refresh action never shifts layout.
+      final segmentedBefore = tester.getRect(find.byType(SegmentedButton<int>));
+      await layer(tester, ReaderContentsKind.article);
+      final segmentedAfter = tester.getRect(find.byType(SegmentedButton<int>));
+      expect(segmentedAfter.top, closeTo(segmentedBefore.top, .01));
+      expect(segmentedAfter.height, closeTo(segmentedBefore.height, .01));
+
+      // Reset manual preference, reopen on the empty chapter, jump straight to
+      // a chapter with headings, and verify the next open lands on article.
+      await close(tester);
+      session.selected = null;
+      await open(tester);
+      expect(find.byType(CatalogView), findsOneWidget);
+      tester.widget<CatalogView>(find.byType(CatalogView)).onSelect(key(1001));
+      await tester.pumpAndSettle();
+      expect(view(tester).content.key, key(1001));
+      expect(session.selected, isNull);
+      await open(tester);
+      expect(find.byType(CatalogView), findsNothing);
     },
   );
 
