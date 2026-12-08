@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -160,10 +161,10 @@ VoidCallback pressed(WidgetTester tester, String label) => tester
 
 const footnoteLines = 40;
 
-Map<String, List<int>> notedEpub() {
+Map<String, List<int>> notedEpub({int noteLines = footnoteLines}) {
   final files = linkedEpub();
   final note = [
-    for (var i = 0; i < footnoteLines; i++)
+    for (var i = 0; i < noteLines; i++)
       '<p>Footnote line $i explains the marked passage at length.</p>',
   ].join();
   files['OPS/text/a.xhtml'] = utf8.encode(
@@ -188,10 +189,11 @@ class InvalidatingBooks extends MemoryBooks implements LocalBookInvalidation {
 }
 
 class Epub {
-  Epub(this.tester);
+  Epub(this.tester, {this.noteLines = footnoteLines});
   final WidgetTester tester;
+  final int noteLines;
   late final content = EpubParser(
-    zipFiles(notedEpub()),
+    zipFiles(notedEpub(noteLines: noteLines)),
     linkBookKey,
     'book',
   ).parse().content;
@@ -862,6 +864,44 @@ void main() {
 
   group('reading theme and languages', () {
     testWidgets(
+      'a short mobile footnote fits its content and closes in place',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final book = Epub(tester, noteLines: 1);
+        addTearDown(book.close);
+        final size = defaultTargetPlatform == TargetPlatform.iOS
+            ? const Size(818, 390)
+            : const Size(390, 844);
+        await book.pump(size: size);
+        final reader = tester.widget<ReaderContentView>(
+          find.byType(ReaderContentView),
+        );
+        final position = reader.viewportController!.capture();
+
+        await tester.tapAt(book.marker);
+        await tester.pumpAndSettle();
+        final sheet = find.byType(BottomSheet);
+        final note = find.byType(ReaderFootnotePanel);
+        final scroll = tester.state<ScrollableState>(
+          find.descendant(of: note, matching: find.byType(Scrollable)).first,
+        );
+        expect(tester.getSize(sheet).height, lessThan(size.height * 2 / 3));
+        expect(scroll.position.maxScrollExtent, 0);
+        await tester.tap(
+          find.descendant(of: note, matching: find.byIcon(Icons.close)),
+        );
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(reader.viewportController!.capture(), position);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    testWidgets(
       'compact footnote paper and handle follow system brightness '
       'without losing its scroll state',
       (tester) async {
@@ -886,6 +926,14 @@ void main() {
         final scroll = tester.state<ScrollableState>(
           find.descendant(of: note, matching: find.byType(Scrollable)).first,
         );
+        expect(
+          tester.getSize(sheet).height,
+          closeTo(
+            kMinInteractiveDimension + (844 - kMinInteractiveDimension) * .85,
+            1,
+          ),
+        );
+        expect(scroll.position.maxScrollExtent, greaterThan(120));
         scroll.position.jumpTo(120);
         await tester.pump();
         for (final brightness in [
@@ -921,6 +969,12 @@ void main() {
             same(scroll),
           );
           expect(scroll.position.pixels, 120);
+          expect(
+            find
+                .descendant(of: note, matching: find.byIcon(Icons.close))
+                .hitTestable(),
+            findsOneWidget,
+          );
           expect(tester.takeException(), isNull);
         }
         await tester.dragFrom(

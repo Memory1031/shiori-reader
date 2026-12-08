@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/shiori_theme.dart';
 
-/// Shared sheet heights. [fit] sizes to content; [half] leaves the page
-/// visible above for live previews; [tall] suits long lists.
+const _tallSheetFraction = .85;
+
+/// Shared sheet heights. [fit] sizes to content; [fitUpToTall] does so within
+/// the same limit as [tall]. [half] leaves the page visible for live previews.
 enum ShioriSheetSize {
   fit(null),
+  fitUpToTall(_tallSheetFraction),
   half(.6),
-  tall(.85);
+  tall(_tallSheetFraction);
 
   const ShioriSheetSize(this.heightFactor);
   final double? heightFactor;
@@ -84,13 +87,17 @@ ModalBottomSheetRoute<T> shioriSheetRoute<T>(
           child: child,
         );
       }
-      return switch (size.heightFactor) {
-        final factor? => FractionallySizedBox(
-          heightFactor: factor,
-          child: child,
-        ),
-        null => child,
-      };
+      final factor = size.heightFactor;
+      if (factor == null) return child;
+      if (size == ShioriSheetSize.fitUpToTall) {
+        return LayoutBuilder(
+          builder: (_, bounds) => ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: bounds.maxHeight * factor),
+            child: child,
+          ),
+        );
+      }
+      return FractionallySizedBox(heightFactor: factor, child: child);
     },
   );
 }

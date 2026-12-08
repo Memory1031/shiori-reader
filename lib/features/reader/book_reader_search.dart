@@ -322,7 +322,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
     final panel = ReaderPanelHandle<void>.open(
       this,
       placement: ReaderPanelPlacement.end,
-      size: ShioriSheetSize.tall,
+      size: readerFootnoteSheetSize(context),
       theme: (_) => theme,
       builder: (context, panel) => ReaderFootnotePanel(
         note: hit.reference,

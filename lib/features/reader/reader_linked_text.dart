@@ -1,3 +1,4 @@
+import '../../shared/capabilities.dart';
 import '../../shared/widgets/reading_statistics_scope.dart';
 import 'viewport/paragraph_flow.dart';
 import 'package:flutter/gestures.dart';
@@ -17,6 +18,11 @@ import 'reader_search_highlight.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 
+ShioriSheetSize readerFootnoteSheetSize(BuildContext context) =>
+    ShioriCapabilities.of(context).touchFirst
+    ? ShioriSheetSize.fitUpToTall
+    : ShioriSheetSize.tall;
+
 Future<void> showReaderFootnote(
   BuildContext context,
   LocalContentLink note, {
@@ -26,7 +32,7 @@ Future<void> showReaderFootnote(
   final book = ReadingBookScope.maybeOf(context);
   return showReaderPanel<void>(
     context,
-    size: ShioriSheetSize.tall,
+    size: readerFootnoteSheetSize(context),
     builder: (context) {
       final panel = ReaderFootnotePanel(
         note: note,

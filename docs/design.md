@@ -156,7 +156,8 @@ rail 变为带文字的侧栏；`list` 760 限制单列内容宽度，`panel` 56
 ### 底部弹层与状态页
 
 - 共享面板入口内部通过 `shioriSheetRoute` 复用底部弹层：在 root navigator 打开，顶角圆角 `sheet`，带拖动把手，
-  处理底部安全区，尊重减少动态效果。高度用 `fit` / `half` / `tall`。需要自己移除路由的流程用
+  处理底部安全区，尊重减少动态效果。高度可贴合内容（`fit`）、固定为 `half` / `tall`，或贴合内容但不高于
+  `tall`（`fitUpToTall`，用于手机单条脚注）。需要自己移除路由的流程用
   `shioriPanelRoute`；进行中不可中断的弹层设为不可关闭（无把手、不可拖动和点遮罩关闭）。
 - 加载、空、失败使用 `LoadingView`、`EmptyView`、`FailureView`。空状态插画使用代码绘制的
   简单图形（`EmptyBooks`），不使用远程资源或加载动画。
