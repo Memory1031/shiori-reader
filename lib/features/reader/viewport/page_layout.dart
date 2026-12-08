@@ -156,7 +156,7 @@ final class PageLayout {
     final block = index.content.blocks[blockIndex];
     return direction == TextDirection.ltr &&
         block is ParagraphBlock &&
-        block.alignment == ParagraphAlignment.start &&
+        block.effectiveAlignment == ParagraphAlignment.start &&
         block.box == null &&
         block.layout == null &&
         block.hangingIndentEm == null &&

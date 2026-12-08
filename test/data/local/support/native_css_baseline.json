@@ -1,0 +1,668 @@
+[
+  [
+    [
+      {
+        "normalizationVersion": 1,
+        "key": {
+          "novelKey": {
+            "sourceId": "local",
+            "novelId": "baseline"
+          },
+          "chapterId": "33f6887d20fd9fa97e118c012cfa5c7d77e42d05571bef277308e842307f7e99"
+        },
+        "title": "第一章 星海",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "第一章 星海",
+            "level": 1,
+            "occurrence": 0,
+            "blockKey": "f16069f5f051ae30b8b4293866d1fe3941e2bbe8a0a79ba5bb06636d8085c0b6"
+          },
+          {
+            "type": "paragraph",
+            "text": "一段强调，こんにちは。",
+            "inlineStyles": [
+              {
+                "start": 2,
+                "length": 2,
+                "color": null,
+                "fontScale": 1.0,
+                "bold": true,
+                "italic": null
+              }
+            ],
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "d8e8c58840db934ef24f041e56604924fcd1009b3c42d8f6c228b56c0bdec051"
+          },
+          {
+            "type": "paragraph",
+            "text": "第二段\n换行。",
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "bab6c7709b078f1464a878d12e8a6c0fae98d13261c541f8788ba6e38749d200"
+          },
+          {
+            "type": "image",
+            "media": {
+              "sourceId": "local",
+              "mediaId": "baseline/02c3dde7051f2bb5b4ee3c6cef81ffa67656caf3881388d065ec3f3e3f039b1b"
+            },
+            "width": 1,
+            "height": 1,
+            "sizing": {
+              "role": "flow",
+              "fontScale": 1.0
+            },
+            "alt": "星星",
+            "caption": null,
+            "occurrence": 0,
+            "blockKey": "250cbc467982361102769733909c747defba92728104f266302024facb62af87"
+          },
+          {
+            "type": "divider",
+            "occurrence": 0,
+            "blockKey": "a4e05f3fcf3f65a0a5b8193881cda5cedd899c53fa2dd4460acddbb313089da3"
+          },
+          {
+            "type": "paragraph",
+            "text": "结束。",
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "1f00150b1bb3a8879255ef99caa600e8b0025725377467a6eaf271aaa2f624fc"
+          }
+        ],
+        "contentRevision": "731f7a91c7383f6889c8deaa7e6f13cbafbf4c6e78931be64e069373ab1171bc"
+      },
+      {
+        "normalizationVersion": 1,
+        "key": {
+          "novelKey": {
+            "sourceId": "local",
+            "novelId": "baseline"
+          },
+          "chapterId": "5d1ab9519f296ebf08bb0851bbee50761dbc2af5195a07adde984c6126d844d3"
+        },
+        "title": "第二章",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "第二章",
+            "level": 1,
+            "occurrence": 0,
+            "blockKey": "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+          },
+          {
+            "type": "paragraph",
+            "text": "独立的第二章正文。",
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "96161631f0c92d47258cd7452f33bffe8953daf954ef380f10694b0d09ab98e3"
+          }
+        ],
+        "contentRevision": "e164b2d8e576d93361fdd900c6a8b9071e0a776e6686d03d840522a1a614ed15"
+      }
+    ],
+    {},
+    [
+      [
+        "第二卷",
+        "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+      ],
+      [
+        "先列第二章",
+        "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+      ],
+      [
+        "第一段",
+        "d8e8c58840db934ef24f041e56604924fcd1009b3c42d8f6c228b56c0bdec051"
+      ],
+      [
+        "第二段",
+        "bab6c7709b078f1464a878d12e8a6c0fae98d13261c541f8788ba6e38749d200"
+      ],
+      [
+        "缺锚点",
+        null
+      ]
+    ],
+    {
+      "02c3dde7051f2bb5b4ee3c6cef81ffa67656caf3881388d065ec3f3e3f039b1b": [
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        31,
+        21,
+        196,
+        137,
+        0,
+        0,
+        0,
+        13,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        223,
+        224,
+        240,
+        31,
+        0,
+        7,
+        0,
+        2,
+        191,
+        43,
+        215,
+        199,
+        226,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130
+      ]
+    }
+  ],
+  [
+    [
+      {
+        "normalizationVersion": 1,
+        "key": {
+          "novelKey": {
+            "sourceId": "local",
+            "novelId": "baseline"
+          },
+          "chapterId": "33f6887d20fd9fa97e118c012cfa5c7d77e42d05571bef277308e842307f7e99"
+        },
+        "title": "a",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "A😀B",
+            "inlineStyles": [
+              {
+                "start": 2,
+                "length": 1,
+                "color": null,
+                "fontScale": 1.0,
+                "bold": null,
+                "italic": true
+              }
+            ],
+            "alignment": "center",
+            "leadingIndent": 0,
+            "box": {
+              "group": 0,
+              "width": null,
+              "maxWidth": null,
+              "widthFraction": null,
+              "maxWidthFraction": null,
+              "padding": 0.0,
+              "borderWidth": 2.0,
+              "borderColor": 4294901760,
+              "backgroundColor": null,
+              "dashed": false,
+              "centered": false,
+              "margins": {},
+              "paddingEdges": {},
+              "borders": {
+                "top": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                },
+                "right": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                },
+                "bottom": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                },
+                "left": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                }
+              },
+              "fontScale": 1.0,
+              "headingRelative": false,
+              "autoLeft": false,
+              "autoRight": false
+            },
+            "occurrence": 0,
+            "blockKey": "dddc802a03cc7f9bb488de20e3d5272ab3ca8e183b39bb2b205f7f571d10b441"
+          },
+          {
+            "type": "paragraph",
+            "text": "two",
+            "alignment": "center",
+            "leadingIndent": 0,
+            "box": {
+              "group": 0,
+              "width": null,
+              "maxWidth": null,
+              "widthFraction": null,
+              "maxWidthFraction": null,
+              "padding": 0.0,
+              "borderWidth": 2.0,
+              "borderColor": 4294901760,
+              "backgroundColor": null,
+              "dashed": false,
+              "centered": false,
+              "margins": {},
+              "paddingEdges": {},
+              "borders": {
+                "top": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                },
+                "right": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                },
+                "bottom": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                },
+                "left": {
+                  "width": {
+                    "value": 2.0,
+                    "unit": "px"
+                  },
+                  "style": "solid",
+                  "color": 4294901760
+                }
+              },
+              "fontScale": 1.0,
+              "headingRelative": false,
+              "autoLeft": false,
+              "autoRight": false
+            },
+            "occurrence": 0,
+            "blockKey": "948fb9b87ab0175aacb61f1a65dbf7d2b36354ea252d54c1db0f57b34b1759e9"
+          },
+          {
+            "type": "paragraph",
+            "text": "foo",
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "b2b7f5c2052cbc63b4d5e5460d6401c78379b8f99ebcf3b023452665f0beb2d7"
+          },
+          {
+            "type": "image",
+            "media": {
+              "sourceId": "local",
+              "mediaId": "baseline/02c3dde7051f2bb5b4ee3c6cef81ffa67656caf3881388d065ec3f3e3f039b1b"
+            },
+            "width": 1,
+            "height": 1,
+            "sizing": {
+              "role": "page",
+              "viewportPage": true,
+              "fontScale": 1.0
+            },
+            "alt": null,
+            "caption": null,
+            "occurrence": 0,
+            "blockKey": "19ec7602522da3779abf8db14f9404e2b71cf795d4506b04f837acfc279ffa81"
+          }
+        ],
+        "pageBreakBefore": [
+          3
+        ],
+        "contentRevision": "cb6f621866baa5ccf1c30ed4e1227074d2dd2d8682d2f0f287a1f55a2a931ccc"
+      },
+      {
+        "normalizationVersion": 1,
+        "key": {
+          "novelKey": {
+            "sourceId": "local",
+            "novelId": "baseline"
+          },
+          "chapterId": "5d1ab9519f296ebf08bb0851bbee50761dbc2af5195a07adde984c6126d844d3"
+        },
+        "title": "第二章",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "第二章",
+            "level": 1,
+            "occurrence": 0,
+            "blockKey": "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+          },
+          {
+            "type": "paragraph",
+            "text": "独立的第二章正文。",
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "96161631f0c92d47258cd7452f33bffe8953daf954ef380f10694b0d09ab98e3"
+          }
+        ],
+        "contentRevision": "e164b2d8e576d93361fdd900c6a8b9071e0a776e6686d03d840522a1a614ed15"
+      }
+    ],
+    {},
+    [
+      [
+        "第二卷",
+        "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+      ],
+      [
+        "先列第二章",
+        "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+      ],
+      [
+        "第一段",
+        "dddc802a03cc7f9bb488de20e3d5272ab3ca8e183b39bb2b205f7f571d10b441"
+      ],
+      [
+        "第二段",
+        null
+      ],
+      [
+        "缺锚点",
+        null
+      ]
+    ],
+    {
+      "02c3dde7051f2bb5b4ee3c6cef81ffa67656caf3881388d065ec3f3e3f039b1b": [
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        31,
+        21,
+        196,
+        137,
+        0,
+        0,
+        0,
+        13,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        223,
+        224,
+        240,
+        31,
+        0,
+        7,
+        0,
+        2,
+        191,
+        43,
+        215,
+        199,
+        226,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130
+      ]
+    }
+  ],
+  [
+    [
+      {
+        "normalizationVersion": 1,
+        "key": {
+          "novelKey": {
+            "sourceId": "local",
+            "novelId": "baseline"
+          },
+          "chapterId": "33f6887d20fd9fa97e118c012cfa5c7d77e42d05571bef277308e842307f7e99"
+        },
+        "title": "a",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Title",
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "dd41315482707086c744bc7e6b78b0c405f89eccec9246ecac62d7617ab345d3"
+          }
+        ],
+        "contentRevision": "b5dd6963db6ae37b15ceb8a64cdcdfab1036447ccdf4c2bc8b90a63458640576"
+      },
+      {
+        "normalizationVersion": 1,
+        "key": {
+          "novelKey": {
+            "sourceId": "local",
+            "novelId": "baseline"
+          },
+          "chapterId": "5d1ab9519f296ebf08bb0851bbee50761dbc2af5195a07adde984c6126d844d3"
+        },
+        "title": "第二章",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "第二章",
+            "level": 1,
+            "occurrence": 0,
+            "blockKey": "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+          },
+          {
+            "type": "paragraph",
+            "text": "独立的第二章正文。",
+            "alignment": "start",
+            "leadingIndent": 0,
+            "occurrence": 0,
+            "blockKey": "96161631f0c92d47258cd7452f33bffe8953daf954ef380f10694b0d09ab98e3"
+          }
+        ],
+        "contentRevision": "e164b2d8e576d93361fdd900c6a8b9071e0a776e6686d03d840522a1a614ed15"
+      }
+    ],
+    {
+      "33f6887d20fd9fa97e118c012cfa5c7d77e42d05571bef277308e842307f7e99": "<!doctype html><html><head><meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<style></style></head><body><div style=\"position:absolute;top:20px\"><p id=\"one\">Title</p></div></body></html>"
+    },
+    [
+      [
+        "第二卷",
+        "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+      ],
+      [
+        "先列第二章",
+        "d34ed3455e35dff668b76c70b8e1af3825cf7cd2160ccb0c9e33d5cbdf6912c9"
+      ],
+      [
+        "第一段",
+        "dd41315482707086c744bc7e6b78b0c405f89eccec9246ecac62d7617ab345d3"
+      ],
+      [
+        "第二段",
+        null
+      ],
+      [
+        "缺锚点",
+        null
+      ]
+    ],
+    {
+      "02c3dde7051f2bb5b4ee3c6cef81ffa67656caf3881388d065ec3f3e3f039b1b": [
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        31,
+        21,
+        196,
+        137,
+        0,
+        0,
+        0,
+        13,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        223,
+        224,
+        240,
+        31,
+        0,
+        7,
+        0,
+        2,
+        191,
+        43,
+        215,
+        199,
+        226,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130
+      ]
+    }
+  ]
+]

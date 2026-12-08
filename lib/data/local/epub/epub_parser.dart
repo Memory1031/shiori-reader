@@ -1,6 +1,5 @@
 import 'epub_inline_stack.dart';
 import 'epub_paragraph_layout.dart';
-import 'epub_page_layout.dart';
 import 'epub_table_layout.dart';
 import 'epub_decoration_table.dart';
 import '../../html/prose_semantics.dart';
@@ -18,6 +17,7 @@ import '../../../domain/models/models.dart';
 import '../txt/txt_decoder.dart';
 import '../txt/txt_parser.dart' show filenameTitle;
 import 'epub_zip.dart';
+import '../../html/native_prose_layout.dart';
 import 'epub_image_dimensions.dart';
 import 'epub_audio.dart';
 import 'epub_presentation.dart';
@@ -1156,36 +1156,17 @@ class EpubParser {
     final cellSpans = <dom.Element, (int, int)>{};
     final pendingTableLayouts = <int, TableRowLayout>{};
     var activeStyle = const EpubRichStyle();
-    BlockBox? activeBox;
-    dom.Element? activeBoxOwner;
+    final native = NativeProseLayout(doc, styles, richStyles);
     final emittedBlankBorders = <dom.Element>{};
-    var boxGroup = 0;
-    final styleSpans = <(EpubRichStyle, int, int)>[];
     dom.Element? activeFloat;
     final floatSpans = <dom.Element, (int, int)>{};
     dom.Element? paragraphOwner;
-    String? property(String name) {
-      // A flattened single-cell row has one unambiguous text alignment.
-      // Multi-cell rows still use the existing readable text fallback.
-      var owner = paragraphOwner;
-      if ((name == 'text-align' || name == 'text-indent') &&
-          owner?.localName == 'tr' &&
-          owner!.children.length == 1 &&
-          {'td', 'th'}.contains(owner.children.single.localName)) {
-        owner = owner.children.single;
-      }
-      for (var node = owner; node != null; node = node.parent) {
-        if (styles[node]?[name] case final value?) return value;
-      }
-      return null;
-    }
-
     BlockBox? blankBorder(bool visible) {
       final owner = paragraphOwner;
-      if (activeBox == null ||
+      if (native.box == null ||
           !visible ||
           owner?.localName != 'p' ||
-          owner!.parent != activeBoxOwner ||
+          owner!.parent != native.boxOwner ||
           owner.children.any((e) => e.localName != 'br')) {
         return null;
       }
@@ -1297,7 +1278,6 @@ class EpubParser {
     }
 
     final blocks = <ContentBlock>[];
-    final pageBreakBefore = <int>{};
     final anchors = <String, (int, int)>{};
     final pendingAnchors = <String>[];
     int? activeLink;
@@ -1315,16 +1295,7 @@ class EpubParser {
         if (activeFloat case final node?) {
           floatSpans[node] = (floatSpans[node]?.$1 ?? start, end);
         }
-        if (!activeStyle.isDefault) {
-          if (styleSpans.isNotEmpty &&
-              identical(styleSpans.last.$1, activeStyle) &&
-              styleSpans.last.$3 == start) {
-            final last = styleSpans.removeLast();
-            styleSpans.add((activeStyle, last.$2, end));
-          } else {
-            styleSpans.add((activeStyle, start, end));
-          }
-        }
+        native.record(activeStyle, start, end);
         final link = activeLink;
         if (link == null) return;
         if (spans.isNotEmpty &&
@@ -1507,28 +1478,20 @@ class EpubParser {
           ? epubLinkDecoration(paragraphOwner, styles, richStyles)
           : null;
       // A paragraph decoration cannot take ownership of an ancestor's box.
-      if (decoration?.onBlock == true && paragraphOwner != activeBoxOwner) {
+      if (decoration?.onBlock == true && paragraphOwner != native.boxOwner) {
         decoration = null;
       }
-      for (final span in styleSpans) {
-        final start = (span.$2 - trimStart).clamp(0, value.length);
-        final end = (span.$3 - trimStart).clamp(0, value.length);
-        if (end > start) {
-          textStyles.add(
-            span.$1.range(
-              value.substring(0, start).runes.length,
-              value.substring(start, end).runes.length,
-              preserveNeutral:
-                  activeBox?.backgroundColor != null ||
-                  activeBox?.backgroundImage != null ||
-                  background(paragraphOwner) != null ||
-                  decoration != null,
-            ),
-          );
-        }
-      }
-      textStyles.removeWhere((s) => s.isNoOp);
-      styleSpans.clear();
+      textStyles.addAll(
+        native.takeRanges(
+          value,
+          trimStart,
+          preserveNeutral:
+              native.box?.backgroundColor != null ||
+              native.box?.backgroundImage != null ||
+              background(paragraphOwner) != null ||
+              decoration != null,
+        ),
+      );
       inlineImages.clear();
       spans.clear();
       final gap = explicitGapEm;
@@ -1539,7 +1502,7 @@ class EpubParser {
           blocks.add(
             ParagraphBlock(
               text: '',
-              box: activeBox,
+              box: native.box,
               layout: border,
               authoredGapEm: gap.clamp(0, 16),
             ),
@@ -1550,7 +1513,7 @@ class EpubParser {
         return;
       }
       if (tableLayout != null) pendingTableLayouts[blocks.length] = tableLayout;
-      final decorationTable = decorationTables[activeBoxOwner];
+      final decorationTable = decorationTables[native.boxOwner];
       final inDecorationCell = decorationTable?.content == paragraphOwner;
       final ownerStyles = styles[paragraphOwner] ?? const <String, String>{};
       final styledFrontParagraph =
@@ -1579,7 +1542,7 @@ class EpubParser {
       final innerWidth =
           styledFrontParagraph &&
           parent?.localName == 'div' &&
-          parent != activeBoxOwner &&
+          parent != native.boxOwner &&
           parent!.children.every((e) => e.localName == 'p') &&
           parent.children.length <= 3 &&
           epubLayoutLength(ownerStyles['width']) == null &&
@@ -1589,28 +1552,23 @@ class EpubParser {
           for (final key in ['width', 'margin-left', 'margin-right'])
             key: ?parentStyles[key],
       };
-      final localLayout =
-          (heading != null ||
-                  decoration != null ||
-                  inDecorationCell ||
-                  hasLocalBorder ||
-                  hasFrontPadding ||
-                  innerWidth ||
-                  background(paragraphOwner) != null) &&
-              paragraphOwner != activeBoxOwner
-          ? epubBlockBox(
-              {
-                if (inDecorationCell) 'margin-left': '0',
-                ...ownerStyles,
-                ...innerHorizontal,
-              },
-              0,
-              richStyles[paragraphOwner] ?? const EpubRichStyle(),
-              allowEdges: true,
-              edgesOnly: !hasLocalBorder,
-              backgroundImage: background(paragraphOwner),
-            )
-          : null;
+      final localLayout = native.textLayout(
+        paragraphOwner,
+        heading: heading != null,
+        special:
+            decoration != null ||
+            inDecorationCell ||
+            hasLocalBorder ||
+            hasFrontPadding ||
+            innerWidth,
+        includeBorders: hasLocalBorder,
+        overrides: {
+          if (inDecorationCell && !ownerStyles.containsKey('margin-left'))
+            'margin-left': '0',
+          ...innerHorizontal,
+        },
+        background: background(paragraphOwner),
+      );
       blocks.add(
         heading == null
             ? ParagraphBlock(
@@ -1623,24 +1581,13 @@ class EpubParser {
                 inlineRuby: ruby,
                 inlineStacks: stacks,
                 inlineStyles: textStyles,
-                box: activeBox,
+                box: native.box,
                 layout: localLayout,
                 text: value,
-                alignment: switch (property('text-align')) {
-                  'center' => ParagraphAlignment.center,
-                  'right' => ParagraphAlignment.end,
-                  _ => ParagraphAlignment.start,
-                },
-                leadingIndent: (() {
-                  final indent = property('text-indent');
-                  if (indent == null || !indent.endsWith('em')) return 0;
-                  final value = double.tryParse(
-                    indent.substring(0, indent.length - 2),
-                  );
-                  return value != null && value.isFinite
-                      ? value.round().clamp(0, 8)
-                      : 0;
-                })(),
+                alignment:
+                    native.alignment(paragraphOwner) ??
+                    ParagraphAlignment.start,
+                leadingIndent: native.indent(paragraphOwner) ?? 0,
               )
             : HeadingBlock(
                 hasAuthoredFontSize:
@@ -1649,15 +1596,13 @@ class EpubParser {
                 inlineRuby: ruby,
                 inlineStacks: stacks,
                 inlineStyles: textStyles,
-                box: activeBox,
+                box: native.box,
                 layout: localLayout,
                 text: value,
                 level: heading,
-                alignment: switch (property('text-align')) {
-                  'center' => ParagraphAlignment.center,
-                  'right' => ParagraphAlignment.end,
-                  _ => ParagraphAlignment.start,
-                },
+                alignment:
+                    native.alignment(paragraphOwner) ??
+                    ParagraphAlignment.start,
               ),
       );
       trace?.record(
@@ -1670,7 +1615,7 @@ class EpubParser {
           'fontSize': blocks.last.hasAuthoredFontSize,
           'styles': textStyles.length,
           'styleScales': textStyles.map((s) => s.fontScale).take(8).toList(),
-          'box': activeBox != null,
+          'box': native.box != null,
           'layout': localLayout != null,
           'linkDecoration': decoration != null,
           'table': tableLayout != null,
@@ -1683,59 +1628,8 @@ class EpubParser {
       if (blocks.length > 100000) zipLimit();
     }
 
-    const containers = {
-      'body',
-      'div',
-      'section',
-      'article',
-      'main',
-      'header',
-      'footer',
-      'aside',
-      'blockquote',
-      'ul',
-      'ol',
-      'figure',
-      'dl',
-    };
-    const paragraphs = {'p', 'li', 'dt', 'dd', 'pre', 'figcaption', 'tr'};
-    String? rubyAnnotation(dom.Element rt, bool inheritedVisible) {
-      if (rt.attributes.containsKey('hidden') ||
-          styles[rt]?['display'] == 'none') {
-        return null;
-      }
-      final annotationVisible = switch (styles[rt]?['visibility']) {
-        'visible' || 'initial' => true,
-        'hidden' || 'collapse' => false,
-        _ => inheritedVisible,
-      };
-      final text = StringBuffer();
-      void collect(dom.Node node, bool visible) {
-        if (node is dom.Text) {
-          if (visible) text.write(node.text);
-          return;
-        }
-        if (node is! dom.Element ||
-            node.attributes.containsKey('hidden') ||
-            styles[node]?['display'] == 'none') {
-          return;
-        }
-        final childVisible = switch (styles[node]?['visibility']) {
-          'visible' || 'initial' => true,
-          'hidden' || 'collapse' => false,
-          _ => visible,
-        };
-        for (final child in node.nodes) {
-          collect(child, childVisible);
-        }
-      }
-
-      for (final child in rt.nodes) {
-        collect(child, annotationVisible);
-      }
-      return text.toString().replaceAll(RegExp(r'[ \t\r\n\f]+'), ' ').trim();
-    }
-
+    const containers = NativeProseLayout.containers,
+        paragraphs = NativeProseLayout.paragraphs;
     late void Function(dom.Node) walk;
     void visit(dom.Node node) {
       if (node is dom.Text) {
@@ -1800,7 +1694,7 @@ class EpubParser {
               label: label == null
                   ? null
                   : String.fromCharCodes(label.runes.take(200)),
-              box: activeBox,
+              box: native.box,
               layout: epubBlockBox(
                 // Native controls occupy a reader line. An author's small
                 // inline audio width must not shrink its alignment/tap target.
@@ -1998,80 +1892,24 @@ class EpubParser {
           }
         }
         flush();
-        final css = styles[node] ?? const <String, String>{};
-        final breakBox = epubPageBreakBox(css);
-        if (breakBox && epubForcesPageBreak(node, 'break-before', styles)) {
-          pageBreakBefore.add(blocks.length);
-        }
+        native.imageBoundary(node, 'break-before', blocks.length);
         if (id != null && id.isNotEmpty) anchors[id] = (blocks.length, 0);
         if (img != null) {
           final size = imageSizes[img];
-          String? imageAlignment;
-          for (
-            dom.Element? owner = node.parent;
-            owner != null && imageAlignment == null;
-            owner = owner.parent
-          ) {
-            imageAlignment = styles[owner]?['text-align'];
-          }
-          final dedicatedImage =
-              doc.body!.text.trim().isEmpty &&
-              doc.querySelectorAll('img,image').length == 1;
-          var fillsDocument = false;
-          if (dedicatedImage) {
-            for (
-              dom.Element? owner = node;
-              owner != null && owner != doc.body;
-              owner = owner.parent
-            ) {
-              fillsDocument |=
-                  styles[owner]?['width'] == '100%' ||
-                  styles[owner]?['height'] == '100%';
-            }
-          }
-          final viewportPage = epubViewportImage(node, styles);
+          final geometry = native.imageGeometry(
+            node,
+            fallbackAlignment: () => epubSvgImageAlignment(
+              node,
+              styles,
+              imageDisplaySizes[img],
+              stylesSafe: svgAlignmentStylesSafe,
+            ),
+          );
           blocks.add(
             ImageBlock(
-              sizing: ImageSizing(
-                role: fillsDocument || viewportPage
-                    ? ImageRole.page
-                    : ImageRole.flow,
-                viewportPage: viewportPage,
-                height: epubLayoutLength(css['height']),
-                maxHeight: epubLayoutLength(css['max-height']),
-                fontScale: richStyles[node]?.scale ?? 1,
-                alignment: switch (imageAlignment) {
-                  'center' => ParagraphAlignment.center,
-                  'right' || 'end' => ParagraphAlignment.end,
-                  'left' || 'start' => ParagraphAlignment.start,
-                  _ => epubSvgImageAlignment(
-                    node,
-                    styles,
-                    imageDisplaySizes[img],
-                    stylesSafe: svgAlignmentStylesSafe,
-                  ),
-                },
-              ),
-              box: activeBox,
-              layout: epubBlockBox(
-                {
-                  // A bounded inline image still follows its parent's text
-                  // alignment after it becomes a native image block.
-                  if (imageAlignment == 'center' &&
-                      epubLayoutLength(css['width']) != null &&
-                      css['margin-left'] == null &&
-                      css['margin-right'] == null &&
-                      !{'block', 'flex', 'grid'}.contains(css['display'])) ...{
-                    'margin-left': 'auto',
-                    'margin-right': 'auto',
-                  },
-                  ...css,
-                },
-                0,
-                richStyles[node] ?? const EpubRichStyle(),
-                allowEdges: true,
-                edgesOnly: true,
-              ),
+              sizing: geometry.sizing,
+              box: native.box,
+              layout: geometry.layout,
               media: img,
               alt: node.attributes['alt'],
               width: size?.width,
@@ -2099,9 +1937,7 @@ class EpubParser {
             ParagraphBlock(text: alt?.isNotEmpty == true ? '[$alt]' : '[▧]'),
           );
         }
-        if (breakBox && epubForcesPageBreak(node, 'break-after', styles)) {
-          pageBreakBefore.add(blocks.length);
-        }
+        native.imageBoundary(node, 'break-after', blocks.length);
         return;
       }
       if (tag == 'hr') {
@@ -2109,24 +1945,7 @@ class EpubParser {
         visible = previousVisible;
         flush();
         blocks.add(
-          DividerBlock(
-            box: activeBox,
-            layout: epubBlockBox(
-              {
-                'margin-left': styles[node]?['text-align'] == 'left'
-                    ? '0'
-                    : 'auto',
-                'margin-right': styles[node]?['text-align'] == 'right'
-                    ? '0'
-                    : 'auto',
-                ...?styles[node],
-              },
-              0,
-              richStyles[node] ?? const EpubRichStyle(),
-              allowEdges: true,
-              edgesOnly: true,
-            ),
-          ),
+          DividerBlock(box: native.box, layout: native.dividerLayout(node)),
         );
         return;
       }
@@ -2141,7 +1960,7 @@ class EpubParser {
         final pairs = whitespace == ProseWhiteSpace.normal
             ? proseRuby(
                 node,
-                annotationText: (rt) => rubyAnnotation(rt, visible),
+                annotationText: (rt) => native.rubyAnnotation(rt, visible),
               )
             : null;
         if (pairs != null) {
@@ -2167,7 +1986,7 @@ class EpubParser {
       if (tag == 'rt') {
         whitespace = previousWhitespace;
         visible = previousVisible;
-        final annotation = rubyAnnotation(node, previousVisible);
+        final annotation = native.rubyAnnotation(node, previousVisible);
         if (annotation != null && annotation.isNotEmpty) {
           buffer.write('（$annotation）');
         }
@@ -2240,68 +2059,34 @@ class EpubParser {
     }
 
     walk = (node) {
-      final previousBox = activeBox;
-      final previousBoxOwner = activeBoxOwner;
-      var breakAfter = false;
-      if (node is dom.Element) {
-        final tag = node.localName;
-        final css = styles[node];
-        final display = css?['display'];
-        if ((css?.containsKey('break-before') == true ||
-                css?.containsKey('break-after') == true) &&
-            !excluded(node) &&
-            visibility(node, visible) &&
-            tag != 'img' &&
-            tag != 'image' &&
-            epubPageBreakBox(css) &&
-            (containers.contains(tag) ||
-                paragraphs.contains(tag) && !contentsCells.contains(node) ||
-                contentsRows.containsKey(node) ||
-                proseHeadingLevel(tag ?? '') != null ||
-                {'table', 'hr'}.contains(tag) ||
-                {'block', 'flow-root', 'flex', 'grid'}.contains(display) ||
-                tag == 'picture' &&
-                    node.parent != null &&
-                    epubIsImageOnlyWrapper(node.parent!, node))) {
-          final breakBefore = epubForcesPageBreak(node, 'break-before', styles);
-          breakAfter = epubForcesPageBreak(node, 'break-after', styles);
-          if (breakBefore || breakAfter) flush();
-          if (breakBefore) pageBreakBefore.add(blocks.length);
-        }
-      }
-      // A single decorated container is shared across its flattened blocks.
-      // Element-local blank borders do not introduce another container group.
-      if (node is dom.Element &&
-          activeBox == null &&
-          (containers.contains(node.localName) ||
-              paragraphs.contains(node.localName) ||
-              proseHeadingLevel(node.localName) != null ||
-              decorationTables.containsKey(node)) &&
-          node.localName != 'body') {
-        final box = epubBlockBox(
-          decorationTables[node]?.css ?? styles[node] ?? const {},
-          boxGroup,
-          richStyles[node] ?? const EpubRichStyle(),
-          backgroundImage: background(node),
-          decorationColumns: decorationTables[node]?.columns,
-          allowEdges:
-              proseHeadingLevel(node.localName) != null ||
-              singleImageContainer(node),
-        );
-        if (box != null) {
-          flush();
-          activeBox = box;
-          activeBoxOwner = node;
-          boxGroup++;
-          trace?.record(
-            'box.output',
-            path,
-            location: epubTraceLocation(node),
-            reason: 'emitted',
-            data: {'radius': box.radius != null},
-          );
-        }
-      }
+      final scope = node is dom.Element
+          ? native.enter(
+              node,
+              flush: flush,
+              count: () => blocks.length,
+              eligible: !excluded(node) && visibility(node, visible),
+              breakBlock:
+                  containers.contains(node.localName) ||
+                  paragraphs.contains(node.localName) &&
+                      !contentsCells.contains(node) ||
+                  contentsRows.containsKey(node),
+              boxBlock:
+                  containers.contains(node.localName) ||
+                  paragraphs.contains(node.localName) ||
+                  decorationTables.containsKey(node),
+              allowEdges: () => singleImageContainer(node),
+              cssOverride: decorationTables[node]?.css,
+              columns: decorationTables[node]?.columns,
+              background: () => background(node),
+              onBox: (box) => trace?.record(
+                'box.output',
+                path,
+                location: epubTraceLocation(node),
+                reason: 'emitted',
+                data: {'radius': box.radius != null},
+              ),
+            )
+          : null;
       final previousFloat = activeFloat;
       if (node is dom.Element &&
           !{null, 'none', 'initial'}.contains(styles[node]?['float'])) {
@@ -2318,14 +2103,11 @@ class EpubParser {
         }
       }
       visit(node);
-      if (breakAfter) {
-        flush();
-        pageBreakBefore.add(blocks.length);
-      }
+      if (scope != null) native.finishBreak(scope, flush, () => blocks.length);
       if (trace != null &&
           node is dom.Element &&
-          activeBox != null &&
-          node != activeBoxOwner &&
+          native.box != null &&
+          node != native.boxOwner &&
           (containers.contains(node.localName) ||
               paragraphs.contains(node.localName))) {
         if (epubBlockBox(
@@ -2347,8 +2129,7 @@ class EpubParser {
       }
       activeCell = previousCell;
       activeFloat = previousFloat;
-      activeBox = previousBox;
-      activeBoxOwner = previousBoxOwner;
+      if (scope != null) native.restore(scope);
     };
     walk(doc.body!);
     flush();
@@ -2485,7 +2266,7 @@ class EpubParser {
           : filenameTitle(path),
       blocks: blocks,
       // A leading, trailing or coincident break needs no empty page.
-      pageBreakBefore: pageBreakBefore.where((i) => i > 0 && i < blocks.length),
+      pageBreakBefore: native.pageBoundaries(blocks.length),
     );
     if (_retainPresentationInputs &&
         !_renderingForImport &&

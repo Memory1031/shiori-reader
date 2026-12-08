@@ -24,6 +24,7 @@ class ReaderController extends ScopedController {
     this.cache,
     this.readMode = ReadMode.cacheFirst,
     this.onPosition,
+    Set<ChapterKey>? attemptedUpgrades,
     this.initialBlockKey,
     this.initialBlockOffset,
     this.navigationPosition,
@@ -31,12 +32,31 @@ class ReaderController extends ScopedController {
     this.startAtBeginning = false,
     this.startAtEnd = false,
     bool deferProgress = false,
-  }) : _progressActive = !deferProgress;
+  }) : _attemptedUpgrades = attemptedUpgrades ?? {},
+       _progressActive = !deferProgress;
+  final Set<ChapterKey> _attemptedUpgrades;
+  bool _staleSnapshot = false;
+  void _upgradeIfActive() {
+    if (_progressActive &&
+        _staleSnapshot &&
+        readMode == ReadMode.cacheFirst &&
+        repository is ChapterCacheUpgrade &&
+        _attemptedUpgrades.add(chapter)) {
+      unawaited(
+        (repository as ChapterCacheUpgrade).upgradeReadChapter(
+          chapter,
+          cancellation: _request!.token,
+        ),
+      );
+    }
+  }
+
   bool _progressActive;
   bool _bookRemoved = false;
   void activateProgress() {
     if (isClosed || _bookRemoved || _progressActive) return;
     _progressActive = true;
+    _upgradeIfActive();
     if (_sample case final sample?) onPosition?.call(sample.$1.blockIndex);
     unawaited(_openProgress());
   }
@@ -448,6 +468,8 @@ class ReaderController extends ScopedController {
           status = ReaderStatus.error;
         } else {
           content = value.value;
+          _staleSnapshot = value.isStale;
+          _upgradeIfActive();
           if (repository is LocalPagePresentationRepository) {
             final presentation =
                 await (repository as LocalPagePresentationRepository)

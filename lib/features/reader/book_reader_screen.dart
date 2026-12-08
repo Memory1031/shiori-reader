@@ -950,6 +950,8 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     });
   }
 
+  final _attemptedUpgrades = <ChapterKey>{};
+
   ReaderController _create(
     ChapterKey key, {
     String? blockKey,
@@ -971,6 +973,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
           startAtBeginning: fromStart,
           startAtEnd: fromEnd,
           deferProgress: deferProgress,
+          attemptedUpgrades: _attemptedUpgrades,
           library: widget.linkDepth > 0 ? null : widget.library,
           cache: _cache,
           readMode: !_allowRemote || passive
@@ -1702,6 +1705,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         _cache?.prefetch?.enter(reader.content!, _catalog.loaded?.value),
       );
     }
+    reader.readMode = _allowRemote ? ReadMode.cacheFirst : ReadMode.cacheOnly;
     reader.activateProgress();
     if (operation.confirmation?.isCompleted == false) {
       operation.confirmation!.complete((committed: true, reader: reader));

@@ -41,6 +41,14 @@ abstract interface class NovelRepository {
   Stream<Result<LoadResult<ChapterContent>>> chapterUpdates(ChapterKey key);
 }
 
+/// A confirmed online reading session may upgrade a readable older snapshot.
+abstract interface class ChapterCacheUpgrade {
+  Future<void> upgradeReadChapter(
+    ChapterKey key, {
+    required CancellationToken cancellation,
+  });
+}
+
 final class ProgressWriteStamp extends ValueModel {
   ProgressWriteStamp({required int generation, required int sequence})
     : generation = nonNegative(generation, 'generation'),

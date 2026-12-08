@@ -132,6 +132,12 @@ sealed class ContentBlock extends ValueModel {
           (v) => InlineImage.fromJson(v as Map<String, dynamic>),
         ),
         text: json['text'] as String,
+        authoredAlignment: json['authoredAlignment'] == null
+            ? null
+            : ParagraphAlignment.values.byName(
+                json['authoredAlignment'] as String,
+              ),
+        authoredIndent: json['authoredIndent'] as int?,
         alignment: ParagraphAlignment.values.byName(
           json['alignment'] as String,
         ),
@@ -167,6 +173,11 @@ sealed class ContentBlock extends ValueModel {
         ),
         text: json['text'] as String,
         level: json['level'] as int,
+        authoredAlignment: json['authoredAlignment'] == null
+            ? null
+            : ParagraphAlignment.values.byName(
+                json['authoredAlignment'] as String,
+              ),
         alignment: json['alignment'] == null
             ? ParagraphAlignment.start
             : ParagraphAlignment.values.byName(json['alignment'] as String),
@@ -275,7 +286,9 @@ final class ParagraphBlock extends ContentBlock {
     BlockBox? box,
     BlockBox? layout,
     bool hasAuthoredFontSize = false,
+    this.authoredAlignment,
     this.alignment = ParagraphAlignment.start,
+    this.authoredIndent,
     this.leadingIndent = 0,
     this.authoredGapEm,
     this.hangingIndentEm,
@@ -371,7 +384,10 @@ final class ParagraphBlock extends ContentBlock {
     validateInlineRuby(this.text, this.inlineRuby);
     validateInlineStyles(this.text, this.inlineStyles);
     validateInlineImages(this.text, this.inlineImages);
-    if (leadingIndent < 0 || leadingIndent > 8) {
+    if (leadingIndent < 0 ||
+        leadingIndent > 8 ||
+        (authoredIndent ?? 0) < 0 ||
+        (authoredIndent ?? 0) > 8) {
       throw ArgumentError('Indent must be 0..8 em');
     }
   }
@@ -396,9 +412,12 @@ final class ParagraphBlock extends ContentBlock {
   final List<InlineStack> inlineStacks;
   @override
   final List<InlineTextStyle> inlineStyles;
+  final ParagraphAlignment? authoredAlignment;
+  ParagraphAlignment get effectiveAlignment => authoredAlignment ?? alignment;
   final ParagraphAlignment alignment;
 
   /// Semantic leading indent in em; presentation resolves actual pixels.
+  final int? authoredIndent;
   final int leadingIndent;
   @override
   String get kind => 'paragraph';
@@ -416,6 +435,8 @@ final class ParagraphBlock extends ContentBlock {
   ];
   @override
   Map<String, Object?> get fieldsJson => {
+    if (authoredIndent != null) 'authoredIndent': authoredIndent,
+    if (authoredAlignment != null) 'authoredAlignment': authoredAlignment!.name,
     'text': text,
     if (inlineStacks.isNotEmpty)
       'inlineStacks': inlineStacks.map((s) => s.toJson()).toList(),
@@ -448,13 +469,17 @@ final class ParagraphBlock extends ContentBlock {
     inlineStyles: inlineStyles,
     box: box,
     layout: layout,
+    authoredAlignment: authoredAlignment,
     alignment: alignment,
+    authoredIndent: authoredIndent,
     leadingIndent: leadingIndent,
     occurrence: occurrence,
   );
   @override
   List<Object?> get values => [
     ...semanticFields,
+    authoredIndent,
+    authoredAlignment,
     inlineStacks,
     inlineImages,
     inlineStyles,
@@ -680,6 +705,7 @@ final class HeadingBlock extends ContentBlock {
     BlockBox? layout,
     bool hasAuthoredFontSize = false,
     this.level = 1,
+    this.authoredAlignment,
     this.alignment = ParagraphAlignment.start,
     int occurrence = 0,
   }) : inlineStacks = List.unmodifiable(inlineStacks),
@@ -715,6 +741,8 @@ final class HeadingBlock extends ContentBlock {
   @override
   final List<InlineTextStyle> inlineStyles;
   final int level;
+  final ParagraphAlignment? authoredAlignment;
+  ParagraphAlignment get effectiveAlignment => authoredAlignment ?? alignment;
   final ParagraphAlignment alignment;
   @override
   String get kind => 'heading';
@@ -732,6 +760,7 @@ final class HeadingBlock extends ContentBlock {
   ];
   @override
   Map<String, Object?> get fieldsJson => {
+    if (authoredAlignment != null) 'authoredAlignment': authoredAlignment!.name,
     'text': text,
     if (inlineStacks.isNotEmpty)
       'inlineStacks': inlineStacks.map((s) => s.toJson()).toList(),
@@ -755,12 +784,14 @@ final class HeadingBlock extends ContentBlock {
     box: box,
     layout: layout,
     level: level,
+    authoredAlignment: authoredAlignment,
     alignment: alignment,
     occurrence: occurrence,
   );
   @override
   List<Object?> get values => [
     ...semanticFields,
+    authoredAlignment,
     inlineStacks,
     inlineImages,
     inlineStyles,
@@ -832,11 +863,50 @@ final class ChapterContent extends ValueModel {
     this.title,
     this.blocks,
     this.lineSeparated,
-    this.pageBreakBefore,
-  );
+    this.pageBreakBefore, [
+    this.previousRevision,
+    this.ambiguousDigests = const {},
+  ]);
   final ChapterKey key;
   final String title;
   final List<ContentBlock> blocks;
+
+  /// Only the previous online revision can establish whether an occurrence
+  /// key was reused after hiding or removing an identical paragraph.
+  final String? previousRevision;
+  final Set<String> ambiguousDigests;
+  ChapterContent afterRefresh(ChapterContent? old) {
+    if (old == null || old.key != key) return this;
+    if (old.contentRevision == contentRevision) {
+      return old.previousRevision == null
+          ? this
+          : _withRecovery(old.previousRevision!, old.ambiguousDigests);
+    }
+    // Keep cache-only migration hints bounded even in highly repetitive books.
+    final duplicates = <String>{};
+    for (final chapter in [old, this]) {
+      for (final block in chapter.blocks) {
+        if (block.occurrence == 0) continue;
+        duplicates.add(block.semanticDigest);
+        if (duplicates.length > 256) {
+          return _withRecovery(old.contentRevision, {'*'});
+        }
+      }
+    }
+    if (duplicates.isEmpty) return this;
+    return _withRecovery(old.contentRevision, duplicates);
+  }
+
+  ChapterContent _withRecovery(String revision, Set<String> ambiguous) =>
+      ChapterContent._(
+        key,
+        title,
+        blocks,
+        lineSeparated,
+        pageBreakBefore,
+        revision,
+        Set.unmodifiable(ambiguous),
+      );
 
   /// Each text block represents one source line. Its terminal newline is a
   /// structural separator, retained in source offsets but not painted as a row.
@@ -853,6 +923,11 @@ final class ChapterContent extends ValueModel {
   /// Domain representation only; timestamps/parser/cache codec versions belong
   /// to a future storage envelope, not to this normalized content identity.
   Map<String, Object?> toJson() => {
+    if (previousRevision != null)
+      'recovery': {
+        'from': previousRevision,
+        'ambiguous': ambiguousDigests.toList(),
+      },
     'normalizationVersion': ContentIdentity.normalizationVersion,
     'key': key.toJson(),
     'title': title,
@@ -884,6 +959,13 @@ final class ChapterContent extends ValueModel {
         ).contains(false)) {
       throw const FormatException('Chapter digest or occurrence mismatch');
     }
+    final recovery = json['recovery'];
+    if (recovery is Map<String, dynamic>) {
+      return content._withRecovery(
+        recovery['from'] as String,
+        (recovery['ambiguous'] as List).cast<String>().toSet(),
+      );
+    }
     return content;
   }
   @override
@@ -893,5 +975,7 @@ final class ChapterContent extends ValueModel {
     blocks,
     lineSeparated,
     pageBreakBefore,
+    previousRevision,
+    ambiguousDigests.toList(),
   ];
 }

@@ -183,6 +183,8 @@ void main() {
                 .value;
         expect(cached.value.title, 'old');
         expect(cached.isStale, true);
+        expect(source.chapterCalls, 0);
+        await repo.upgradeReadChapter(key, cancellation: token);
         expect(
           (await update.timeout(const Duration(seconds: 5))
                   as Success<LoadResult<ChapterContent>>)
@@ -196,7 +198,7 @@ void main() {
                   as Success<StoredRecord<ChapterContent>?>)
               .value!
               .parserVersion,
-          2,
+          onlineChapterParserVersion,
         );
       } finally {
         await repo.close();

@@ -833,7 +833,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final value = content.blocks.whereType<ParagraphBlock>().any(
       (block) =>
           block.box == null &&
-          block.alignment == ParagraphAlignment.start &&
+          block.effectiveAlignment == ParagraphAlignment.start &&
           block.text.replaceAll('\uFFFC', '').trim().isNotEmpty,
     );
     _prose = (content, value);

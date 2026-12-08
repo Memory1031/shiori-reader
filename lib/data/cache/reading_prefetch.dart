@@ -14,10 +14,13 @@ class LocalReadingPrefetch implements ReadingPrefetch {
     required this.novels,
     required this.images,
     required this.coordinator,
-  }) : budget = BackgroundBudget(
-         maxBytes: coordinator.policy.backgroundBytes,
-         maxAttempts: coordinator.policy.backgroundAttempts,
-       ) {
+    BackgroundBudget? backgroundBudget,
+  }) : budget =
+           backgroundBudget ??
+           BackgroundBudget(
+             maxBytes: coordinator.policy.backgroundBytes,
+             maxAttempts: coordinator.policy.backgroundAttempts,
+           ) {
     _clears = coordinator.clears.listen((_) => pause());
     _removals = users.removedBooks.listen((key) {
       final current = _content?.key.novelKey;

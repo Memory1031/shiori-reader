@@ -9,14 +9,18 @@ import '../cache/cache_policy.dart';
 import '../sources/source_registry.dart';
 
 /// Explicit composition for an already-owned cache database and Source registry.
+const onlineChapterParserVersion = 3;
+
 DefaultNovelRepository createNovelRepository({
   required SourceRegistry sources,
   required CacheDatabase cache,
   DateTime Function()? now,
   AppLogger? logger,
   CacheCoordinator? coordinator,
+  BackgroundBudget? backgroundBudget,
 }) => DefaultNovelRepository(
   sources: sources,
+  backgroundBudget: backgroundBudget,
   records: NovelRecordStore(cache, coordinator: coordinator),
   now: now,
   coordinator: coordinator,
@@ -25,14 +29,17 @@ DefaultNovelRepository createNovelRepository({
 
 /// Borrows records and sources. Close before closing the database/transport.
 /// No process-wide cache or production Source registration is implicit.
-final class DefaultNovelRepository implements NovelRepository {
+final class DefaultNovelRepository
+    implements NovelRepository, ChapterCacheUpgrade {
   DefaultNovelRepository({
     required this.sources,
     required NovelRecordStore records,
     DateTime Function()? now,
     AppLogger? logger,
     CacheCoordinator? coordinator,
-  }) : _logger = logger ?? AppLogger() {
+    BackgroundBudget? backgroundBudget,
+  }) : _budget = backgroundBudget ?? BackgroundBudget(),
+       _logger = logger ?? AppLogger() {
     final clock = now ?? DateTime.now;
     _details = _Records(
       operation: Operation.novelDetail,
@@ -82,6 +89,7 @@ final class DefaultNovelRepository implements NovelRepository {
     );
     _chapters = _Records(
       operation: Operation.chapter,
+      reconcile: (current, old) => current.afterRefresh(old),
       now: clock,
       coordinator: coordinator,
       logger: _logger,
@@ -96,11 +104,12 @@ final class DefaultNovelRepository implements NovelRepository {
       write: (value, time, token) => records.writeChapter(
         value,
         fetchedAt: time,
-        parserVersion: 2,
+        parserVersion: onlineChapterParserVersion,
         cancellation: token,
       ),
     );
   }
+  final BackgroundBudget _budget;
   final SourceRegistry sources;
   final AppLogger _logger;
   final _lifetime = CancellationSource();
@@ -109,7 +118,7 @@ final class DefaultNovelRepository implements NovelRepository {
   late final _Records<ChapterKey, ChapterContent> _chapters;
   Future<void>? _closing;
   final _pending = <Future<void>>{};
-  Future<Result<T>> _track<T>(Future<Result<T>> work) {
+  Future<T> _track<T>(Future<T> work) {
     final done = work.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     _pending.add(done);
     unawaited(done.whenComplete(() => _pending.remove(done)));
@@ -257,6 +266,11 @@ final class DefaultNovelRepository implements NovelRepository {
     required CancellationToken cancellation,
   }) => _track(_chapters.load(key, mode, cancellation));
   @override
+  Future<void> upgradeReadChapter(
+    ChapterKey key, {
+    required CancellationToken cancellation,
+  }) => _track(_chapters.upgrade(key, cancellation, _budget));
+  @override
   Stream<Result<LoadResult<NovelDetail>>> detailUpdates(NovelKey key) =>
       _details.updates(key);
   @override
@@ -310,6 +324,7 @@ final class _Job<T> {
 /// selecting TTLs and capacity/eviction belongs to CACHE-001/002.
 final class _Records<K, T> {
   _Records({
+    this.reconcile,
     this.coordinator,
     required this.operation,
     required this.now,
@@ -326,6 +341,7 @@ final class _Records<K, T> {
   }
   StreamSubscription<void>? _clears;
   final CacheCoordinator? coordinator;
+  final T Function(T current, T? previous)? reconcile;
   final Operation operation;
   final DateTime Function() now;
   final AppLogger logger;
@@ -346,7 +362,8 @@ final class _Records<K, T> {
           Operation.catalog => record.fetchedAt.add(policy.catalogTtl),
           _ => null,
         };
-    return record.parserVersion != (operation == Operation.chapter ? 2 : 1) ||
+    return record.parserVersion !=
+            (operation == Operation.chapter ? onlineChapterParserVersion : 1) ||
         (expiry != null && !now().toUtc().isBefore(expiry));
   }
 
@@ -407,12 +424,37 @@ final class _Records<K, T> {
           : Success(_local(record));
     }
     if (mode == ReadMode.cacheFirst && record != null) {
-      if (_stale(record)) {
+      if (_stale(record) &&
+          !(operation == Operation.chapter &&
+              record.parserVersion != onlineChapterParserVersion)) {
         unawaited(_refresh(key, record, token, background: true));
       }
       return Success(_local(record));
     }
     return _refresh(key, record, token);
+  }
+
+  Future<void> upgrade(
+    K key,
+    CancellationToken token,
+    BackgroundBudget budget,
+  ) async {
+    if (token.isCancelled || _lifetime.token.isCancelled || budget.exhausted) {
+      return;
+    }
+    final generation = coordinator?.generation;
+    final snapshot = await read(key, token);
+    if (token.isCancelled ||
+        _lifetime.token.isCancelled ||
+        coordinator?.generation != generation ||
+        budget.exhausted) {
+      return;
+    }
+    if (snapshot case Success<StoredRecord<T>?>(value: final record?)) {
+      if (record.parserVersion < onlineChapterParserVersion) {
+        await BackgroundWork(budget).run(() => _refresh(key, record, token));
+      }
+    }
   }
 
   Future<Result<LoadResult<T>>> _refresh(
@@ -475,7 +517,8 @@ final class _Records<K, T> {
         result = record != null && !failure.isCancellation
             ? Success(_local(record, failure: failure))
             : Failure(failure);
-      case Success(:final value):
+      case Success(value: final fetched):
+        final value = reconcile?.call(fetched, record?.value) ?? fetched;
         final time = now().toUtc();
         try {
           final saved = await write(value, time, token);

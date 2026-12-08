@@ -1,20 +1,25 @@
-import 'package:html/dom.dart' as dom;
+import '../../html/native_css_trace.dart';
+export '../../html/native_css_trace.dart' show epubTraceLocation;
 
 /// Explicit, per-parse developer observer. Never attach to a book or diagnostic
 /// slot. Only copied identifiers, bounded CSS tokens and scalar metadata survive.
-final class EpubTraceCollector {
+final class EpubTraceCollector implements NativeCssTrace {
   EpubTraceCollector({this.capacity = 100000}) {
     if (capacity < 0 || capacity > 200000) {
       throw ArgumentError.value(capacity, 'capacity');
     }
   }
+  @override
   final int capacity;
   final _events = <Map<String, Object?>>[];
   bool truncated = false;
+  @override
   String? currentStylesheet;
   List<Map<String, Object?>> get events => List.unmodifiable(_events);
+  @override
   bool get collecting => !truncated;
 
+  @override
   void record(
     String kind,
     String path, {
@@ -175,18 +180,4 @@ String traceCssValue(String value) {
     return '[redacted]';
   }
   return traceIdentifier(value, limit: 120);
-}
-
-/// Structural locator, never a fabricated source span or an author class/id.
-String epubTraceLocation(dom.Element? node) {
-  final parts = <String>[];
-  for (var e = node; e != null && parts.length < 128; e = e.parent) {
-    final siblings = e.parent?.children
-        .where((n) => n.localName == e!.localName)
-        .toList();
-    parts.add(
-      '${e.localName ?? "element"}[${siblings == null ? 1 : siblings.indexOf(e) + 1}]',
-    );
-  }
-  return parts.reversed.join('/');
 }

@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'package:shiori/domain/bookmark_position.dart';
+import 'package:shiori/features/reader/position/position_resolver.dart';
+import 'package:shiori/features/reader/viewport/block_style.dart';
+import 'package:flutter/material.dart' show TextStyle, TextScaler;
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +17,10 @@ import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/shared/app_logger.dart';
 import '../../network/network_test_support.dart';
+import 'package:shiori/data/cache/reading_prefetch.dart';
+import 'package:shiori/data/cache/cache_policy.dart';
+import '../../cache/reading_prefetch_test.dart' as prefetch;
+
 import '../../local/epub_structure_test.dart' as epub;
 import '../../local/support/epub_fixtures.dart';
 
@@ -64,6 +72,173 @@ void main() {
     );
   });
 
+  test(
+    'same selector DOM produces native text ranges, group geometry and page boundaries',
+    () async {
+      const css =
+          '<style>body > div{border:2px solid red;padding:1em} .row{color:blue;color:red!important;text-indent:0;text-align:center} b em{font-weight:normal}figure{height:100vh}p.end{break-after:page}figure{break-before:page}</style>';
+      const markup =
+          '<div><p class="row">😀<b>甲<em>乙</em></b><ruby>雪<rt>ゆき</rt></ruby></p><p class="end">Second</p></div><figure><img src="IMAGE"/></figure><p>End</p>';
+      data['body_snapshot']['body_html'] =
+          css + markup.replaceFirst('IMAGE', '/img/a.png');
+      final online = await load();
+      final files = epubFiles();
+      files['OPS/text/a.xhtml'] = utf8.encode(
+        '<html><head>$css</head><body>${markup.replaceFirst('IMAGE', '../images/%E6%98%9F%20%E7%A9%BA.png')}</body></html>',
+      );
+      final local = epub.parse(files).content.chapters.first;
+      expect(online.blocks.length, local.blocks.length);
+      for (var i = 0; i < local.blocks.length; i++) {
+        final a = online.blocks[i], b = local.blocks[i];
+        expect(a.kind, b.kind);
+        expect(a.inlineStyles, b.inlineStyles);
+        expect(a.inlineRuby, b.inlineRuby);
+        expect(a.box, b.box);
+        expect(a.layout, b.layout);
+        if (a is ParagraphBlock && b is ParagraphBlock) {
+          expect(a.text, b.text);
+          expect(a.effectiveAlignment, b.effectiveAlignment);
+        }
+        if (a is ImageBlock && b is ImageBlock) expect(a.sizing, b.sizing);
+      }
+      expect(online.blocks.first.box, isNotNull);
+      final p = online.blocks.first as ParagraphBlock;
+      expect(p.effectiveAlignment, ParagraphAlignment.center);
+      expect(p.inlineRuby.single.start, 3);
+      expect(
+        p.inlineStyles.any(
+          (r) => r.start == 2 && r.bold == false && r.italic == true,
+        ),
+        isTrue,
+      );
+      expect(online.pageBreakBefore, [2]);
+      expect(online.pageBreakBefore, local.pageBreakBefore);
+      expect((online.blocks[2] as ImageBlock).sizing!.viewportPage, isTrue);
+      expect(
+        ChapterContent.fromJson(jsonDecode(jsonEncode(online.toJson()))),
+        online,
+      );
+    },
+  );
+
+  test(
+    'author styling cannot replace online identity or fetch CSS assets',
+    () async {
+      const markup =
+          '<p>　😀<strong>中文</strong></p><img src="/img/normal.png"/>';
+      data['body_snapshot']['body_html'] = markup;
+      final original = await load();
+      data['body_snapshot']['body_html'] =
+          '<link rel="stylesheet" href="https://other.invalid/s.css"><style>'
+          '@import url(https://other.invalid/import.css);@font-face{font-family:X;src:url(https://other.invalid/font.ttf)}'
+          'body>p{font-family:X;text-indent:0;background:red url(https://other.invalid/bg.jpg)}'
+          '</style>$markup';
+      final before = adapter.requests.length;
+      final styled = await load();
+      expect(adapter.requests.length, before + 1);
+      expect(styled.contentRevision, original.contentRevision);
+      expect(
+        styled.blocks.expand((b) => b.mediaRefs),
+        original.blocks.expand((b) => b.mediaRefs),
+      );
+      final p = styled.blocks.first as ParagraphBlock;
+      // Drive the real prefetch planner: rejecting CSS URLs at parse time
+      // must also keep them out of later image requests.
+      final users = prefetch.GatedUsers();
+      final coordinator = CacheCoordinator();
+      final images = prefetch.Images();
+      final engine = LocalReadingPrefetch(
+        users: users,
+        novels: prefetch.Novels(),
+        images: images,
+        coordinator: coordinator,
+      );
+      try {
+        await engine.enter(styled, null);
+        await prefetch.settle(engine);
+        expect(images.calls, [
+          original.blocks.whereType<ImageBlock>().single.media.mediaId,
+        ]);
+      } finally {
+        await engine.close();
+        await coordinator.close();
+        await users.close();
+      }
+      expect(p.box?.backgroundColor, 0xffff0000);
+      expect(p.leadingIndent, 1);
+      expect(p.authoredIndent, 0);
+      expect(
+        readerIndentPrefix(
+          p,
+          true,
+          350,
+          const TextStyle(fontSize: 18),
+          TextScaler.noScaling,
+          chapter: key,
+        ),
+        '',
+      );
+      expect(p.inlineStyles.single.start, 1);
+      expect(p.inlineStyles.single.length, 2);
+      final pos = ReaderPosition(
+        contentRevision: original.contentRevision,
+        blockKey: original.blocks.first.blockKey,
+        blockIndex: 0,
+        blockFraction: .5,
+        chapterFraction: .25,
+      );
+      expect(resolveReaderPosition(styled, pos).usedFallback, isFalse);
+      final anchor = BookmarkPositionIndex([original]).capture(key, pos)!;
+      expect(
+        BookmarkPositionIndex([styled]).resolve(key, anchor).location,
+        BookmarkLocation.exact,
+      );
+    },
+  );
+
+  test(
+    'cached plain single image, capped boxes and hidden repeated anchors',
+    () async {
+      data['body_snapshot']['body_html'] =
+          '<img width="320" height="480" src="/img/one.png"/>';
+      expect(((await load()).blocks.single as ImageBlock).sizing, isNull);
+      data['body_snapshot']['body_html'] =
+          '<div style="max-height:100vh"><img src="/img/one.png"/></div><p>Text</p>';
+      expect(
+        ((await load()).blocks.first as ImageBlock).sizing?.viewportPage,
+        isNot(true),
+      );
+      const body =
+          '<p class="first">Repeat</p><p>Different</p><p>Repeat</p><p style="visibility:hidden">hidden<span style="visibility:visible">visible</span></p>';
+      data['body_snapshot']['body_html'] = body;
+      final old = await load();
+      data['body_snapshot']['body_html'] =
+          '<style>.first{display:none}</style>$body';
+      final fresh = (await load()).afterRefresh(old);
+      final chapter = ChapterContent.fromJson(
+        jsonDecode(jsonEncode(fresh.toJson())),
+      );
+      expect(chapter.blocks.whereType<ParagraphBlock>().map((b) => b.text), [
+        'Different',
+        'Repeat',
+        'visible',
+      ]);
+      final pos = ReaderPosition(
+        contentRevision: old.contentRevision,
+        blockKey: old.blocks.first.blockKey,
+        blockIndex: 0,
+        blockFraction: 0,
+        chapterFraction: 0,
+      );
+      expect(resolveReaderPosition(chapter, pos).usedFallback, isTrue);
+      expect(
+        BookmarkPositionIndex([chapter])
+            .resolve(key, BookmarkPositionIndex([old]).capture(key, pos)!)
+            .location,
+        isNot(BookmarkLocation.exact),
+      );
+    },
+  );
   test(
     'existing synthetic fixture keeps paragraph image and ruby order',
     () async {

@@ -35,6 +35,8 @@ DiscoverSection 只有 label 与不可变 items；不支持 Discover 返回 Fail
 | cacheFirst | 新鲜缓存直接返回；陈旧缓存先返回 stale，再按策略安排一次去重刷新；无缓存才走远端 |
 | refresh | 明确请求刷新；失败且有旧缓存时返回 Success(stale LoadResult + refreshFailure)，无缓存才返回 Failure |
 
+在线章节仅因解析版本过旧时，cacheFirst 和 cacheOnly 均先读旧快照，不自动重抓。仅已确认的在线阅读可通过 ChapterCacheUpgrade 在共享后台预算内刷新；当前阅读不切换内容，后续加载采用成功落库的版本。预取缺章和显式刷新仍按原策略。
+
 LoadResult 不允许 remote + isStale，不允许没有 stale 缓存却携带 refreshFailure，也不将 cancelled 包装为刷新错误。返回陈旧数据不改变它的 fetchedAt；本地写失败与是否已持久保存不能靠 origin 推断。
 
 刷新通知固定为按 Key 的 `detailUpdates` / `catalogUpdates` / `chapterUpdates`：广播、无初始事件、订阅本身无 IO，事件类型与对应 load 返回类型相同，预期失败是数据而非 Stream.addError(rawException)。Controller 必须先订阅再 load，销毁时 cancel 订阅；仓库发出新值而非偷偷修改旧对象。生产仓库只发布经过 generation 仲裁的当前结果，不发布已清理 / 已过时响应；去重、TTL 和清理竞态见[缓存](architecture.md)。通知流取消仅移除该监听者，不取消其他读取者。

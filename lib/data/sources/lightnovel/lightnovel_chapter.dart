@@ -1,6 +1,10 @@
 import 'lightnovel_media_uri.dart';
 import '../../html/prose_semantics.dart';
 import '../../html/prose_ruby.dart';
+import '../../html/native_css.dart';
+import '../../html/native_rich_styles.dart';
+import '../../html/native_paragraph_layout.dart';
+import '../../html/native_prose_layout.dart';
 import 'package:html/parser.dart' as html;
 import 'package:html/dom.dart';
 import '../../../domain/content_identity.dart';
@@ -56,6 +60,7 @@ final class LightNovelChapter {
         return _invalid();
       }
       final blocks = <ContentBlock>[];
+      Iterable<int> pageBreaks = const [];
       if (body is String && body.trim().isNotEmpty) {
         final fragment = html.parseFragment(body);
         if (fragment.querySelector('form,input[type=password]') != null) {
@@ -66,7 +71,33 @@ final class LightNovelChapter {
             ),
           );
         }
-        blocks.addAll(_Body(key).parse(fragment));
+        final doc = Document.html('<html><body></body></html>');
+        doc.body!.nodes.addAll(fragment.nodes.toList());
+        final sheets = doc
+            .querySelectorAll('style')
+            .where(
+              (e) =>
+                  !e.attributes.containsKey('disabled') &&
+                  screenMediaApplies(e.attributes['media'] ?? ''),
+            )
+            .map((e) => e.text);
+        final styles = epubTextStyles(
+          doc,
+          sheets,
+          allowImageDeclarations: false,
+          integerImageHintsInBlock: true,
+        );
+        final reader = _Body(
+          key,
+          NativeProseLayout(
+            doc,
+            styles,
+            epubRichStyles(doc, styles),
+            bodyText: () => _bodyText(doc.body!),
+          ),
+        );
+        blocks.addAll(reader.parse(doc.body!));
+        pageBreaks = reader.layout.pageBoundaries(blocks.length);
       } else if (text is String && text.trim().isNotEmpty) {
         // Snapshot plain text is still full-snapshot content, never preview.
         for (final line in ContentIdentity.normalizeText(text).split('\n')) {
@@ -75,7 +106,14 @@ final class LightNovelChapter {
       } else {
         return _invalid();
       }
-      return Success(ChapterContent(key: key, title: title, blocks: blocks));
+      return Success(
+        ChapterContent(
+          key: key,
+          title: title,
+          blocks: blocks,
+          pageBreakBefore: pageBreaks,
+        ),
+      );
     } on FormatException {
       return _invalid();
     } on ArgumentError {
@@ -92,11 +130,53 @@ final class LightNovelChapter {
   );
 }
 
+// Read text from the selector DOM, without counting stylesheet/script data
+// as a caption or material on a dedicated illustration page.
+String _bodyText(Element root) {
+  final text = StringBuffer();
+  void collect(Node n) {
+    if (n is Text) {
+      text.write(n.data);
+      return;
+    }
+    if (n is Element &&
+        const {
+          'style',
+          'script',
+          'template',
+          'noscript',
+          'iframe',
+          'object',
+        }.contains(n.localName)) {
+      return;
+    }
+    for (final c in n.nodes) {
+      collect(c);
+    }
+  }
+
+  collect(root);
+  return text.toString();
+}
+
 final class _Body {
-  _Body(this.key);
+  _Body(this.key, this.layout);
+  final NativeProseLayout layout;
+  Element? owner;
+  var visible = true;
+  var active = const EpubRichStyle();
   final ChapterKey key;
   final blocks = <ContentBlock>[];
-  final text = ProseTextBuffer();
+  Element? activeFloat;
+  final floatSpans = <Element, (int, int)>{};
+  late final text = ProseTextBuffer(
+    onWrite: (a, b) {
+      layout.record(active, a, b);
+      if (activeFloat case final node?) {
+        floatSpans[node] = (floatSpans[node]?.$1 ?? a, b);
+      }
+    },
+  );
   final rubyRanges = ProseRubyRanges();
   var whitespace = ProseWhiteSpace.normal;
   void flush({bool empty = false, int? heading}) {
@@ -108,15 +188,63 @@ final class _Body {
       value = value.substring(1);
     }
     final ruby = rubyRanges.take(raw, value);
-    if (value.isEmpty && !empty) return;
+    final trim = raw.indexOf(value);
+    final ranges = layout.takeRanges(
+      value,
+      trim,
+      preserveNeutral: layout.box?.backgroundColor != null,
+    );
+    if (value.isEmpty && !empty) {
+      floatSpans.clear();
+      return;
+    }
+    final alignment = layout.alignment(owner);
+    final size = layout.richStyles[owner]?.hasFontSize ?? false;
+    final flow = epubParagraphLayout(
+      owner,
+      layout.styles,
+      floatSpans.keys,
+      layout.richStyles,
+    );
+    final offsets = floatSpans[flow.label];
+    final labelStart = offsets == null
+        ? null
+        : epubTrailingLabelStart(
+            value,
+            (offsets.$1 - trim).clamp(0, value.length),
+            (offsets.$2 - trim).clamp(0, value.length),
+          );
+    floatSpans.clear();
+    final local = layout.textLayout(owner, heading: heading != null);
     blocks.add(
       heading == null
-          ? ParagraphBlock(text: value, leadingIndent: indent, inlineRuby: ruby)
-          : HeadingBlock(text: value, level: heading, inlineRuby: ruby),
+          ? ParagraphBlock(
+              text: value,
+              leadingIndent: indent,
+              inlineRuby: ruby,
+              inlineStyles: ranges,
+              box: layout.box,
+              layout: local,
+              authoredAlignment: alignment,
+              authoredIndent: layout.indent(owner),
+              hangingIndentEm: flow.hanging,
+              trailingLabelStart: labelStart,
+              hasAuthoredFontSize: size,
+            )
+          : HeadingBlock(
+              text: value,
+              level: heading,
+              inlineRuby: ruby,
+              inlineStyles: ranges,
+              box: layout.box,
+              layout: local,
+              authoredAlignment: alignment,
+              hasAuthoredFontSize: size,
+            ),
     );
   }
 
-  List<ContentBlock> parse(DocumentFragment root) {
+  List<ContentBlock> parse(Element root) {
     visit(root, 0);
     flush();
     return blocks;
@@ -125,7 +253,7 @@ final class _Body {
   void visit(Node node, int depth) {
     if (depth > 128) throw const FormatException('Nesting limit');
     if (node is Text) {
-      text.text(node.data, whitespace);
+      if (visible) text.text(node.data, whitespace);
       return;
     }
     if (node is! Element) {
@@ -134,7 +262,6 @@ final class _Body {
       }
       return;
     }
-    final tag = node.localName;
     if ({
       'script',
       'style',
@@ -145,9 +272,66 @@ final class _Body {
       'button',
       'input',
       'rp',
-    }.contains(tag)) {
+    }.contains(node.localName)) {
       return;
     }
+    final css = layout.styles[node];
+    if (node.attributes.containsKey('hidden') || css?['display'] == 'none') {
+      return;
+    }
+    final previousVisible = visible,
+        previousWhitespace = whitespace,
+        previousStyle = active;
+    visible = switch (css?['visibility']) {
+      'hidden' || 'collapse' => false,
+      'visible' || 'initial' => true,
+      _ => visible,
+    };
+    active = layout.richStyles[node] ?? const EpubRichStyle();
+    whitespace = proseWhiteSpace(
+      css?['white-space'],
+      node.localName == 'pre' ? ProseWhiteSpace.pre : whitespace,
+    );
+    final boxBlock =
+        NativeProseLayout.containers.contains(node.localName) ||
+        NativeProseLayout.paragraphs.contains(node.localName);
+    final block = const {
+      'p',
+      'div',
+      'section',
+      'article',
+      'li',
+      'blockquote',
+      'figure',
+      'pre',
+    }.contains(node.localName);
+    final scope = layout.enter(
+      node,
+      flush: flush,
+      count: () => blocks.length,
+      eligible: visible,
+      breakBlock: boxBlock,
+      boxBlock: boxBlock,
+      allowEdges: () =>
+          node.text.trim().isEmpty && node.querySelectorAll('img').length == 1,
+    );
+    final oldFloat = activeFloat;
+    if (!{null, 'none', 'initial'}.contains(css?['float'])) activeFloat = node;
+    try {
+      element(node, depth, block);
+    } finally {
+      activeFloat = oldFloat;
+      layout.finishBreak(scope, flush, () => blocks.length);
+      layout.restore(scope);
+      visible = previousVisible;
+      whitespace = previousWhitespace;
+      active = previousStyle;
+    }
+  }
+
+  void element(Element node, int depth, bool boundary) {
+    final tag = node.localName;
+    if (!visible && {'img', 'hr', 'br', 'rt', 'rp'}.contains(tag)) return;
     if (tag == 'figcaption' &&
         node.parent?.localName == 'figure' &&
         node.parent?.querySelector('img') != null) {
@@ -159,7 +343,9 @@ final class _Body {
     }
     if (tag == 'hr') {
       flush();
-      blocks.add(DividerBlock());
+      blocks.add(
+        DividerBlock(box: layout.box, layout: layout.dividerLayout(node)),
+      );
       return;
     }
     if (tag == 'img') {
@@ -199,8 +385,20 @@ final class _Body {
         figure = figure.parent;
       }
       final caption = figure?.querySelector('figcaption');
+      final geometry = layout.imageGeometry(node);
+      final sizing = geometry.sizing;
+      final hasGeometry =
+          sizing.role == ImageRole.page ||
+          sizing.height != null ||
+          sizing.maxHeight != null ||
+          sizing.alignment != null ||
+          geometry.layout != null;
+      layout.imageBoundary(node, 'break-before', blocks.length);
       blocks.add(
         ImageBlock(
+          sizing: hasGeometry ? sizing : null,
+          box: layout.box,
+          layout: geometry.layout,
           media: media,
           width: dimension('width'),
           height: dimension('height'),
@@ -208,11 +406,15 @@ final class _Body {
           caption: caption == null ? null : plainDetailText(caption.innerHtml),
         ),
       );
+      layout.imageBoundary(node, 'break-after', blocks.length);
       return;
     }
-    if (tag == 'ruby') {
+    if (tag == 'ruby' && visible) {
       final pairs = whitespace == ProseWhiteSpace.normal
-          ? proseRuby(node)
+          ? proseRuby(
+              node,
+              annotationText: (rt) => layout.rubyAnnotation(rt, visible),
+            )
           : null;
       if (pairs != null) {
         for (final pair in pairs) {
@@ -235,31 +437,26 @@ final class _Body {
     }
     if (proseHeadingLevel(tag) != null && node.querySelector('img') == null) {
       flush();
+      final previous = owner;
+      owner = node;
       for (final child in node.nodes) {
         visit(child, depth + 1);
       }
       flush(heading: proseHeadingLevel(tag)!);
+      owner = previous;
       return;
     }
-    final boundary = {
-      'p',
-      'div',
-      'section',
-      'article',
-      'li',
-      'blockquote',
-      'figure',
-      'pre',
-    }.contains(tag);
     if (boundary) flush();
-    final previousWhitespace = whitespace;
-    if (tag == 'pre') whitespace = ProseWhiteSpace.pre;
+    final previousOwner = owner;
+    if (boundary) owner = node;
     final before = blocks.length;
     for (final child in node.nodes) {
       visit(child, depth + 1);
     }
-    if (boundary) flush(empty: tag == 'p' && blocks.length == before);
-    whitespace = previousWhitespace;
+    if (boundary) {
+      flush(empty: visible && tag == 'p' && blocks.length == before);
+    }
+    owner = previousOwner;
     if (blocks.length > 20000) throw const FormatException('Block limit');
   }
 }

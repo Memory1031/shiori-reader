@@ -9,6 +9,7 @@ import '../../domain/local_chapter_progress.dart';
 class LocalReadingRepository
     implements
         NovelRepository,
+        ChapterCacheUpgrade,
         LocalBookUsage,
         LocalNavigationRepository,
         LocalBookProgressRepository,
@@ -209,6 +210,17 @@ class LocalReadingRepository
             resolve: resolve,
           ),
         );
+  }
+
+  @override
+  Future<void> upgradeReadChapter(
+    ChapterKey key, {
+    required CancellationToken cancellation,
+  }) async {
+    if (_local(key.novelKey)) return;
+    if (online case final ChapterCacheUpgrade upgrade) {
+      await upgrade.upgradeReadChapter(key, cancellation: cancellation);
+    }
   }
 
   @override

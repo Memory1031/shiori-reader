@@ -8,6 +8,8 @@ import 'package:shiori/data/sources/source_registry.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/shared/app_logger.dart';
+import 'package:shiori/data/network/background_work.dart';
+import 'package:shiori/features/reader/reader_controller.dart';
 import '../../support/contract_fakes.dart';
 
 T value<T>(Result<T> result) => (result as Success<T>).value;
@@ -18,6 +20,7 @@ class Source implements NovelSource {
   Source([SourceId? id]) : id = id ?? contractSourceId;
   final SourceId id;
   int chapterCalls = 0, searchCalls = 0, discoverCalls = 0;
+  void Function()? onChapter;
   CancellationToken? lastToken;
   Completer<Result<ChapterContent>>? pending;
   bool throws = false, wrongIdentity = false;
@@ -80,6 +83,7 @@ class Source implements NovelSource {
     required CancellationToken cancellation,
   }) async {
     chapterCalls++;
+    onChapter?.call();
     lastToken = cancellation;
     if (throws) throw Exception('secret sentinel');
     if (pending != null) return pending!.future;
@@ -132,7 +136,10 @@ void main() {
     await repo.close();
     await db.close();
   });
-  Future<void> seed({bool stale = false, int parserVersion = 2}) async {
+  Future<void> seed({
+    bool stale = false,
+    int parserVersion = onlineChapterParserVersion,
+  }) async {
     value(
       await records.writeChapter(
         contractContent('cached'),
@@ -145,9 +152,9 @@ void main() {
   }
 
   test(
-    'pre-ruby chapter cache remains readable offline and refreshes online',
+    'old chapter stays readable until a confirmed online read refreshes it',
     () async {
-      await seed(parserVersion: 1);
+      await seed(parserVersion: 2);
       final offline = value(
         await repo.loadChapter(
           contractChapter,
@@ -167,16 +174,118 @@ void main() {
         ),
       );
       expect(cached.value, offline.value);
+      expect(source.chapterCalls, 0);
+      final upgrade = repo.upgradeReadChapter(
+        contractChapter,
+        cancellation: token,
+      );
       source.pending!.complete(
-        Success(contractContent('new ruby-capable content')),
+        Success(contractContent('new CSS-capable content')),
       );
       await updated;
+      await upgrade;
       expect(
         value(
           await records.readChapter(contractChapter, cancellation: token),
         )!.parserVersion,
-        2,
+        onlineChapterParserVersion,
       );
+    },
+  );
+
+  test(
+    'promoting a passive reader upgrades on budget without switching its current snapshot',
+    () async {
+      await seed(parserVersion: 2);
+      final reader = ReaderController(
+        repository: repo,
+        chapter: contractChapter,
+        readMode: ReadMode.cacheOnly,
+        deferProgress: true,
+      );
+      addTearDown(reader.onDelete.call);
+      await reader.load();
+      final original = reader.content!;
+      expect(source.chapterCalls, 0);
+      final entered = Completer<void>();
+      source.pending = Completer();
+      source.onChapter = () {
+        expect(BackgroundWork.current?.promoted, false);
+        entered.complete();
+      };
+      final updates = repo.chapterUpdates(contractChapter).first;
+      reader.readMode = ReadMode.cacheFirst;
+      reader.activateProgress();
+      await entered.future;
+      final concurrent = repo.upgradeReadChapter(
+        contractChapter,
+        cancellation: token,
+      );
+      final position = ReaderPosition(
+        contentRevision: original.contentRevision,
+        blockKey: original.blocks.first.blockKey,
+        blockIndex: 0,
+        blockFraction: .5,
+        chapterFraction: .5,
+      );
+      reader.sampleProgress(position, false);
+      source.pending!.complete(Success(contractContent('updated')));
+      await updates;
+      await concurrent;
+      expect(reader.content, same(original));
+      expect(reader.currentPosition, position);
+      expect(source.chapterCalls, 1);
+      expect(
+        value(
+          await repo.loadChapter(
+            contractChapter,
+            mode: ReadMode.cacheFirst,
+            cancellation: token,
+          ),
+        ).value,
+        contractContent('updated'),
+      );
+    },
+  );
+
+  test(
+    'exhausted budget, cancellation and failed refresh never replace an old offline chapter',
+    () async {
+      await seed(parserVersion: 2);
+      await repo.close();
+      final budget = BackgroundBudget(maxAttempts: 1)..attempt();
+      repo = DefaultNovelRepository(
+        sources: SourceRegistry([source]),
+        records: BrokenWrites(db),
+        backgroundBudget: budget,
+      );
+      await repo.upgradeReadChapter(contractChapter, cancellation: token);
+      expect(source.chapterCalls, 0);
+      budget.reset();
+      final entered = Completer<void>();
+      source.onChapter = entered.complete;
+      final caller = CancellationSource();
+      source.pending = Completer();
+      final pending = repo.upgradeReadChapter(
+        contractChapter,
+        cancellation: caller.token,
+      );
+      await entered.future;
+      caller.cancel();
+      await pending;
+      expect(source.lastToken!.isCancelled, true);
+      source.pending!.complete(Success(contractContent('cancelled')));
+      source.pending = null;
+      source.onChapter = null;
+      source.throws = true;
+      await repo.upgradeReadChapter(contractChapter, cancellation: token);
+      source.throws = false;
+      await repo.upgradeReadChapter(contractChapter, cancellation: token);
+      final old = value(
+        await records.readChapter(contractChapter, cancellation: token),
+      )!;
+      expect(old.parserVersion, 2);
+      expect(old.value, contractContent('cached'));
     },
   );
 

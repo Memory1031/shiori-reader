@@ -32,6 +32,16 @@ int readerCharacterOffset(double fraction, int total) {
           content.blocks[saved.blockIndex].blockKey == saved.blockKey
       ? saved.blockIndex
       : content.blocks.indexWhere((b) => b.blockKey == saved.blockKey);
+  if (block >= 0 &&
+      saved.contentRevision != content.contentRevision &&
+      content.previousRevision != null &&
+      (content.previousRevision != saved.contentRevision ||
+          content.ambiguousDigests.contains('*') ||
+          content.ambiguousDigests.contains(
+            content.blocks[block].semanticDigest,
+          ))) {
+    block = -1;
+  }
   final fallback = block < 0;
   var fraction = saved.blockFraction;
   if (fallback) {

@@ -11,6 +11,7 @@ import '../data/media/persistent_image_repository.dart';
 import '../data/local/database/cache_database.dart';
 import '../data/media/memory_image_repository.dart';
 import '../data/network/request_scheduler.dart';
+import '../data/network/background_work.dart';
 import '../data/repositories/novel_repository.dart';
 import '../data/sources/source_registry.dart';
 import '../data/sources/lightnovel/lightnovel_source.dart';
@@ -39,7 +40,12 @@ final class SourceServices {
       mediaAdapterFactory: mediaAdapterFactory,
     );
     registry = SourceRegistry([_source]);
+    final budget = BackgroundBudget(
+      maxBytes: coordinator.policy.backgroundBytes,
+      maxAttempts: coordinator.policy.backgroundAttempts,
+    );
     novels = createNovelRepository(
+      backgroundBudget: budget,
       sources: registry,
       cache: cache,
       logger: diagnostics,
@@ -99,6 +105,7 @@ final class SourceServices {
     images = _disk ?? _memory;
     if (users != null && cacheManagement != null) {
       _prefetch = LocalReadingPrefetch(
+        backgroundBudget: budget,
         users: users,
         novels: novels,
         images: images,

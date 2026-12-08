@@ -48,11 +48,19 @@ TextStyle readerBlockStyle(
 }
 
 TextAlign readerBlockAlign(ContentBlock block, {ChapterKey? chapter}) {
-  final alignment = switch (block) {
-    ParagraphBlock(:final alignment) => alignment,
-    HeadingBlock(:final alignment) => alignment,
-    _ => ParagraphAlignment.start,
+  final authored = switch (block) {
+    ParagraphBlock(:final authoredAlignment) ||
+    HeadingBlock(:final authoredAlignment) => authoredAlignment,
+    _ => null,
   };
+  if (authored == ParagraphAlignment.start) return TextAlign.start;
+  final alignment =
+      authored ??
+      switch (block) {
+        ParagraphBlock(:final alignment) => alignment,
+        HeadingBlock(:final alignment) => alignment,
+        _ => ParagraphAlignment.start,
+      };
   return switch (alignment) {
     ParagraphAlignment.center => TextAlign.center,
     ParagraphAlignment.end => TextAlign.end,
@@ -75,7 +83,7 @@ String readerIndentPrefix(
       block.hangingIndentEm != null ||
       block.tableRow != null ||
       block.text.trim().isEmpty ||
-      block.alignment != ParagraphAlignment.start ||
+      block.effectiveAlignment != ParagraphAlignment.start ||
       _isChapterHeading(block, chapter) ||
       RegExp(r'^[\s　]').hasMatch(block.text)) {
     return '';
@@ -89,11 +97,13 @@ String readerIndentPrefix(
         r'^[（(]Day\s*[0-9０-９]+[）)]$',
         caseSensitive: false,
       ).hasMatch(block.text.trim());
-  final indent = block.leadingIndent > 0
-      ? block.leadingIndent
-      : onlineBody
-      ? 2
-      : 0;
+  final indent =
+      block.authoredIndent ??
+      (block.leadingIndent > 0
+          ? block.leadingIndent
+          : onlineBody
+          ? 2
+          : 0);
   return '\u2003' * indent.clamp(0, capacity.clamp(0, 2));
 }
 
@@ -169,7 +179,7 @@ double readerBlockWidth(
     return available;
   }
   if (block is! ParagraphBlock ||
-      block.alignment != ParagraphAlignment.start ||
+      block.effectiveAlignment != ParagraphAlignment.start ||
       _isChapterHeading(block, chapter) ||
       !RegExp(r'[㐀-鿿]').hasMatch(block.text) ||
       !available.isFinite) {
