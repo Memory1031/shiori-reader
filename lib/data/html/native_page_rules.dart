@@ -1,4 +1,23 @@
 import 'package:html/dom.dart' as dom;
+import '../../domain/models/models.dart' show ParagraphAlignment;
+
+/// Alignment of a block image within the surrounding text container.
+ParagraphAlignment? nativeImageAlignment(
+  dom.Element image,
+  Map<dom.Element, Map<String, String>> styles,
+) {
+  for (var owner = image.parent; owner != null; owner = owner.parent) {
+    final alignment = styles[owner]?['text-align'];
+    if (alignment == null) continue;
+    return switch (alignment) {
+      'center' => ParagraphAlignment.center,
+      'right' || 'end' => ParagraphAlignment.end,
+      'left' || 'start' => ParagraphAlignment.start,
+      _ => null,
+    };
+  }
+  return null;
+}
 
 bool epubInPageFlow(Map<String, String>? css) =>
     !{'absolute', 'fixed'}.contains(css?['position']) &&

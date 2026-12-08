@@ -115,7 +115,7 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
   String path = '',
   Iterable<String>? stylesheetPaths,
   bool allowImageDeclarations = true,
-  bool integerImageHintsInBlock = false,
+  Map<dom.Element, Map<String, String>>? deferredIntegerImageHints,
   String? Function(String base, String href)? resolveAsset,
 }) {
   final values = <dom.Element, Map<String, String>>{};
@@ -519,27 +519,21 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
   // HTML dimensions are presentation hints. CSS, including auto, overrides
   // them; neither source changes the raster's intrinsic dimensions.
   for (final image in doc.querySelectorAll('img')) {
-    bool hasAuthorStyle = false;
-    for (dom.Element? e = image; e != null; e = e.parent) {
-      if (values.containsKey(e)) {
-        hasAuthorStyle = true;
-        break;
-      }
-    }
     for (final name in ['width', 'height']) {
       final value = image.attributes[name]?.trim();
-      // Online HTML width/height integers are already stored on ImageBlock.
-      // Do not turn an otherwise unstyled single-image chapter into a flow image.
-      if (integerImageHintsInBlock &&
-          !hasAuthorStyle &&
-          int.tryParse(value ?? '') != null) {
+      if (value == null ||
+          values[image]?.containsKey(name) == true ||
+          !RegExp(r'^\d+(?:\.\d+)?%?$').hasMatch(value) ||
+          epubLayoutLength(value) == null) {
         continue;
       }
-      if (value != null &&
-          RegExp(r'^\d+(?:\.\d+)?%?$').hasMatch(value) &&
-          epubLayoutLength(value) != null) {
-        (values[image] ??= {}).putIfAbsent(name, () => value);
-      }
+      // Online integers also describe intrinsic size. Defer their use as
+      // presentation hints until the block's authored layout is known.
+      final target =
+          deferredIntegerImageHints != null && int.tryParse(value) != null
+          ? deferredIntegerImageHints
+          : values;
+      (target[image] ??= {})[name] = value;
     }
   }
   return values;

@@ -2,4 +2,4 @@
 const localBookParserVersion = 39;
 
 /// Version of the parsed content cached for online chapters.
-const onlineChapterParserVersion = 4;
+const onlineChapterParserVersion = 5;

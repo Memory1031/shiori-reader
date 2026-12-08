@@ -81,11 +81,12 @@ final class LightNovelChapter {
                   screenMediaApplies(e.attributes['media'] ?? ''),
             )
             .map((e) => e.text);
+        final imageHints = <Element, Map<String, String>>{};
         final styles = epubTextStyles(
           doc,
           sheets,
           allowImageDeclarations: false,
-          integerImageHintsInBlock: true,
+          deferredIntegerImageHints: imageHints,
         );
         final reader = _Body(
           key,
@@ -94,6 +95,7 @@ final class LightNovelChapter {
             styles,
             epubRichStyles(doc, styles),
             bodyText: () => _bodyText(doc.body!),
+            deferredIntegerImageHints: imageHints,
           ),
         );
         blocks.addAll(reader.parse(doc.body!));
@@ -163,6 +165,7 @@ final class _Body {
   _Body(this.key, this.layout);
   final NativeProseLayout layout;
   Element? owner;
+  Element? imageCaption;
   var visible = true;
   var active = const EpubRichStyle();
   final ChapterKey key;
@@ -257,21 +260,12 @@ final class _Body {
       }
       return;
     }
-    if ({
-      'script',
-      'style',
-      'iframe',
-      'object',
-      'template',
-      'noscript',
-      'button',
-      'input',
-      'rp',
-    }.contains(node.localName)) {
+    final css = layout.styles[node];
+    if (_ignored.contains(node.localName) ||
+        _excluded(node) ||
+        node == imageCaption) {
       return;
     }
-    final css = layout.styles[node];
-    if (_excluded(node)) return;
     final previousVisible = visible,
         previousWhitespace = whitespace,
         previousStyle = active;
@@ -308,6 +302,17 @@ final class _Body {
     }
   }
 
+  static const _ignored = {
+    'script',
+    'style',
+    'iframe',
+    'object',
+    'template',
+    'noscript',
+    'button',
+    'input',
+    'rp',
+  };
   bool _excluded(Element node) =>
       node.attributes.containsKey('hidden') ||
       layout.styles[node]?['display'] == 'none';
@@ -318,32 +323,53 @@ final class _Body {
         _ => parent,
       };
 
+  // A caption may precede its image. Look ahead using the same subtree and
+  // visibility rules as visit; nested figures own their own captions.
+  bool _hasBodyImage(Element root, {Element? figureCaption}) {
+    for (final image in root.querySelectorAll('img')) {
+      final visibility = epubInheritedProperty(
+        image,
+        layout.styles,
+        'visibility',
+      );
+      if (visibility == 'hidden' || visibility == 'collapse') continue;
+      for (Element? node = image; node != null; node = node.parent) {
+        if (node == root) return true;
+        if (_ignored.contains(node.localName) || _excluded(node)) break;
+        if (figureCaption != null &&
+            (node == figureCaption || node.localName == 'figure')) {
+          break;
+        }
+      }
+    }
+    return false;
+  }
+
   String? _caption(Element caption) {
     for (var parent = caption.parent; parent != null; parent = parent.parent) {
       if (_excluded(parent)) return null;
     }
-    final inherited = epubInheritedProperty(
-      caption.parent,
-      layout.styles,
-      'visibility',
+    final parentVisible = !{'hidden', 'collapse'}.contains(
+      epubInheritedProperty(caption.parent, layout.styles, 'visibility'),
     );
     final value = plainDetailNode(
       caption,
       excluded: _excluded,
-      inheritedVisible: !{'hidden', 'collapse'}.contains(inherited),
+      inheritedVisible: parentVisible,
       visibility: _visible,
     );
-    return value.isEmpty ? null : value;
+    if (value.isNotEmpty) return value;
+    // A present, empty caption is part of the legacy image bookmark key.
+    return !_excluded(caption) &&
+            _visible(caption, parentVisible) &&
+            plainDetailNode(caption).isEmpty
+        ? ''
+        : null;
   }
 
   void element(Element node, int depth, bool boundary) {
     final tag = node.localName;
     if (!visible && {'img', 'hr', 'br', 'rt', 'rp'}.contains(tag)) return;
-    if (tag == 'figcaption' &&
-        node.parent?.localName == 'figure' &&
-        node.parent?.querySelector('img') != null) {
-      return;
-    }
     if (tag == 'br') {
       text.write('\n');
       return;
@@ -387,23 +413,12 @@ final class _Body {
         return n != null && n > 0 ? n : null;
       }
 
-      Element? figure = node.parent;
-      while (figure != null && figure.localName != 'figure') {
-        figure = figure.parent;
-      }
-      final caption = figure?.querySelector('figcaption');
+      final caption = imageCaption;
       final geometry = layout.imageGeometry(node);
-      final sizing = geometry.sizing;
-      final hasGeometry =
-          sizing.role == ImageRole.page ||
-          sizing.height != null ||
-          sizing.maxHeight != null ||
-          sizing.alignment != null ||
-          geometry.layout != null;
       layout.imageBoundary(node, 'break-before', blocks.length);
       blocks.add(
         ImageBlock(
-          sizing: hasGeometry ? sizing : null,
+          sizing: geometry.sizing,
           box: layout.box,
           layout: geometry.layout,
           media: media,
@@ -442,7 +457,7 @@ final class _Body {
       text.write('）');
       return;
     }
-    if (proseHeadingLevel(tag) != null && node.querySelector('img') == null) {
+    if (proseHeadingLevel(tag) != null && !_hasBodyImage(node)) {
       flush();
       final previous = owner;
       owner = node;
@@ -456,6 +471,16 @@ final class _Body {
     if (boundary) flush();
     final previousOwner = owner;
     if (boundary) owner = node;
+    final outerCaption = imageCaption;
+    if (tag == 'figure') {
+      final caption = node.children
+          .where((e) => e.localName == 'figcaption')
+          .firstOrNull;
+      imageCaption =
+          caption != null && _hasBodyImage(node, figureCaption: caption)
+          ? caption
+          : null;
+    }
     final before = blocks.length;
     for (final child in node.nodes) {
       visit(child, depth + 1);
@@ -463,6 +488,7 @@ final class _Body {
     if (boundary) {
       flush(empty: visible && tag == 'p' && blocks.length == before);
     }
+    imageCaption = outerCaption;
     owner = previousOwner;
     if (blocks.length > 20000) throw const FormatException('Block limit');
   }

@@ -46,7 +46,14 @@ class NativeProseLayout {
   };
   static const paragraphs = {'p', 'li', 'dt', 'dd', 'pre', 'figcaption', 'tr'};
 
-  NativeProseLayout(this.doc, this.styles, this.richStyles, {this.bodyText});
+  NativeProseLayout(
+    this.doc,
+    this.styles,
+    this.richStyles, {
+    this.bodyText,
+    this.deferredIntegerImageHints,
+  });
+  final Map<dom.Element, Map<String, String>>? deferredIntegerImageHints;
   final String Function()? bodyText;
   late final dedicatedImage =
       doc.querySelectorAll('img,image').length == 1 &&
@@ -276,19 +283,12 @@ class NativeProseLayout {
     boxOwner = scope.owner;
   }
 
-  ({ImageSizing sizing, BlockBox? layout}) imageGeometry(
+  ({ImageSizing? sizing, BlockBox? layout}) imageGeometry(
     dom.Element node, {
     ParagraphAlignment? Function()? fallbackAlignment,
   }) {
     final css = styles[node] ?? const <String, String>{};
-    String? imageAlignment;
-    for (
-      dom.Element? owner = node.parent;
-      owner != null && imageAlignment == null;
-      owner = owner.parent
-    ) {
-      imageAlignment = styles[owner]?['text-align'];
-    }
+    final imageAlignment = nativeImageAlignment(node, styles);
     var fillsDocument = false;
     if (dedicatedImage) {
       for (
@@ -302,40 +302,68 @@ class NativeProseLayout {
       }
     }
     final viewportPage = epubViewportImage(node, styles);
+    final page = fillsDocument || viewportPage;
+    final alignment = imageAlignment ?? fallbackAlignment?.call();
+    final maxHeight = epubLayoutLength(css['max-height']);
+    var height = epubLayoutLength(css['height']);
+    BlockBox? imageBox(Map<String, String> css) => epubBlockBox(
+      {
+        // A bounded inline image still follows its parent's text
+        // alignment after it becomes a native image block.
+        if (imageAlignment == ParagraphAlignment.center &&
+            epubLayoutLength(css['width']) != null &&
+            css['margin-left'] == null &&
+            css['margin-right'] == null &&
+            !{'block', 'flex', 'grid'}.contains(css['display'])) ...{
+          'margin-left': 'auto',
+          'margin-right': 'auto',
+        },
+        ...css,
+      },
+      0,
+      richStyles[node] ?? const EpubRichStyle(),
+      allowEdges: true,
+      edgesOnly: true,
+    );
+    var layout = imageBox(css);
+    bool hasNativeLayout() =>
+        page ||
+        alignment != null ||
+        height != null ||
+        maxHeight != null ||
+        layout != null;
+    if (deferredIntegerImageHints != null) {
+      final hints = deferredIntegerImageHints?[node];
+      // The active container constrains the available width, not the image's own width.
+      final hasContainerWidth =
+          box?.widthLength != null || box?.maxWidthLength != null;
+      // An explicit size (including auto) may leave the other axis to HTML.
+      if (hints != null &&
+          (hasNativeLayout() ||
+              hasContainerWidth ||
+              const {
+                'width',
+                'height',
+                'max-width',
+                'max-height',
+                'min-width',
+                'min-height',
+              }.any(css.containsKey))) {
+        if (hints.containsKey('width')) layout = imageBox({...hints, ...css});
+        height ??= epubLayoutLength(hints['height']);
+      }
+      if (!hasNativeLayout()) return (sizing: null, layout: null);
+    }
     return (
       sizing: ImageSizing(
-        role: fillsDocument || viewportPage ? ImageRole.page : ImageRole.flow,
+        role: page ? ImageRole.page : ImageRole.flow,
         viewportPage: viewportPage,
-        height: epubLayoutLength(css['height']),
-        maxHeight: epubLayoutLength(css['max-height']),
+        height: height,
+        maxHeight: maxHeight,
         fontScale: richStyles[node]?.scale ?? 1,
-        alignment: switch (imageAlignment) {
-          'center' => ParagraphAlignment.center,
-          'right' || 'end' => ParagraphAlignment.end,
-          'left' || 'start' => ParagraphAlignment.start,
-          _ => fallbackAlignment?.call(),
-        },
+        alignment: alignment,
       ),
-
-      layout: epubBlockBox(
-        {
-          // A bounded inline image still follows its parent's text
-          // alignment after it becomes a native image block.
-          if (imageAlignment == 'center' &&
-              epubLayoutLength(css['width']) != null &&
-              css['margin-left'] == null &&
-              css['margin-right'] == null &&
-              !{'block', 'flex', 'grid'}.contains(css['display'])) ...{
-            'margin-left': 'auto',
-            'margin-right': 'auto',
-          },
-          ...css,
-        },
-        0,
-        richStyles[node] ?? const EpubRichStyle(),
-        allowEdges: true,
-        edgesOnly: true,
-      ),
+      layout: layout,
     );
   }
 }

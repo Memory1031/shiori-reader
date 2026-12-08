@@ -2,14 +2,17 @@ import 'dart:convert';
 import 'package:shiori/domain/bookmark_position.dart';
 import 'package:shiori/features/reader/position/position_resolver.dart';
 import 'package:shiori/features/reader/viewport/block_style.dart';
+import 'package:shiori/features/reader/viewport/reader_box.dart'
+    show readerBlockBoxes;
 import 'package:flutter/material.dart'
-    show TextStyle, TextScaler, TextAlign, TextDirection, Size;
+    show Alignment, TextStyle, TextScaler, TextAlign, TextDirection, Size;
 import 'dart:io';
 import 'package:shiori/features/reader/reader_image.dart';
 import 'package:shiori/data/local/database/user_database.dart'
     show UserDatabase;
 import 'package:shiori/data/repositories/library_repository.dart';
 import 'package:shiori/data/local/library_rows.dart';
+import 'package:shiori/data/local/record_codec.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/local/database/cache_database.dart';
@@ -113,11 +116,19 @@ void main() {
     },
   );
 
-  test(
-    'styled image combines HTML width with CSS height in actual column geometry',
-    () async {
-      const body =
-          '<style>img{height:50px}</style><img width="100" src="SRC"/>';
+  test('CSS size or parent alignment preserves HTML image dimensions', () async {
+    for (final (body, expectedSize, centered) in [
+      (
+        '<style>img{height:50px}</style><img width="100" height="200" src="SRC"/>',
+        const Size(100, 50),
+        false,
+      ),
+      (
+        '<div style="text-align:center"><span><img width="100" height="200" src="SRC"/></span></div>',
+        const Size(100, 200),
+        true,
+      ),
+    ]) {
       data['body_snapshot']['body_html'] = body.replaceFirst(
         'SRC',
         '/img/image.png',
@@ -128,24 +139,68 @@ void main() {
           body.replaceFirst('SRC', '../images/%E6%98%9F%20%E7%A9%BA.png'),
         ),
       ]) {
-        final image = c.blocks.single as ImageBlock;
-        expect(
-          readerImageForColumn(
-            image,
-            width: 400,
-            height: 600,
-            style: const TextStyle(fontSize: 20),
-            scaler: TextScaler.noScaling,
-            direction: TextDirection.ltr,
-            content: c,
-            blockIndex: 0,
-            knownSize: const Size.square(200),
-          ).size,
-          const Size(100, 50),
+        final geometry = readerImageForColumn(
+          c.blocks.single as ImageBlock,
+          width: 400,
+          height: 600,
+          style: const TextStyle(fontSize: 20),
+          scaler: TextScaler.noScaling,
+          direction: TextDirection.ltr,
+          content: c,
+          blockIndex: 0,
+          knownSize: const Size.square(800),
         );
+        expect(geometry.size, expectedSize);
+        if (centered) expect(geometry.alignment, Alignment.center);
       }
-    },
-  );
+    }
+  });
+
+  test('sized figures preserve the child image frame in both readers', () async {
+    const style = TextStyle(fontSize: 20);
+    for (final declaration in [
+      'width:300px',
+      'max-width:75%',
+      'height:100vh',
+    ]) {
+      final fullPage = declaration == 'height:100vh';
+      final body =
+          '<figure style="$declaration"><img width="100" height="200" src="SRC"/></figure>';
+      data['body_snapshot']['body_html'] = body.replaceFirst('SRC', '/a.png');
+      for (final c in [
+        await load(),
+        localChapter(
+          body.replaceFirst('SRC', '../images/%E6%98%9F%20%E7%A9%BA.png'),
+        ),
+      ]) {
+        final image = c.blocks.single as ImageBlock;
+        if (!fullPage) {
+          final boxes = readerBlockBoxes(
+            image,
+            400,
+            style,
+            TextScaler.noScaling,
+            pageHeight: 600,
+          );
+          expect(boxes.outer?.contentWidth, 300);
+        }
+        final frame = readerImageForColumn(
+          image,
+          width: 400,
+          height: 600,
+          style: style,
+          scaler: TextScaler.noScaling,
+          direction: TextDirection.ltr,
+          content: c,
+          blockIndex: 0,
+          knownSize: const Size(400, 800),
+        );
+        expect(frame.size, const Size(100, 200));
+        if (fullPage) expect(image.sizing?.role, ImageRole.page);
+        expect(image.sizing?.viewportPage, fullPage);
+      }
+    }
+  });
 
   test(
     'captions honor hidden subtrees and visible descendants in the original DOM',
@@ -160,6 +215,100 @@ void main() {
       );
     },
   );
+
+  test('visible captions and headings survive an unrendered image', () async {
+    for (final image in [
+      '<img hidden src="/a.png">',
+      '<span style="display:none"><img style="visibility:visible" src="/a.png"></span>',
+      '<img style="visibility:hidden" src="/a.png">',
+    ]) {
+      const caption = '<figcaption>唯一可见的文字</figcaption>';
+      for (final body in ['$image$caption', '$caption$image']) {
+        data['body_snapshot']['body_html'] = '<figure>$body</figure>';
+        expect(
+          ((await load()).blocks.single as ParagraphBlock).text,
+          '唯一可见的文字',
+        );
+      }
+      data['body_snapshot']['body_html'] = '<h2>标题$image</h2><p>正文</p>';
+      final blocks = (await load()).blocks;
+      expect(blocks.map((b) => b.kind), ['heading', 'paragraph']);
+      expect((blocks.first as HeadingBlock).text, '标题');
+    }
+    data['body_snapshot']['body_html'] =
+        '<figure><figcaption>外层文字</figcaption><figure style="visibility:hidden">'
+        '<figcaption style="visibility:visible">内层图注</figcaption>'
+        '<img style="visibility:visible" src="/b.png"></figure></figure>';
+    final blocks = (await load()).blocks;
+    expect(blocks.map((b) => b.kind), ['paragraph', 'image']);
+    expect((blocks.first as ParagraphBlock).text, '外层文字');
+    expect((blocks.last as ImageBlock).caption, '内层图注');
+  });
+
+  test(
+    'text color does not resize the single illustration in a chapter',
+    () async {
+      for (final body in [
+        '<div style="color:red"><img width="100" height="200" src="/a.png"></div>',
+        '<img style="color:red" width="100" height="200" src="/a.png">',
+      ]) {
+        data['body_snapshot']['body_html'] = body;
+        final chapter = await load();
+        final image = chapter.blocks.single as ImageBlock;
+        expect(image.sizing, isNull);
+        expect(
+          readerImageForColumn(
+            image,
+            width: 400,
+            height: 600,
+            style: const TextStyle(fontSize: 20),
+            scaler: TextScaler.noScaling,
+            direction: TextDirection.ltr,
+            content: chapter,
+            blockIndex: 0,
+          ).size,
+          const Size(400, 600),
+        );
+      }
+    },
+  );
+
+  test('visible empty caption retains a cached image bookmark exactly', () async {
+    data['body_snapshot']['body_html'] =
+        '<figure><img src="/a.png"><figcaption></figcaption></figure>';
+    final fresh = await load();
+    final image = fresh.blocks.single as ImageBlock;
+    // The original online parser persisted an empty string, not a missing caption.
+    final old = RecordCodec.readChapter(
+      RecordCodec.chapter(
+        ChapterContent(
+          key: key,
+          title: fresh.title,
+          blocks: [ImageBlock(media: image.media, caption: '')],
+        ),
+      ),
+    );
+    final saved = BookmarkPositionIndex([old]).capture(
+      key,
+      ReaderPosition(
+        contentRevision: old.contentRevision,
+        blockKey: old.blocks.single.blockKey,
+        blockIndex: 0,
+        blockFraction: 0,
+        chapterFraction: 0,
+      ),
+    )!;
+    expect(image.caption, '');
+    expect(image.blockKey, old.blocks.single.blockKey);
+    expect(fresh.contentRevision, old.contentRevision);
+    expect(
+      BookmarkPositionIndex([fresh]).resolve(key, saved).location,
+      BookmarkLocation.exact,
+    );
+    data['body_snapshot']['body_html'] =
+        '<figure><img src="/a.png"><figcaption hidden></figcaption></figure>';
+    expect(((await load()).blocks.single as ImageBlock).caption, isNull);
+  });
 
   test(
     'evicting chapter cache keeps saved progress but never verifies a reused occurrence',
