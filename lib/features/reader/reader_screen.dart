@@ -47,6 +47,7 @@ import 'reader_image_preview.dart';
 import 'reader_linked_text.dart';
 import 'reader_embedded_fonts.dart';
 import 'epub_layout_page.dart';
+import 'epub_webview_host.dart';
 import '../../domain/local_chapter_progress.dart';
 import 'reader_logical_progress.dart';
 import 'viewport/paged_reader_viewport.dart';
@@ -1538,6 +1539,8 @@ class _ReaderContentViewState extends State<ReaderContentView>
     NativeReaderLayoutSettings layout,
   ) {
     final chrome = ReaderChromeMetrics.of(context);
+    final windowsPresentation =
+        _usesPresentation && EpubWebViewHost.usesInlineView(context);
     final spread =
         !_usesPresentation &&
         _isProse(widget.content) &&
@@ -1558,13 +1561,15 @@ class _ReaderContentViewState extends State<ReaderContentView>
         child: Align(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: spread
+              maxWidth: windowsPresentation
+                  ? pageBounds.maxWidth
+                  : spread
                   ? 2 * readerMaxPageWidth + readerColumnGap
                   : readerMaxPageWidth,
             ),
             child: LayoutBuilder(
               builder: (context, bounds) => _usesPresentation
-                  ? _presentationPage()
+                  ? _presentationPage(windowsPresentation)
                   : _nativePage(
                       context,
                       pageBounds: pageBounds,
@@ -1594,12 +1599,16 @@ class _ReaderContentViewState extends State<ReaderContentView>
     );
   }
 
-  Widget _presentationPage() {
+  Widget _presentationPage(bool readerOwnsPointer) {
     final presentation = widget.session!.pagePresentation!;
     return ExcludeSemantics(
       excluding: widget.completion != null,
       child: EpubLayoutPage(
         html: presentation,
+        maxDocumentWidth: readerOwnsPointer ? readerMaxPageWidth : null,
+        onRequestFocus: () {
+          if (_interactive) _pageFocus.requestFocus();
+        },
         links: widget.session?.contentLinks ?? const [],
         onLink: _actions.contentLink,
         onFailed: () {

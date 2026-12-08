@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'epub_webview_host.dart';
 import 'epub_page_inspection.dart';
+import 'epub_width_fit.dart';
 import 'reader_tap_zones.dart';
 import 'svg_paper_art.dart';
 import '../../shared/capabilities.dart';
@@ -63,6 +66,8 @@ class EpubLayoutPage extends StatefulWidget {
     this.onNext,
     required this.onReady,
     this.onFailed,
+    this.maxDocumentWidth,
+    this.onRequestFocus,
     this.links = const [],
     this.onLink,
     this.prepareArtwork = themedSvgPaperArtwork,
@@ -76,6 +81,8 @@ class EpubLayoutPage extends StatefulWidget {
   final ValueChanged<LocalContentLink>? onLink;
   final String html;
   final VoidCallback onCenterTap, onReady;
+  final double? maxDocumentWidth;
+  final VoidCallback? onRequestFocus;
 
   /// While true, taps dismiss the reader chrome instead of turning pages.
   final ValueListenable<bool>? chromeVisible;
@@ -88,6 +95,10 @@ class _EpubLayoutPageState extends State<EpubLayoutPage>
     with WidgetsBindingObserver {
   Offset? _down;
   Duration? _downTime;
+  bool _touchScrolling = false;
+  double _manualZoom = 1, _panZoomStart = 1;
+  bool _pinching = false;
+  bool get _svgPage => widget.html.contains('class="shiori-svg-page"');
   String? _loadedDocument;
   String? _reportedDocument;
   (String, Size)? _fitRequest, _fitted;
@@ -119,6 +130,8 @@ class _EpubLayoutPageState extends State<EpubLayoutPage>
       _tapRequest++;
       _down = null;
       _downTime = null;
+      _touchScrolling = false;
+      _pinching = false;
     }
   }
 
@@ -157,6 +170,7 @@ class _EpubLayoutPageState extends State<EpubLayoutPage>
   void didUpdateWidget(covariant EpubLayoutPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.html, widget.html)) {
+      _manualZoom = 1;
       _viewGeneration++;
       _down = null;
       _loadedDocument = null;
@@ -205,7 +219,13 @@ class _EpubLayoutPageState extends State<EpubLayoutPage>
     }
   }
 
-  Future<void> _textPageTap(Offset point, Size size) async {
+  Future<void> _textPageTap(
+    Offset point,
+    Size size,
+    VoidCallback onBlank, {
+    required bool readerOwnsPointer,
+    bool scaledSvg = false,
+  }) async {
     final controller = _webController;
     final document = _document;
     final request = _tapRequest;
@@ -215,16 +235,23 @@ class _EpubLayoutPageState extends State<EpubLayoutPage>
       return;
     }
     try {
-      // The browser owns transformed glyphs, wrapping, scrolling and zoom.
-      // This fixed host query only decides whether the reader may also tap;
-      // the canceled native link callback is the sole navigation dispatcher.
+      // The browser owns transformed glyphs and scrolled coordinates.
+      // On Windows only the reader receives mouse presses, so dispatch the
+      // resolved internal link here rather than waiting for native navigation.
       final address = await controller
           .evaluateJavascript(
-            source:
-                '''(function(){
-const v=window.visualViewport;
-const x=${point.dx / size.width}*(v?v.width:window.innerWidth)+(v?v.offsetLeft:0);
-const y=${point.dy / size.height}*(v?v.height:window.innerHeight)+(v?v.offsetTop:0);
+            source: scaledSvg
+                ? '''(function(){
+const svg=document.querySelector('body.shiori-svg-page>svg');
+const {x,y}=${_viewportPoint(point, size)};
+const matrix=svg&&svg.getScreenCTM();
+if(!matrix)return null;
+const p=new DOMPoint(x,y).matrixTransform(matrix.inverse());
+const b=svg.viewBox.baseVal;
+return [(p.x-b.x)/b.width,(p.y-b.y)/b.height];
+})()'''
+                : '''(function(){
+const {x,y}=${_viewportPoint(point, size)};
 const e=document.elementFromPoint(x,y);
 const a=e&&e.closest('a[href^="$epubLinkPrefix"]');
 return a?a.getAttribute('href'):null;
@@ -239,9 +266,110 @@ return a?a.getAttribute('href'):null;
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
-      if (address == null) _pageTap(point, size);
+      if (address == null) {
+        onBlank();
+      } else if (scaledSvg && address is List && address.length == 2) {
+        final x = address[0], y = address[1];
+        final link = x is num && y is num
+            ? widget.links.reversed.where((link) {
+                final region = link.region;
+                return region != null &&
+                    x >= region.left &&
+                    x <= region.right &&
+                    y >= region.top &&
+                    y <= region.bottom;
+              }).firstOrNull
+            : null;
+        if (link != null) {
+          widget.onLink?.call(link);
+        } else {
+          onBlank();
+        }
+      } else if (readerOwnsPointer && address is String) {
+        _activateTextLink(epubLinkId(address));
+      }
     } catch (_) {
       // A failed or late hit test must not turn a link into a page turn.
+    }
+  }
+
+  void _activateTextLink(int? id) {
+    if (id == null) return;
+    final link = widget.links
+        .where((link) => link.presentationId == id)
+        .firstOrNull;
+    if (link != null) widget.onLink?.call(link);
+  }
+
+  // Only normalized Flutter coordinates are interpolated. The host queries
+  // the real visual viewport, including its current scale and offset.
+  String _viewportPoint(Offset point, Size size) =>
+      '''(function(){
+const v=window.visualViewport;
+const x=${point.dx / size.width}*(v?v.width:window.innerWidth)+(v?v.offsetLeft:0);
+const y=${point.dy / size.height}*(v?v.height:window.innerHeight)+(v?v.offsetTop:0);
+return {x,y};
+})()''';
+
+  void _zoom(double value, Offset point) {
+    final controller = _webController;
+    if (!_ready ||
+        controller == null ||
+        !value.isFinite ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final scaled = value.clamp(.25, 4.0);
+    final next = (scaled - 1).abs() < .001 ? 1.0 : scaled;
+    if (next == _manualZoom) return;
+    _tapRequest++;
+    setState(() => _manualZoom = next);
+    unawaited(_applyZoom(controller, next, point));
+  }
+
+  Future<void> _applyZoom(
+    InAppWebViewController controller,
+    double zoom,
+    Offset point,
+  ) async {
+    try {
+      await controller.evaluateJavascript(
+        source: 'window.__shioriEpubZoom($zoom, ${point.dx}, ${point.dy})',
+      );
+    } on PlatformException {
+      // The same view may be leaving while a pinch event is in flight.
+    }
+  }
+
+  Future<void> _scrollDocument(Offset point, Size size, Offset delta) async {
+    final controller = _webController;
+    if (!_ready ||
+        controller == null ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    try {
+      // Match native wheel routing: scroll the nearest overflow box that can
+      // move, then the document. Author scripts remain disabled.
+      await controller.evaluateJavascript(
+        source:
+            '''(function(){
+const dx=${delta.dx},dy=${delta.dy};
+const {x: pointerX,y: pointerY}=${_viewportPoint(point, size)};
+for(let e=document.elementFromPoint(pointerX,pointerY);e&&e!==document.scrollingElement;e=e.parentElement){
+  const s=getComputedStyle(e);
+  const x=['auto','scroll'].includes(s.overflowX)?dx:0;
+  const y=['auto','scroll'].includes(s.overflowY)?dy:0;
+  if(!x&&!y)continue;
+  const beforeX=e.scrollLeft,beforeY=e.scrollTop;
+  e.scrollBy({left:x,top:y,behavior:'instant'});
+  if(e.scrollLeft!==beforeX||e.scrollTop!==beforeY)return;
+}
+window.scrollBy({left:dx,top:dy,behavior:'instant'});
+})()''',
+      );
+    } on PlatformException {
+      // A scroll may be in flight when the plugin view is disposed.
     }
   }
 
@@ -348,7 +476,8 @@ return a?a.getAttribute('href'):null;
               .evaluateJavascript(source: epubSinglePageFitScript)
               .timeout(const Duration(seconds: 2));
           if (!current()) return;
-          if (result == 'fits') {
+          // Enlargement was chosen by the reader, not by the publisher.
+          if (result == 'fits' || _manualZoom != 1) {
             setState(() => _fitted = request);
             _reportReady();
             return;
@@ -367,6 +496,7 @@ return a?a.getAttribute('href'):null;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final readerOwnsPointer = EpubWebViewHost.usesInlineView(context);
     _prepareArtwork(widget.html, theme.colorScheme.onSurface);
     if (_preparedHtml == null) {
       return ColoredBox(color: theme.scaffoldBackgroundColor);
@@ -386,96 +516,222 @@ return a?a.getAttribute('href'):null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _reportReady());
     }
     return LayoutBuilder(
-      builder: (context, bounds) => Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) {
-          _tapRequest++;
-          // Only a primary press may navigate or turn the page. Pointer-up
-          // no longer carries the released mouse button, so decide here.
-          _down = e.buttons == kPrimaryButton ? e.localPosition : null;
-          _downTime = _down == null ? null : e.timeStamp;
-        },
-        onPointerCancel: (_) {
-          _down = null;
-        },
-        onPointerUp: (e) {
-          final down = _down;
-          _down = null;
-          if (down == null ||
-              epubPresentationRequiresFit(widget.html) && !_ready) {
-            return;
+      builder: (context, bounds) {
+        final size = bounds.biggest;
+        final documentWidth = math.min(
+          size.width,
+          widget.maxDocumentWidth ?? size.width,
+        );
+        final documentRect = Rect.fromLTWH(
+          (size.width - documentWidth) / 2,
+          0,
+          documentWidth,
+          size.height,
+        );
+        Offset inDocument(Offset point) => point - documentRect.topLeft;
+        void scroll(Offset point, Offset delta) {
+          if (documentRect.contains(point)) {
+            unawaited(
+              _scrollDocument(inDocument(point), documentRect.size, delta),
+            );
           }
-          final delta = e.localPosition - down;
-          if (delta.dx.abs() >= 48 && delta.dx.abs() > delta.dy.abs() * 1.5) {
-            (delta.dx < 0 ? widget.onNext : widget.onPrevious)?.call();
-          } else if (delta.distance < 8 &&
-              e.timeStamp - _downTime! < const Duration(milliseconds: 350)) {
-            // The enclosing Listener receives taps even when the native
-            // WebView wins the gesture arena. Dispatch links here so a
-            // hotspot in the center cannot turn into a Chrome tap or vanish.
-            if (_linkAt(down, bounds.biggest) case final link?) {
-              widget.onLink?.call(link);
+        }
+
+        final webView = _StaticWebView(
+          key: ValueKey(_viewGeneration),
+          document: document,
+          widthFit: !_svgPage || readerOwnsPointer,
+          manualZoom: () => _manualZoom,
+          onController: (controller) {
+            if (identical(document, _document)) _webController = controller;
+          },
+          onTextLink: (id) {
+            if (!mounted ||
+                !_ready ||
+                !identical(document, _document) ||
+                ModalRoute.of(context)?.isCurrent == false) {
               return;
             }
-            if (widget.html.contains('href="$epubLinkPrefix')) {
-              unawaited(_textPageTap(down, bounds.biggest));
-            } else {
-              _pageTap(down, bounds.biggest);
+            _tapRequest++;
+            _activateTextLink(id);
+          },
+          onReady: () {
+            if (!identical(document, _document)) return;
+            setState(() => _loadedDocument = document);
+            _reportReady();
+          },
+          onFailed: () {
+            setState(() => _loadedDocument = null);
+            widget.onFailed?.call();
+          },
+        );
+        return Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) {
+            _tapRequest++;
+            // Only a primary press may navigate or turn the page. Pointer-up
+            // no longer carries the released mouse button, so decide here.
+            _down = e.buttons == kPrimaryButton ? e.localPosition : null;
+            _downTime = _down == null ? null : e.timeStamp;
+            _touchScrolling = false;
+            if (readerOwnsPointer && _down != null) {
+              widget.onRequestFocus?.call();
             }
-          }
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            _StaticWebView(
-              key: ValueKey(_viewGeneration),
-              document: document,
-              onController: (controller) {
-                if (identical(document, _document)) _webController = controller;
-              },
-              onTextLink: (id) {
-                if (!mounted ||
-                    !_ready ||
-                    !identical(document, _document) ||
-                    ModalRoute.of(context)?.isCurrent == false) {
-                  return;
-                }
-                _tapRequest++;
-                final link = widget.links
-                    .where((link) => link.presentationId == id)
-                    .firstOrNull;
-                if (link != null) widget.onLink?.call(link);
-              },
-              onReady: () {
-                if (!identical(document, _document)) return;
-                setState(() => _loadedDocument = document);
-                _reportReady();
-              },
-              onFailed: () {
-                setState(() => _loadedDocument = null);
-                widget.onFailed?.call();
-              },
-            ),
-            if (!_fitsViewport(document, bounds.biggest))
-              ColoredBox(color: theme.scaffoldBackgroundColor),
-            if (_ready && widget.onLink != null)
-              for (final link in widget.links)
-                if (link.region case final region?)
-                  Positioned.fromRect(
-                    rect: _regionRect(region, bounds.biggest),
-                    child: Semantics(
-                      label: link.label,
-                      link: true,
-                      onTap: () => widget.onLink?.call(link),
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
+          },
+          onPointerCancel: (_) {
+            _down = null;
+          },
+          onPointerUp: (e) {
+            final down = _down;
+            _down = null;
+            if (down == null ||
+                _touchScrolling ||
+                epubPresentationRequiresFit(widget.html) && !_ready) {
+              return;
+            }
+            final delta = e.localPosition - down;
+            if (delta.dx.abs() >= 48 && delta.dx.abs() > delta.dy.abs() * 1.5) {
+              (delta.dx < 0 ? widget.onNext : widget.onPrevious)?.call();
+            } else if (delta.distance < 8 &&
+                e.timeStamp - _downTime! < const Duration(milliseconds: 350)) {
+              if (readerOwnsPointer && widget.chromeVisible?.value == true) {
+                widget.onCenterTap();
+                return;
+              }
+              void onBlank() => _pageTap(down, size);
+              if (!documentRect.contains(down)) {
+                onBlank();
+                return;
+              }
+              final point = inDocument(down);
+              if (readerOwnsPointer && _svgPage && _manualZoom != 1) {
+                unawaited(
+                  _textPageTap(
+                    point,
+                    documentRect.size,
+                    onBlank,
+                    readerOwnsPointer: true,
+                    scaledSvg: true,
                   ),
-          ],
-        ),
-      ),
+                );
+                return;
+              }
+              // The enclosing Listener receives taps even when the native
+              // WebView wins the gesture arena. Dispatch links here so a
+              // hotspot in the center cannot turn into a Chrome tap or vanish.
+              if (_linkAt(point, documentRect.size) case final link?) {
+                widget.onLink?.call(link);
+                return;
+              }
+              if (widget.html.contains('href="$epubLinkPrefix')) {
+                unawaited(
+                  _textPageTap(
+                    point,
+                    documentRect.size,
+                    onBlank,
+                    readerOwnsPointer: readerOwnsPointer,
+                  ),
+                );
+              } else {
+                onBlank();
+              }
+            }
+          },
+          onPointerSignal: readerOwnsPointer
+              ? (e) {
+                  if (e is PointerScrollEvent) {
+                    final delta = e.scrollDelta;
+                    if (HardwareKeyboard.instance.isControlPressed) {
+                      if (documentRect.contains(e.localPosition)) {
+                        _zoom(
+                          _manualZoom * math.pow(1.1, -delta.dy / 120),
+                          inDocument(e.localPosition),
+                        );
+                      }
+                    } else {
+                      scroll(
+                        e.localPosition,
+                        HardwareKeyboard.instance.isShiftPressed &&
+                                delta.dx == 0
+                            ? Offset(delta.dy, 0)
+                            : delta,
+                      );
+                    }
+                  }
+                }
+              : null,
+          onPointerPanZoomStart: readerOwnsPointer
+              ? (_) {
+                  _panZoomStart = _manualZoom;
+                  _pinching = false;
+                }
+              : null,
+          onPointerPanZoomUpdate: readerOwnsPointer
+              ? (e) {
+                  _pinching = _pinching || e.scale != 1;
+                  if (_pinching) {
+                    if (documentRect.contains(e.localPosition)) {
+                      _zoom(
+                        _panZoomStart * e.scale,
+                        inDocument(e.localPosition),
+                      );
+                    }
+                  } else {
+                    scroll(e.localPosition, -e.localPanDelta);
+                  }
+                }
+              : null,
+          onPointerMove: readerOwnsPointer
+              ? (e) {
+                  final down = _down;
+                  if (down == null || e.kind != PointerDeviceKind.touch) return;
+                  final delta = e.localPosition - down;
+                  if (_touchScrolling) {
+                    scroll(down, Offset(0, -e.localDelta.dy));
+                  } else if (delta.dy.abs() > kTouchSlop &&
+                      delta.dy.abs() > delta.dx.abs()) {
+                    _touchScrolling = true;
+                    scroll(down, Offset(0, -delta.dy));
+                  }
+                }
+              : null,
+          child: Center(
+            child: SizedBox.fromSize(
+              size: documentRect.size,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // The Windows plugin requests focus and forwards mouse-down
+                  // to WebView2. Keep the texture, not its pointer/focus owner.
+                  if (readerOwnsPointer)
+                    ExcludeFocus(child: IgnorePointer(child: webView))
+                  else
+                    webView,
+                  if (!_fitsViewport(document, documentRect.size))
+                    ColoredBox(color: theme.scaffoldBackgroundColor),
+                  if (_ready &&
+                      widget.onLink != null &&
+                      (!readerOwnsPointer || _manualZoom == 1))
+                    for (final link in widget.links)
+                      if (link.region case final region?)
+                        Positioned.fromRect(
+                          rect: _regionRect(region, documentRect.size),
+                          child: Semantics(
+                            label: link.label,
+                            link: true,
+                            onTap: () => widget.onLink?.call(link),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -486,12 +742,16 @@ class _StaticWebView extends StatefulWidget {
   const _StaticWebView({
     super.key,
     required this.document,
+    required this.widthFit,
+    required this.manualZoom,
     required this.onReady,
     this.onFailed,
     required this.onController,
     required this.onTextLink,
   });
   final String document;
+  final bool widthFit;
+  final double Function() manualZoom;
   final VoidCallback onReady;
   final VoidCallback? onFailed;
   final ValueChanged<InAppWebViewController> onController;
@@ -608,11 +868,13 @@ class _StaticWebViewState extends State<_StaticWebView> {
   }
 
   InAppWebViewSettings get _settings => InAppWebViewSettings(
-    // Android requires this for the fixed DOM hit query. Authored scripts
-    // remain stripped and forbidden by both parser and host CSPs.
+    // Android requires this for fixed host queries and width fitting. The
+    // parser and both CSPs still strip or forbid scripts from the book.
     javaScriptEnabled:
         widget.document.contains('href="$epubLinkPrefix') ||
-        epubPresentationRequiresFit(widget.document),
+        epubPresentationRequiresFit(widget.document) ||
+        widget.widthFit &&
+            EpubWebViewHost.operatingSystemOf(context) == 'android',
     javaScriptCanOpenWindowsAutomatically: false,
     supportMultipleWindows: true,
     blockNetworkLoads: true,
@@ -735,6 +997,18 @@ class _StaticWebViewState extends State<_StaticWebView> {
       if (!identical(_loadingDocument, widget.document)) {
         reload = true;
         return;
+      }
+      if (widget.widthFit) {
+        // Fit before restoring position, so a theme reload cannot clamp the
+        // saved scroll offset against the document's unscaled dimensions.
+        await controller.evaluateJavascript(
+          source: epubWidthFitScript(widget.manualZoom()),
+        );
+        if (!mounted || _failed) return;
+        if (!identical(_loadingDocument, widget.document)) {
+          reload = true;
+          return;
+        }
       }
       final offset = _themeScrollOffset;
       if (offset != null) {

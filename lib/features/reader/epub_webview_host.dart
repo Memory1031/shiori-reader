@@ -22,10 +22,13 @@ class EpubWebViewHost extends StatefulWidget {
 
   /// Windows keeps one inline native owner while its static document changes.
   static bool usesInlineView(BuildContext context) =>
+      operatingSystemOf(context) == 'windows';
+
+  static String operatingSystemOf(BuildContext context) =>
       context
           .dependOnInheritedWidgetOfExactType<_EnvironmentScope>()
-          ?.inlineView ??
-      Platform.isWindows;
+          ?.operatingSystem ??
+      Platform.operatingSystem;
 
   static Future<WebViewEnvironment?> prepare(BuildContext context) {
     final scope = context.getInheritedWidgetOfExactType<_EnvironmentScope>();
@@ -83,8 +86,7 @@ class _EpubWebViewHostState extends State<EpubWebViewHost> {
   @override
   Widget build(BuildContext context) => _EnvironmentScope(
     prepare: _prepare,
-    inlineView:
-        (widget.operatingSystem ?? Platform.operatingSystem) == 'windows',
+    operatingSystem: widget.operatingSystem ?? Platform.operatingSystem,
     child: widget.child,
   );
 }
@@ -92,12 +94,12 @@ class _EpubWebViewHostState extends State<EpubWebViewHost> {
 class _EnvironmentScope extends InheritedWidget {
   const _EnvironmentScope({
     required this.prepare,
-    required this.inlineView,
+    required this.operatingSystem,
     required super.child,
   });
   final Future<WebViewEnvironment?> Function() prepare;
-  final bool inlineView;
+  final String operatingSystem;
   @override
   bool updateShouldNotify(_EnvironmentScope oldWidget) =>
-      inlineView != oldWidget.inlineView;
+      operatingSystem != oldWidget.operatingSystem;
 }

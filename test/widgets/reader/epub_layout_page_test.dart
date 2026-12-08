@@ -23,6 +23,7 @@ import 'package:shiori/app/routes.dart';
 import 'package:shiori/features/reader/epub_layout_page.dart';
 import 'package:shiori/features/reader/epub_page_inspection.dart';
 import 'package:shiori/features/reader/epub_webview_host.dart';
+import 'package:shiori/features/reader/epub_width_fit.dart';
 import 'package:shiori/features/reader/svg_paper_art.dart';
 import 'package:shiori/features/reader/reader_controller.dart';
 import 'package:shiori/features/reader/reader_preferences.dart';
@@ -98,9 +99,11 @@ class _Controller extends PlatformInAppWebViewController {
       );
   final documents = <String>[];
   final scripts = <String>[];
+  final fitScripts = <String>[];
   Object? scrollPosition = <num>[0, 0];
   Completer<dynamic>? readScroll, restoreScroll;
   Object? hitAddress;
+  List<num>? svgHit;
   Completer<dynamic>? readHit;
   Offset nativeScroll = Offset.zero;
   final nativeScrollReads = <String>[];
@@ -169,13 +172,18 @@ class _Controller extends PlatformInAppWebViewController {
       completionQueries.add(source);
       return [title, loading ? 'loading' : 'complete'];
     }
+    if (source.contains("window.addEventListener('resize', measure)")) {
+      fitScripts.add(source);
+      return null;
+    }
     scripts.add(source);
+    if (source.contains('svg.getScreenCTM()')) return svgHit;
     if (source == epubSinglePageFitScript) return fitResult;
     if (source == epubPageInspectionSynchronousScript) {
       expectSync(source, isNot(contains('await')));
       return {'clientWidth': 400, 'clientHeight': 700, 'fontsReady': true};
     }
-    if (source.startsWith('(function(){\nconst v=')) {
+    if (source.contains("const a=e&&e.closest(")) {
       return readHit == null ? hitAddress : readHit!.future;
     }
     if (source.startsWith('[')) {
@@ -238,7 +246,9 @@ class _Headless extends PlatformHeadlessInAppWebView {
 }
 
 class _View extends PlatformInAppWebViewWidget {
-  _View(super.params) : super.implementation();
+  _View(super.params, {required this.probePointer}) : super.implementation();
+  final bool probePointer;
+  int pointerDowns = 0;
   bool attached = false;
   final _inlineController = _Controller();
   _Controller get controller => params.headlessWebView is _Headless
@@ -263,7 +273,17 @@ class _View extends PlatformInAppWebViewWidget {
         params.onWebViewCreated!(wrapped);
       });
     }
-    return const SizedBox.expand();
+    if (!probePointer) return const SizedBox.expand();
+    return Focus(
+      autofocus: true,
+      debugLabel: 'mock-windows-webview',
+      child: Listener(
+        key: const ValueKey('mock-windows-webview'),
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => pointerDowns++,
+        child: const SizedBox.expand(),
+      ),
+    );
   }
 
   @override
@@ -302,6 +322,7 @@ class _Platform extends InAppWebViewPlatform {
   final heads = <_Headless>[];
   final views = <_View>[];
   bool failCreation = false, environmentClosed = false;
+  bool probePointer = false;
   String? runtime = '123.0', dataFolder;
   int environments = 0;
   Completer<void>? gate;
@@ -318,7 +339,7 @@ class _Platform extends InAppWebViewPlatform {
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
-    final view = _View(params);
+    final view = _View(params, probePointer: probePointer);
     views.add(view);
     return view;
   }
@@ -559,7 +580,7 @@ void main() {
     expect(platform.heads.length, greaterThanOrEqualTo(minHeads));
   }
 
-  for (final os in ['android', 'ios', 'windows']) {
+  for (final os in ['android', 'ios', 'macos', 'windows']) {
     testWidgets('HTML links consume taps and cancel native navigation on $os', (
       tester,
     ) async {
@@ -613,7 +634,12 @@ void main() {
       expect(native.params.initialData!.data, contains("script-src 'none'"));
       controller.hitAddress = epubLinkAddress(0);
       await tester.tapAt(const Offset(30, 200));
-      expect(await navigate(epubLinkAddress(0)), NavigationActionPolicy.CANCEL);
+      if (os != 'windows') {
+        expect(
+          await navigate(epubLinkAddress(0)),
+          NavigationActionPolicy.CANCEL,
+        );
+      }
       await tester.pumpAndSettle();
       expect(followed.single, same(links.first));
       expect([previous, center, next], [0, 0, 0]);
@@ -673,6 +699,120 @@ void main() {
     });
   }
 
+  testWidgets(
+    'Windows authored page keeps reader focus, toolbar dismissal and page turns',
+    (tester) async {
+      platform.probePointer = true;
+      tester.view
+        ..physicalSize = const Size(1200, 800)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repository = ContractNovelRepository(ContractSource());
+      final session = ReaderController(
+        repository: repository,
+        chapter: contractChapter,
+      )..pagePresentation = document;
+      final preferences = ReaderPreferences(null)
+        ..value = ReaderSettings(controlsHintSeen: true);
+      final turns = <int>[];
+      await tester.pumpWidget(
+        EpubWebViewHost(
+          userDataDirectory: temp,
+          operatingSystem: 'windows',
+          child: ShioriApp(
+            routes: AppRoutes(
+              home: (_) => ReaderContentView(
+                content: contractContent('Title page'),
+                session: session,
+                preferences: preferences,
+                onBoundary: turns.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await pumpReaderHost(tester);
+      final view = platform.views.single;
+      view.finish();
+      await tester.pumpAndSettle();
+      final web = find.byKey(const ValueKey('mock-windows-webview'));
+      final center = tester.getCenter(web);
+      expect(tester.getSize(web).width, 680);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReaderTopBar), findsOneWidget);
+      await tester.tapAt(center, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReaderTopBar), findsNothing);
+      expect(turns, isEmpty);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'reader-page');
+
+      // The whole reading surface turns, including paper outside the texture.
+      await tester.tapAt(
+        Offset(1150, center.dy),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.dragFrom(
+        center,
+        const Offset(-100, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(turns, [1, 1, 1]);
+      expect(view.pointerDowns, 0);
+
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: center,
+          kind: PointerDeviceKind.mouse,
+          scrollDelta: const Offset(0, 120),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(view.controller.scripts.last, contains('const dx=0.0,dy=120.0'));
+      expect(view.controller.scripts.last, contains('window.scrollBy'));
+      expect(turns, [1, 1, 1]);
+      expect(platform.views.single, same(view));
+      expect(view.controller.fitScripts.single, epubWidthFitScript(1));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: center,
+          kind: PointerDeviceKind.mouse,
+          scrollDelta: const Offset(0, -120),
+        ),
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(
+        view.controller.scripts.last,
+        startsWith('window.__shioriEpubZoom(1.1,'),
+      );
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: center,
+          kind: PointerDeviceKind.mouse,
+          scrollDelta: const Offset(0, 120),
+        ),
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(view.controller.scripts.last, contains('const dx=120.0,dy=0.0'));
+      expect(turns, [1, 1, 1]);
+
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+      preferences.dispose();
+      await repository.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets('late or failed HTML hit queries cannot tap another document', (
     tester,
   ) async {
@@ -702,6 +842,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(previous + center + next, 0);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a zoomed Windows SVG link uses the current viewport', (
+    tester,
+  ) async {
+    final source = svgLinksParser();
+    final book = source.parse().content;
+    final chapter = book.chapters.first;
+    final links = book.links
+        .where((link) => link.source == chapter.key && link.region != null)
+        .toList();
+    final selected = <LocalContentLink>[];
+    await tester.pumpWidget(
+      page(
+        os: 'windows',
+        html: source.presentations[chapter.key.chapterId]!,
+        links: links,
+        onLink: selected.add,
+        prepareArtwork: (html, _) async => html,
+      ),
+    );
+    await pumpReaderHost(tester);
+    final view = platform.views.single;
+    view.finish();
+    await tester.pumpAndSettle();
+
+    const point = Offset(760, 240);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendEventToBinding(
+      const PointerScrollEvent(
+        position: point,
+        kind: PointerDeviceKind.mouse,
+        scrollDelta: Offset(0, -120),
+      ),
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    final link = links.first, region = links.first.region!;
+    view.controller.svgHit = [
+      (region.left + region.right) / 2,
+      (region.top + region.bottom) / 2,
+    ];
+    await tester.tapAt(point, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(selected, [link]);
+    expect(next, 0);
+    expect(view.controller.scripts.last, contains('svg.getScreenCTM()'));
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('backgrounding retires HTML hit queries after resume', (
@@ -1516,11 +1704,12 @@ void main() {
       await tester.pump();
       final head = platform.heads.single;
       final settings = head.params.initialSettings!;
-      expect(settings.javaScriptEnabled, isFalse);
+      expect(settings.javaScriptEnabled, isTrue);
       expect(settings.blockNetworkLoads, isTrue);
       expect(settings.allowFileAccess, isFalse);
       expect(settings.disallowOverScroll, isTrue);
       final html = head.params.initialData!.data;
+      expect(html, contains("script-src 'none'"));
       expect(html, contains('scrollbar-width:none'));
       expect(html, contains('::-webkit-scrollbar{display:none;}'));
       expect(html, isNot(contains('overflow:hidden')));
@@ -1734,7 +1923,7 @@ void main() {
       expect(failed, 0);
       expect(
         platform.heads.last.params.initialSettings!.javaScriptEnabled,
-        isFalse,
+        os == 'android',
       );
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
@@ -2159,6 +2348,7 @@ void main() {
         'window.scrollTo(12.5, 650.25)',
         'window.scrollTo(12.5, 650.25)',
       ]);
+      expect(controller.fitScripts, hasLength(3));
       expect(platform.views.single, same(view));
       expect(view.params.initialSettings!.javaScriptEnabled, isFalse);
       // The next settled theme change must capture the user's new position.
