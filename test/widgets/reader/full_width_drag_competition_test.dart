@@ -200,7 +200,12 @@ void main() {
                 ],
               )
             else
-              ImageBlock(media: picture, width: 100, height: 160),
+              ImageBlock(
+                media: picture,
+                width: 100,
+                height: 160,
+                sizing: ImageSizing(role: ImageRole.page),
+              ),
             for (var i = 0; i < 40; i++)
               ParagraphBlock(text: 'After image $i ${'synthetic text ' * 20}'),
           ],

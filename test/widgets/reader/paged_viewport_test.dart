@@ -229,10 +229,10 @@ void main() {
     await tester.pumpWidget(view(180));
     await tester.pumpAndSettle();
     expect(controller.capture()!.blockIndex, 0);
-    await tester.pumpWidget(view(426));
+    await tester.pumpWidget(view(560));
     await tester.pumpAndSettle();
     expect(controller.capture()!.blockIndex, 1);
-    await tester.pumpWidget(view(426));
+    await tester.pumpWidget(view(560));
     await tester.pumpAndSettle();
     expect(controller.capture()!.blockIndex, 1);
 
@@ -240,7 +240,7 @@ void main() {
     await tester.pumpAndSettle();
     await turn;
     expect(controller.capture()!.blockIndex, 0);
-    await tester.pumpWidget(view(430));
+    await tester.pumpWidget(view(564));
     await tester.pumpAndSettle();
     expect(controller.capture()!.blockIndex, 0);
   });
