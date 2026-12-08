@@ -205,13 +205,22 @@ class _CatalogViewState extends State<CatalogView> {
     Widget buildRow(BuildContext context, int index) {
       final row = rows[index];
       if (row is Volume) {
+        final collapsed = _collapsed.contains(row.groupId);
+        final afterVolume = index > 0 && rows[index - 1] is Volume;
         return Padding(
-          padding: EdgeInsets.only(top: index == 0 ? 0 : 12),
+          padding: EdgeInsets.only(
+            top: index == 0
+                ? 0
+                : afterVolume
+                ? ShioriSpace.small
+                : ShioriSpace.item,
+            bottom: collapsed ? 0 : ShioriSpace.small - BookListItem.gap,
+          ),
           child: Material(
             color: Theme.of(
               context,
             ).colorScheme.onSurface.withValues(alpha: .05),
-            borderRadius: BorderRadius.circular(ShioriShape.cover),
+            borderRadius: BorderRadius.circular(ShioriShape.control),
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(
@@ -259,6 +268,7 @@ class _CatalogViewState extends State<CatalogView> {
       }
       final chapter = row as Chapter;
       final selected = chapter.key == (_selected ?? widget.current);
+      final isVolumeEnd = index == rows.length - 1 || rows[index + 1] is Volume;
       final ordinalLabel = '${ordinals[chapter.key]}'.padLeft(2, '0');
       return Padding(
         padding: EdgeInsets.only(top: index == 0 ? 0 : ShioriSpace.tight / 2),
@@ -266,6 +276,7 @@ class _CatalogViewState extends State<CatalogView> {
           key: ValueKey(chapter.key),
           minHeight: 0,
           selected: selected,
+          showDivider: !isVolumeEnd,
           backgroundColor: Colors.transparent,
           onTap: () {
             setState(() => _selected = chapter.key);

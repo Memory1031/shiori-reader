@@ -111,6 +111,7 @@ class BookListItem extends StatefulWidget {
     this.selected,
     this.selectionLabel,
     this.backgroundColor,
+    this.showDivider = true,
   });
   final Widget child;
   final VoidCallback? onTap, onLongPress;
@@ -122,6 +123,7 @@ class BookListItem extends StatefulWidget {
   final bool? selected;
   final String? selectionLabel;
   final Color? backgroundColor;
+  final bool showDivider;
 
   static const inset = ShioriSpace.medium;
 
@@ -214,7 +216,7 @@ class _BookListItemState extends State<BookListItem> {
                     // The hairline yields to the tint so a highlighted row reads
                     // as one surface.
                     bottom: BorderSide(
-                      color: active || selected
+                      color: !widget.showDivider || active || selected
                           ? Colors.transparent
                           : colors.outlineVariant.withValues(alpha: .45),
                     ),
