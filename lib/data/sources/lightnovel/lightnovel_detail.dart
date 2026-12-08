@@ -92,15 +92,24 @@ final class LightNovelDetail {
 }
 
 /// Decode HTML once; resulting text is never interpreted as markup again.
-String plainDetailText(String input) {
-  final fragment = html.parseFragment(input);
+String plainDetailText(String input) =>
+    plainDetailNode(html.parseFragment(input));
+
+String plainDetailNode(
+  Node root, {
+  bool Function(Element)? excluded,
+  bool inheritedVisible = true,
+  bool Function(Element, bool)? visibility,
+}) {
   final buffer = StringBuffer();
-  void visit(Node node) {
+  void visit(Node node, bool visible) {
     if (node is Text) {
-      buffer.write(node.data);
+      if (visible) buffer.write(node.data);
       return;
     }
     if (node is Element) {
+      if (excluded?.call(node) == true) return;
+      visible = visibility?.call(node, visible) ?? visible;
       if ({
         'script',
         'style',
@@ -112,29 +121,31 @@ String plainDetailText(String input) {
       }.contains(node.localName)) {
         return;
       }
-      if ({
-        'p',
-        'div',
-        'br',
-        'li',
-        'section',
-        'h1',
-        'h2',
-        'h3',
-      }.contains(node.localName)) {
+      if (visible &&
+          {
+            'p',
+            'div',
+            'br',
+            'li',
+            'section',
+            'h1',
+            'h2',
+            'h3',
+          }.contains(node.localName)) {
         buffer.write('\n');
       }
     }
     for (final child in node.nodes) {
-      visit(child);
+      visit(child, visible);
     }
-    if (node is Element &&
+    if (visible &&
+        node is Element &&
         {'p', 'div', 'li', 'section'}.contains(node.localName)) {
       buffer.write('\n');
     }
   }
 
-  visit(fragment);
+  visit(root, inheritedVisible);
   return buffer
       .toString()
       .replaceAll(RegExp(r'[ \t\r\f]+'), ' ')

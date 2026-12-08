@@ -3,6 +3,7 @@ import '../../domain/contracts/local_book_decoder.dart';
 import '../../domain/contracts/local_books.dart';
 import '../../domain/contracts/cancellation.dart';
 import '../../domain/models/models.dart';
+import '../parser_versions.dart' show localBookParserVersion;
 import 'epub/epub_parser.dart';
 import 'epub/epub_diagnostics.dart';
 import 'local_guard.dart';
@@ -19,7 +20,7 @@ abstract interface class EpubPresentationSession {
 class BookDecoder implements LocalBookDecoder {
   const BookDecoder({this.epubDiagnostics});
   final EpubDiagnosticSlot? epubDiagnostics;
-  static const parserVersion = 38;
+  static const parserVersion = localBookParserVersion;
   static const maxTxtBytes = LocalBookInputLimits.maxTxtBytes;
   static const maxEpubBytes = LocalBookInputLimits.maxEpubBytes;
   @override

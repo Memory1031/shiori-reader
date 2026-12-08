@@ -131,10 +131,13 @@ Widget reader(
 
 void main() {
   test(
-    'semantic resolver handles revisions, occurrence identity, corrupt index and stale pixel hints',
+    'local resolver handles revisions, occurrence identity, corrupt index and stale pixel hints',
     () {
       final old = ChapterContent(
-        key: fixtureChapterKey(FixtureScenario.typography),
+        key: ChapterKey(
+          novelKey: LocalBookIdentity.book('a' * 64),
+          chapterId: 'one',
+        ),
         title: 'old',
         blocks: [
           ParagraphBlock(text: 'same'),

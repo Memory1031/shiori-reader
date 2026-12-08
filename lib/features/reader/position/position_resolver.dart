@@ -1,4 +1,5 @@
 import '../../../domain/models/models.dart';
+import '../../../domain/contracts/local_books.dart';
 
 /// Convert a parsed fragment's code-point offset to the reader's position unit.
 double readerTargetFraction(ContentBlock block, int? offset) {
@@ -34,7 +35,8 @@ int readerCharacterOffset(double fraction, int total) {
       : content.blocks.indexWhere((b) => b.blockKey == saved.blockKey);
   if (block >= 0 &&
       saved.contentRevision != content.contentRevision &&
-      content.previousRevision != null &&
+      (content.previousRevision != null ||
+          content.key.novelKey.sourceId != LocalBookIdentity.sourceId) &&
       (content.previousRevision != saved.contentRevision ||
           content.ambiguousDigests.contains('*') ||
           content.ambiguousDigests.contains(

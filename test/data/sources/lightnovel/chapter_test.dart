@@ -2,8 +2,14 @@ import 'dart:convert';
 import 'package:shiori/domain/bookmark_position.dart';
 import 'package:shiori/features/reader/position/position_resolver.dart';
 import 'package:shiori/features/reader/viewport/block_style.dart';
-import 'package:flutter/material.dart' show TextStyle, TextScaler;
+import 'package:flutter/material.dart'
+    show TextStyle, TextScaler, TextAlign, TextDirection, Size;
 import 'dart:io';
+import 'package:shiori/features/reader/reader_image.dart';
+import 'package:shiori/data/local/database/user_database.dart'
+    show UserDatabase;
+import 'package:shiori/data/repositories/library_repository.dart';
+import 'package:shiori/data/local/library_rows.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/local/database/cache_database.dart';
@@ -58,6 +64,167 @@ void main() {
       (await source.getChapter(key, cancellation: token)
               as Success<ChapterContent>)
           .value;
+  ChapterContent localChapter(String body) {
+    final files = epubFiles();
+    files['OPS/text/a.xhtml'] = utf8.encode('<html><body>$body</body></html>');
+    return epub.parse(files).content.chapters.first;
+  }
+
+  test(
+    'hanging indent preserves the empty online paragraph without decorating it',
+    () async {
+      data['body_snapshot']['body_html'] =
+          '<style>p{margin-left:2em;text-indent:-2em}</style><p>甲</p><p></p><p>乙</p>';
+      final blocks = (await load()).blocks.cast<ParagraphBlock>();
+      expect(blocks.map((b) => b.text), ['甲', '', '乙']);
+      expect(blocks.map((b) => b.hangingIndentEm), [2, null, 2]);
+    },
+  );
+
+  test(
+    'container text retains its own frame and explicit start wins over heading defaults',
+    () async {
+      const body =
+          '<h4 style="text-align:left">标题</h4><main style="text-align:center;border:1px solid red">甲</main><p>乙</p>';
+      data['body_snapshot']['body_html'] = body;
+      for (final chapter in [await load(), localChapter(body)]) {
+        final heading = chapter.blocks.first as HeadingBlock;
+        expect(heading.authoredAlignment, ParagraphAlignment.start);
+        expect(
+          readerBlockAlign(heading, chapter: chapter.key),
+          TextAlign.start,
+        );
+        final p = chapter.blocks[1] as ParagraphBlock;
+        expect(p.text, '甲');
+        expect(p.effectiveAlignment, ParagraphAlignment.center);
+        expect(p.box?.borders?.top?.color, 0xffff0000);
+        expect(chapter.blocks[2].box, isNull);
+      }
+      for (final declaration in [' style="text-align:left"', '']) {
+        final h = '<h2$declaration>标题</h2><p>正文</p>';
+        data['body_snapshot']['body_html'] = h;
+        for (final c in [await load(), localChapter(h)]) {
+          expect(
+            readerBlockAlign(c.blocks.first, chapter: c.key),
+            declaration.isEmpty ? TextAlign.center : TextAlign.start,
+          );
+        }
+      }
+    },
+  );
+
+  test(
+    'styled image combines HTML width with CSS height in actual column geometry',
+    () async {
+      const body =
+          '<style>img{height:50px}</style><img width="100" src="SRC"/>';
+      data['body_snapshot']['body_html'] = body.replaceFirst(
+        'SRC',
+        '/img/image.png',
+      );
+      for (final c in [
+        await load(),
+        localChapter(
+          body.replaceFirst('SRC', '../images/%E6%98%9F%20%E7%A9%BA.png'),
+        ),
+      ]) {
+        final image = c.blocks.single as ImageBlock;
+        expect(
+          readerImageForColumn(
+            image,
+            width: 400,
+            height: 600,
+            style: const TextStyle(fontSize: 20),
+            scaler: TextScaler.noScaling,
+            direction: TextDirection.ltr,
+            content: c,
+            blockIndex: 0,
+            knownSize: const Size.square(200),
+          ).size,
+          const Size(100, 50),
+        );
+      }
+    },
+  );
+
+  test(
+    'captions honor hidden subtrees and visible descendants in the original DOM',
+    () async {
+      data['body_snapshot']['body_html'] =
+          '<style>.hide{display:none}.invisible{visibility:hidden}</style>'
+          '<figure><img src="/a.png"><figcaption class="hide">隐藏图注</figcaption></figure>'
+          '<figure><img src="/b.png"><figcaption>甲<span class="hide">不显示</span><br>乙<span class="invisible">也不显示<b style="visibility:visible">丙</b></span></figcaption></figure>';
+      expect(
+        (await load()).blocks.whereType<ImageBlock>().map((b) => b.caption),
+        [null, '甲\n乙丙'],
+      );
+    },
+  );
+
+  test(
+    'evicting chapter cache keeps saved progress but never verifies a reused occurrence',
+    () async {
+      final db = CacheDatabase(NativeDatabase.memory()),
+          users = UserDatabase(NativeDatabase.memory());
+      final library = LocalLibraryRepository(users);
+      final repo = DefaultNovelRepository(
+        sources: SourceRegistry([source]),
+        records: NovelRecordStore(db),
+      );
+      addTearDown(() async {
+        await repo.close();
+        await db.close();
+        await users.close();
+      });
+      Future<ChapterContent> read(ReadMode mode) async =>
+          (await repo.loadChapter(key, mode: mode, cancellation: token)
+                  as Success<LoadResult<ChapterContent>>)
+              .value
+              .value;
+      const body = '<p class="first">甲</p><p>乙</p><p>甲</p>';
+      data['body_snapshot']['body_html'] = body;
+      final old = await read(ReadMode.cacheFirst);
+      final saved = ReaderPosition(
+        contentRevision: old.contentRevision,
+        blockKey: old.blocks.first.blockKey,
+        blockIndex: 0,
+        blockFraction: 0,
+        chapterFraction: 0,
+      );
+      await writeProgressRow(
+        users,
+        ReadingProgress(
+          snapshot: NovelSummary(key: key.novelKey, title: 'Book'),
+          chapterKey: key,
+          chapterOrdinalSnapshot: 0,
+          catalogRevision: 'catalog',
+          position: saved,
+          completed: false,
+          lastReadAt: DateTime.utc(2026),
+        ),
+        DateTime.utc(2026),
+      );
+      await db.customStatement('DELETE FROM chapter_cache');
+      data['body_snapshot']['body_html'] =
+          '<style>.first{display:none}</style>$body';
+      await read(ReadMode.cacheFirst);
+      final fresh = await read(ReadMode.cacheOnly);
+      expect(fresh.blocks.last.blockKey, saved.blockKey);
+      final retained =
+          (await library.getProgress(key.novelKey, cancellation: token)
+                  as Success<ReadingProgress?>)
+              .value!
+              .position;
+      expect(retained, saved);
+      final result = resolveReaderPosition(fresh, retained);
+      expect(result.usedFallback, isTrue);
+      expect(result.position.blockIndex, 0);
+      expect(
+        resolveReaderPosition(fresh, result.position).usedFallback,
+        isFalse,
+      );
+    },
+  );
   test('EPUB and online adapters agree on common prose semantics', () async {
     const body =
         '<h2>Heading</h2><p>A <span>B</span><br/>C</p><pre>  D\n E  </pre><p>tail</p>';
@@ -196,6 +363,29 @@ void main() {
     },
   );
 
+  test(
+    'a known, unique old block restores precisely across online revisions',
+    () async {
+      data['body_snapshot']['body_html'] = '<p>甲</p><p>乙</p>';
+      final old = await load();
+      data['body_snapshot']['body_html'] = '<p>丙</p><p>甲</p><p>乙</p>';
+      final fresh = (await load()).afterRefresh(old);
+      final cached = ChapterContent.fromJson(
+        jsonDecode(jsonEncode(fresh.toJson())),
+      );
+      final pos = ReaderPosition(
+        contentRevision: old.contentRevision,
+        blockKey: old.blocks.first.blockKey,
+        blockIndex: 0,
+        blockFraction: .5,
+        chapterFraction: .25,
+      );
+      final result = resolveReaderPosition(cached, pos);
+      expect(result.usedFallback, isFalse);
+      expect(result.position.blockIndex, 1);
+      expect(result.position.blockFraction, .5);
+    },
+  );
   test(
     'cached plain single image, capped boxes and hidden repeated anchors',
     () async {

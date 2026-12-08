@@ -2,6 +2,7 @@ import 'package:html/dom.dart' as dom;
 import '../../domain/models/models.dart';
 import 'native_rich_styles.dart';
 import 'native_page_rules.dart';
+import 'native_paragraph_layout.dart';
 import 'prose_semantics.dart';
 
 ParagraphAlignment? nativeAlignment(String? css) => switch (css) {
@@ -53,6 +54,15 @@ class NativeProseLayout {
   final dom.Document doc;
   final Map<dom.Element, Map<String, String>> styles;
   final Map<dom.Element, EpubRichStyle> richStyles;
+  ({double? hanging, dom.Element? label}) paragraphFlow(
+    dom.Element? owner,
+    String text,
+    int? heading,
+    Iterable<dom.Element> floats,
+  ) => text.isEmpty || heading != null
+      ? (hanging: null, label: null)
+      : epubParagraphLayout(owner, styles, floats, richStyles);
+
   String? rubyAnnotation(dom.Element rt, bool inheritedVisible) {
     if (rt.attributes.containsKey('hidden') ||
         styles[rt]?['display'] == 'none') {

@@ -119,23 +119,6 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
   String? Function(String base, String href)? resolveAsset,
 }) {
   final values = <dom.Element, Map<String, String>>{};
-  // HTML dimensions are presentation hints. CSS, including auto, overrides
-  // them; neither source changes the raster's intrinsic dimensions.
-  for (final image in doc.querySelectorAll('img')) {
-    for (final name in ['width', 'height']) {
-      final value = image.attributes[name]?.trim();
-      // Online HTML width/height integers are already stored on ImageBlock.
-      // Do not turn an otherwise unstyled single-image chapter into a flow image.
-      if (integerImageHintsInBlock && int.tryParse(value ?? '') != null) {
-        continue;
-      }
-      if (value != null &&
-          RegExp(r'^\d+(?:\.\d+)?%?$').hasMatch(value) &&
-          epubLayoutLength(value) != null) {
-        (values[image] ??= {})[name] = value;
-      }
-    }
-  }
   final important = <dom.Element, Set<String>>{};
   final rules = <(String, String, int)>[];
   final sources = trace == null && resolveAsset == null
@@ -531,6 +514,32 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
         if (!trace.collecting) break;
       }
       if (!trace!.collecting) break;
+    }
+  }
+  // HTML dimensions are presentation hints. CSS, including auto, overrides
+  // them; neither source changes the raster's intrinsic dimensions.
+  for (final image in doc.querySelectorAll('img')) {
+    bool hasAuthorStyle = false;
+    for (dom.Element? e = image; e != null; e = e.parent) {
+      if (values.containsKey(e)) {
+        hasAuthorStyle = true;
+        break;
+      }
+    }
+    for (final name in ['width', 'height']) {
+      final value = image.attributes[name]?.trim();
+      // Online HTML width/height integers are already stored on ImageBlock.
+      // Do not turn an otherwise unstyled single-image chapter into a flow image.
+      if (integerImageHintsInBlock &&
+          !hasAuthorStyle &&
+          int.tryParse(value ?? '') != null) {
+        continue;
+      }
+      if (value != null &&
+          RegExp(r'^\d+(?:\.\d+)?%?$').hasMatch(value) &&
+          epubLayoutLength(value) != null) {
+        (values[image] ??= {}).putIfAbsent(name, () => value);
+      }
     }
   }
   return values;

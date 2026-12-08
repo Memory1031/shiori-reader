@@ -893,7 +893,7 @@ final class ChapterContent extends ValueModel {
         }
       }
     }
-    if (duplicates.isEmpty) return this;
+    // Even an empty set is evidence: both revisions were available.
     return _withRecovery(old.contentRevision, duplicates);
   }
 

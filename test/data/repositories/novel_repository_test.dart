@@ -243,7 +243,7 @@ void main() {
             cancellation: token,
           ),
         ).value,
-        contractContent('updated'),
+        contractContent('updated').afterRefresh(original),
       );
     },
   );
@@ -468,7 +468,7 @@ void main() {
         value(
           await records.readChapter(contractChapter, cancellation: token),
         )!.value,
-        contractContent('new'),
+        contractContent('new').afterRefresh(first.value),
       );
     },
   );

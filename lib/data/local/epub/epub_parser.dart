@@ -1356,14 +1356,12 @@ class EpubParser {
         }
       }
       stackSpans.clear();
-      final flow = value.isEmpty || heading != null
-          ? (hanging: null, label: null)
-          : epubParagraphLayout(
-              paragraphOwner,
-              styles,
-              floatSpans.keys,
-              richStyles,
-            );
+      final flow = native.paragraphFlow(
+        paragraphOwner,
+        value,
+        heading,
+        floatSpans.keys,
+      );
       final labelRange = floatSpans[flow.label];
       final labelStart = labelRange == null
           ? null
@@ -1569,6 +1567,7 @@ class EpubParser {
         },
         background: background(paragraphOwner),
       );
+      final alignment = native.alignment(paragraphOwner);
       blocks.add(
         heading == null
             ? ParagraphBlock(
@@ -1584,9 +1583,7 @@ class EpubParser {
                 box: native.box,
                 layout: localLayout,
                 text: value,
-                alignment:
-                    native.alignment(paragraphOwner) ??
-                    ParagraphAlignment.start,
+                alignment: alignment ?? ParagraphAlignment.start,
                 leadingIndent: native.indent(paragraphOwner) ?? 0,
               )
             : HeadingBlock(
@@ -1600,9 +1597,10 @@ class EpubParser {
                 layout: localLayout,
                 text: value,
                 level: heading,
-                alignment:
-                    native.alignment(paragraphOwner) ??
-                    ParagraphAlignment.start,
+                authoredAlignment: alignment == ParagraphAlignment.start
+                    ? alignment
+                    : null,
+                alignment: alignment ?? ParagraphAlignment.start,
               ),
       );
       trace?.record(
@@ -2182,11 +2180,16 @@ class EpubParser {
           b is ParagraphBlock && b.text.trim().isNotEmpty,
     )) {
       for (var i = 0; i < blocks.length; i++) {
-        if (blocks[i] case HeadingBlock(:final text, :final alignment)) {
+        if (blocks[i] case HeadingBlock(
+          :final text,
+          :final alignment,
+          :final authoredAlignment,
+        )) {
           blocks[i] = ParagraphBlock(
             hasAuthoredFontSize: blocks[i].hasAuthoredFontSize,
             text: text,
             alignment: alignment,
+            authoredAlignment: authoredAlignment,
             inlineImages: blocks[i].inlineImages,
             inlineRuby: blocks[i].inlineRuby,
             inlineStacks: blocks[i].inlineStacks,
@@ -2232,6 +2235,7 @@ class EpubParser {
           hasAuthoredFontSize: opening.hasAuthoredFontSize,
           text: text,
           level: 2,
+          authoredAlignment: opening.authoredAlignment,
           alignment: alignment,
           inlineImages: opening.inlineImages,
           inlineRuby: opening.inlineRuby,

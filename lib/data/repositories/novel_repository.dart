@@ -6,11 +6,12 @@ import '../../shared/app_logger.dart';
 import '../local/novel_record_store.dart';
 import '../local/database/cache_database.dart';
 import '../cache/cache_policy.dart';
+import '../parser_versions.dart' show onlineChapterParserVersion;
 import '../sources/source_registry.dart';
 
-/// Explicit composition for an already-owned cache database and Source registry.
-const onlineChapterParserVersion = 3;
+export '../parser_versions.dart' show onlineChapterParserVersion;
 
+/// Explicit composition for an already-owned cache database and Source registry.
 DefaultNovelRepository createNovelRepository({
   required SourceRegistry sources,
   required CacheDatabase cache,

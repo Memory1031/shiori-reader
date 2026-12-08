@@ -200,12 +200,7 @@ final class _Body {
     }
     final alignment = layout.alignment(owner);
     final size = layout.richStyles[owner]?.hasFontSize ?? false;
-    final flow = epubParagraphLayout(
-      owner,
-      layout.styles,
-      floatSpans.keys,
-      layout.richStyles,
-    );
+    final flow = layout.paragraphFlow(owner, value, heading, floatSpans.keys);
     final offsets = floatSpans[flow.label];
     final labelStart = offsets == null
         ? null
@@ -276,17 +271,11 @@ final class _Body {
       return;
     }
     final css = layout.styles[node];
-    if (node.attributes.containsKey('hidden') || css?['display'] == 'none') {
-      return;
-    }
+    if (_excluded(node)) return;
     final previousVisible = visible,
         previousWhitespace = whitespace,
         previousStyle = active;
-    visible = switch (css?['visibility']) {
-      'hidden' || 'collapse' => false,
-      'visible' || 'initial' => true,
-      _ => visible,
-    };
+    visible = _visible(node, visible);
     active = layout.richStyles[node] ?? const EpubRichStyle();
     whitespace = proseWhiteSpace(
       css?['white-space'],
@@ -295,16 +284,6 @@ final class _Body {
     final boxBlock =
         NativeProseLayout.containers.contains(node.localName) ||
         NativeProseLayout.paragraphs.contains(node.localName);
-    final block = const {
-      'p',
-      'div',
-      'section',
-      'article',
-      'li',
-      'blockquote',
-      'figure',
-      'pre',
-    }.contains(node.localName);
     final scope = layout.enter(
       node,
       flush: flush,
@@ -318,7 +297,7 @@ final class _Body {
     final oldFloat = activeFloat;
     if (!{null, 'none', 'initial'}.contains(css?['float'])) activeFloat = node;
     try {
-      element(node, depth, block);
+      element(node, depth, boxBlock);
     } finally {
       activeFloat = oldFloat;
       layout.finishBreak(scope, flush, () => blocks.length);
@@ -327,6 +306,34 @@ final class _Body {
       whitespace = previousWhitespace;
       active = previousStyle;
     }
+  }
+
+  bool _excluded(Element node) =>
+      node.attributes.containsKey('hidden') ||
+      layout.styles[node]?['display'] == 'none';
+  bool _visible(Element node, bool parent) =>
+      switch (layout.styles[node]?['visibility']) {
+        'hidden' || 'collapse' => false,
+        'visible' || 'initial' => true,
+        _ => parent,
+      };
+
+  String? _caption(Element caption) {
+    for (var parent = caption.parent; parent != null; parent = parent.parent) {
+      if (_excluded(parent)) return null;
+    }
+    final inherited = epubInheritedProperty(
+      caption.parent,
+      layout.styles,
+      'visibility',
+    );
+    final value = plainDetailNode(
+      caption,
+      excluded: _excluded,
+      inheritedVisible: !{'hidden', 'collapse'}.contains(inherited),
+      visibility: _visible,
+    );
+    return value.isEmpty ? null : value;
   }
 
   void element(Element node, int depth, bool boundary) {
@@ -403,7 +410,7 @@ final class _Body {
           width: dimension('width'),
           height: dimension('height'),
           alt: node.attributes['alt'],
-          caption: caption == null ? null : plainDetailText(caption.innerHtml),
+          caption: caption == null ? null : _caption(caption),
         ),
       );
       layout.imageBoundary(node, 'break-after', blocks.length);
