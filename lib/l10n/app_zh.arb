@@ -572,6 +572,7 @@
   "bookProgressPercent": "阅读进度 {percent}%",
   "readerChapterPercent": "本章 {percent}%",
   "readerReadingProgress": "阅读进度",
+  "readerBookProgress": "全书进度",
   "readerBackToShelf": "返回书架",
   "readerViewCatalog": "查看目录",
   "readerRestart": "重新阅读",

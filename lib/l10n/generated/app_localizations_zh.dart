@@ -1138,6 +1138,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerReadingProgress => '阅读进度';
 
   @override
+  String get readerBookProgress => '全书进度';
+
+  @override
   String get readerBackToShelf => '返回书架';
 
   @override

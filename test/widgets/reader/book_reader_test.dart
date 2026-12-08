@@ -272,8 +272,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<TextButton>(
-              find.widgetWithText(TextButton, 'Previous chapter'),
+            .widget<ButtonStyleButton>(
+              find.ancestor(
+                of: find.text('Previous chapter'),
+                matching: find.bySubtype<ButtonStyleButton>(),
+              ),
             )
             .onPressed,
         isNull,

@@ -1262,6 +1262,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readerReadingProgress => 'Reading progress';
 
   @override
+  String get readerBookProgress => 'Book progress';
+
+  @override
   String get readerBackToShelf => 'Back to bookshelf';
 
   @override

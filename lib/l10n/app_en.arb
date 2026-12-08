@@ -572,6 +572,7 @@
   "bookProgressPercent": "Reading progress {percent}%",
   "readerChapterPercent": "Chapter {percent}%",
   "readerReadingProgress": "Reading progress",
+  "readerBookProgress": "Book progress",
   "readerBackToShelf": "Back to bookshelf",
   "readerViewCatalog": "View contents",
   "readerRestart": "Read again",

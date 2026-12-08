@@ -2222,6 +2222,12 @@ abstract class AppLocalizations {
   /// **'Reading progress'**
   String get readerReadingProgress;
 
+  /// No description provided for @readerBookProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Book progress'**
+  String get readerBookProgress;
+
   /// No description provided for @readerBackToShelf.
   ///
   /// In en, this message translates to:
