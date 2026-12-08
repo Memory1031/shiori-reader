@@ -455,12 +455,14 @@ void main() {
       while (images.calls.isEmpty) {
         await Future<void>.delayed(Duration.zero);
       }
+      expect(owner.isPinned(book), isTrue);
       owner.invalidate();
       await settle(engine);
       images.gate!.complete();
       await Future<void>.delayed(Duration.zero);
       expect(images.calls, hasLength(1));
       expect(engine.state.phase, PrefetchPhase.paused);
+      expect(owner.isPinned(book), isFalse);
       expect(images.leases, isEmpty);
       engine.resume();
       await settle(engine);

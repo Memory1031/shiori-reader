@@ -41,7 +41,9 @@ class _CacheScreenState extends State<CacheScreen> {
   AppFailure? _failure;
   bool _busy = false;
   bool get _locked => _busy || widget.openingChapter != null;
+  bool _maintenanceRefresh = false;
   StreamSubscription<PrefetchState>? _subscription;
+  StreamSubscription<void>? _maintenance;
   @override
   void initState() {
     super.initState();
@@ -51,16 +53,24 @@ class _CacheScreenState extends State<CacheScreen> {
         unawaited(_load());
       }
     });
+    if (widget.cache case final CacheMaintenanceUpdates updates) {
+      _maintenance = updates.maintenanceChanges.listen((_) {
+        _maintenanceRefresh = true;
+        _refreshAfterMaintenance();
+      });
+    }
   }
 
   @override
   void dispose() {
     unawaited(_subscription?.cancel());
+    unawaited(_maintenance?.cancel());
     _scroll.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    _maintenanceRefresh = false;
     setState(() => _busy = true);
     final result = await widget.cache.inspect(novel: widget.novel);
     if (!mounted) return;
@@ -74,6 +84,11 @@ class _CacheScreenState extends State<CacheScreen> {
           _failure = failure;
       }
     });
+    _refreshAfterMaintenance();
+  }
+
+  void _refreshAfterMaintenance() {
+    if (mounted && _maintenanceRefresh && !_busy) unawaited(_load());
   }
 
   Future<void> _clear(NovelKey? key) async {
@@ -142,6 +157,7 @@ class _CacheScreenState extends State<CacheScreen> {
         _failure = failure;
         _busy = false;
       });
+      _refreshAfterMaintenance();
       return;
     }
     await _load();
@@ -152,9 +168,6 @@ class _CacheScreenState extends State<CacheScreen> {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final groups = <NovelKey, List<CachedChapter>>{};
-    for (final key in _overview?.books.keys ?? <NovelKey>[]) {
-      groups[key] = [];
-    }
     for (final chapter in _overview?.chapters ?? <CachedChapter>[]) {
       groups.putIfAbsent(chapter.key.novelKey, () => []).add(chapter);
     }
@@ -451,7 +464,7 @@ class _CacheScreenState extends State<CacheScreen> {
         ? storedTitle
         : summary?.title;
     final title = Text(
-      titleText ?? (chapters.isEmpty ? l.cacheUntitled : chapters.first.title),
+      titleText ?? chapters.first.title,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: theme.textTheme.titleSmall,
@@ -460,9 +473,7 @@ class _CacheScreenState extends State<CacheScreen> {
       color: colors.onSurfaceVariant,
     );
     final subtitle = Text(
-      chapters.isEmpty
-          ? l.cacheNoChapters
-          : total == 0
+      total == 0
           ? l.cacheBookNoImages(chapters.length)
           : l.cacheBookImages(chapters.length, saved, total),
       style: muted,
@@ -522,104 +533,89 @@ class _CacheScreenState extends State<CacheScreen> {
       enabled: !_locked,
       onClear: () => _clear(key),
       mobileMenu: mobileMenu,
-      builder: (menu) {
-        if (chapters.isEmpty) {
-          return DecoratedBox(
-            key: ValueKey(key),
-            decoration: BoxDecoration(border: rule),
-            child: ListTile(
-              contentPadding: tilePadding,
-              leading: const SizedBox(width: 24),
-              minLeadingWidth: 24,
-              title: heading,
-              trailing: menu,
-            ),
-          );
-        }
-        return DecoratedBox(
-          decoration: BoxDecoration(border: rule),
-          child: Material(
-            type: MaterialType.transparency,
+      builder: (menu) => DecoratedBox(
+        decoration: BoxDecoration(border: rule),
+        child: Material(
+          type: MaterialType.transparency,
 
-            child: ExpansionTile(
-              key: PageStorageKey(key),
-              tilePadding: tilePadding,
-              childrenPadding: const EdgeInsets.fromLTRB(
-                ShioriSpace.small,
-                0,
-                ShioriSpace.small,
-                ShioriSpace.small,
-              ),
-              shape: const Border(),
-              collapsedShape: const Border(),
-              backgroundColor: colors.surface,
-              textColor: colors.onSurface,
-              iconColor: colors.onSurfaceVariant,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: heading,
-              trailing: menu,
-              children: [
-                Divider(
-                  height: 1,
-                  color: colors.outlineVariant.withValues(alpha: .5),
-                ),
-                // Chapter rows highlight as rounded blocks; keep them off the
-                // divider so a hovered row does not butt against it.
-                const SizedBox(height: ShioriSpace.small),
-                for (final chapter in chapters)
-                  ListTile(
-                    key: ValueKey(('cache-chapter', chapter.key)),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: ShioriSpace.small,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(ShioriShape.control),
-                    ),
-                    leading: Icon(
-                      chapter.savedImages < chapter.imageCount
-                          ? Icons.image_not_supported_outlined
-                          : Icons.offline_pin_outlined,
-                      size: 20,
-                      color: chapter.savedImages < chapter.imageCount
-                          ? colors.onSurfaceVariant
-                          : colors.primary,
-                    ),
-                    minLeadingWidth: 20,
-                    title: Text(
-                      chapter.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    subtitle: chapter.imageCount == 0
-                        ? null
-                        : Text(
-                            l.cacheChapterStatus(
-                              chapter.savedImages,
-                              chapter.imageCount,
-                            ),
-                            style: muted,
-                          ),
-                    trailing: widget.openingChapter == chapter.key
-                        ? SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              semanticsLabel: l.loading,
-                            ),
-                          )
-                        : widget.onRead == null
-                        ? null
-                        : const Icon(Icons.chevron_right, size: 18),
-                    onTap: _locked || widget.onRead == null
-                        ? null
-                        : () => widget.onRead!(chapter.key),
-                  ),
-              ],
+          child: ExpansionTile(
+            key: PageStorageKey(key),
+            tilePadding: tilePadding,
+            childrenPadding: const EdgeInsets.fromLTRB(
+              ShioriSpace.small,
+              0,
+              ShioriSpace.small,
+              ShioriSpace.small,
             ),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            backgroundColor: colors.surface,
+            textColor: colors.onSurface,
+            iconColor: colors.onSurfaceVariant,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: heading,
+            trailing: menu,
+            children: [
+              Divider(
+                height: 1,
+                color: colors.outlineVariant.withValues(alpha: .5),
+              ),
+              // Chapter rows highlight as rounded blocks; keep them off the
+              // divider so a hovered row does not butt against it.
+              const SizedBox(height: ShioriSpace.small),
+              for (final chapter in chapters)
+                ListTile(
+                  key: ValueKey(('cache-chapter', chapter.key)),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: ShioriSpace.small,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(ShioriShape.control),
+                  ),
+                  leading: Icon(
+                    chapter.savedImages < chapter.imageCount
+                        ? Icons.image_not_supported_outlined
+                        : Icons.offline_pin_outlined,
+                    size: 20,
+                    color: chapter.savedImages < chapter.imageCount
+                        ? colors.onSurfaceVariant
+                        : colors.primary,
+                  ),
+                  minLeadingWidth: 20,
+                  title: Text(
+                    chapter.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  subtitle: chapter.imageCount == 0
+                      ? null
+                      : Text(
+                          l.cacheChapterStatus(
+                            chapter.savedImages,
+                            chapter.imageCount,
+                          ),
+                          style: muted,
+                        ),
+                  trailing: widget.openingChapter == chapter.key
+                      ? SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: l.loading,
+                          ),
+                        )
+                      : widget.onRead == null
+                      ? null
+                      : const Icon(Icons.chevron_right, size: 18),
+                  onTap: _locked || widget.onRead == null
+                      ? null
+                      : () => widget.onRead!(chapter.key),
+                ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

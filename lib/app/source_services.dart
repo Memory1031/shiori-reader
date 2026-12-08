@@ -29,7 +29,7 @@ final class SourceServices {
     HttpClientAdapter Function()? mediaAdapterFactory,
     Duration sourceInterval = const Duration(milliseconds: 500),
   }) {
-    final diagnostics = logger ?? AppLogger();
+    final diagnostics = _logger = logger ?? AppLogger();
     coordinator = CacheCoordinator();
     _scheduler = RequestScheduler(startInterval: sourceInterval);
     _source = LightNovelSource(
@@ -88,7 +88,12 @@ final class SourceServices {
                 buffer.dispose();
               }
             };
-      cacheManagement = LocalCacheManagement(cache, coordinator, _disk!);
+      cacheManagement = LocalCacheManagement(
+        cache,
+        coordinator,
+        _disk!,
+        users: users,
+      );
       unawaited(_disk!.maintain().catchError((Object _) {}));
     }
     images = _disk ?? _memory;
@@ -100,8 +105,10 @@ final class SourceServices {
         coordinator: coordinator,
       );
       cacheManagement!.prefetch = _prefetch;
+      unawaited(maintainBrowsingCache());
     }
   }
+  late final AppLogger _logger;
   late final RequestScheduler _scheduler;
   late final LightNovelSource _source;
   late final SourceRegistry registry;
@@ -113,9 +120,22 @@ final class SourceServices {
   LocalReadingPrefetch? _prefetch;
   late final ImageRepository images;
   Future<void>? _closing;
+
+  Future<void> maintainBrowsingCache() async {
+    if (_closing != null) return;
+    try {
+      await cacheManagement?.pruneBrowsing();
+    } catch (_) {
+      _logger.local(
+        AppFailure(kind: FailureKind.cache, operation: Operation.libraryWrite),
+      );
+    }
+  }
+
   Future<void> close() => _closing ??= _close();
   Future<void> _close() async {
     await _prefetch?.close();
+    await cacheManagement?.close();
     if (_disk != null) {
       await _disk!.close();
     } else {

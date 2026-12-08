@@ -292,6 +292,7 @@ class _ProductionAppState extends State<ProductionApp>
       unawaited(_closeStores());
     }
     if (state == AppLifecycleState.resumed) {
+      unawaited(_services?.maintainBrowsingCache());
       unawaited(_resumeUpdates());
     }
     if (state == AppLifecycleState.detached) _updates?.cancel();

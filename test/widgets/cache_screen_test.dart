@@ -58,6 +58,13 @@ class Cache implements CacheManagement {
   }
 }
 
+class MaintenanceCache extends Cache implements CacheMaintenanceUpdates {
+  final changes = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get maintenanceChanges => changes.stream;
+}
+
 void main() {
   {
     const lang = 'en';
@@ -149,12 +156,8 @@ void main() {
         await tester.tap(find.text(l.cacheCancel));
         await tester.pumpAndSettle();
         expect(cache.clears, 0);
-        await openBook(metadata);
-        expect(find.text(l.cacheUnnamedBook), findsOneWidget);
-        expect(find.text(l.cacheClearBookCount(0)), findsOneWidget);
+        expect(find.byKey(ValueKey(('cache-book', metadata))), findsNothing);
         expect(find.textContaining('opaque-metadata'), findsNothing);
-        await tester.tap(find.text(l.cacheCancel));
-        await tester.pumpAndSettle();
         await openBook(chapterOnly);
         expect(find.text(l.cacheUnnamedBook), findsOneWidget);
         expect(find.text(l.cacheClearBookCount(1)), findsOneWidget);
@@ -242,10 +245,18 @@ void main() {
   );
 
   testWidgets(
-    'empty list with unlisted resources reports zero without predicting space',
+    'browsing-only books stay hidden but count in the clear confirmation',
     (tester) async {
       final cache = Cache()
-        ..data = CacheOverview(textBytes: 10, imageBytes: 20, chapters: []);
+        ..data = CacheOverview(
+          textBytes: 10,
+          imageBytes: 20,
+          chapters: [],
+          books: {
+            NovelKey(sourceId: SourceId('fixture'), novelId: 'browsing'):
+                'Browsing only',
+          },
+        );
       await tester.pumpWidget(
         ShioriApp(
           locale: const Locale('en'),
@@ -253,10 +264,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Browsing only'), findsNothing);
+      expect(find.text('30 B', findRichText: true), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('cache-clear-all')));
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
-      expect(find.text(l.cacheClearAllCount(0, 0)), findsOneWidget);
+      expect(find.text(l.cacheClearAllCount(1, 0)), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -268,6 +281,34 @@ void main() {
       await tester.tap(find.text(l.cacheCancel));
       await tester.pumpAndSettle();
       expect(cache.clears, 0);
+    },
+  );
+
+  testWidgets(
+    'automatic cleanup refreshes an open list after an in-flight read',
+    (tester) async {
+      final cache = MaintenanceCache();
+      addTearDown(cache.changes.close);
+      final earlier = (await cache.inspect() as Success<CacheOverview>).value;
+      await tester.pumpWidget(
+        ShioriApp(
+          locale: const Locale('en'),
+          routes: AppRoutes(home: (_) => CacheScreen(cache: cache)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture book'), findsOneWidget);
+      final pending = cache.pending = Completer<Result<CacheOverview>>();
+      await tester.tap(find.byKey(const ValueKey('cache-refresh')));
+      await tester.pump();
+      cache.data = CacheOverview(textBytes: 0, imageBytes: 0, chapters: []);
+      cache.changes.add(null);
+      await tester.pump();
+      cache.pending = null;
+      pending.complete(Success(earlier));
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture book'), findsNothing);
+      expect(find.text('No cached chapters yet'), findsOneWidget);
     },
   );
 
@@ -383,7 +424,7 @@ void main() {
   });
 
   testWidgets(
-    'narrow large-text overview distinguishes metadata and text-only books',
+    'narrow large-text overview counts storage but only lists readable books',
     (tester) async {
       tester.view.physicalSize = const Size(320, 900);
       tester.view.devicePixelRatio = 1;
@@ -424,7 +465,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('3.0 MiB', findRichText: true), findsOneWidget);
-      expect(find.text('2 books · 1 chapter'), findsOneWidget);
+      expect(find.text('1 book · 1 chapter'), findsOneWidget);
       // The storage card fills a narrow, large-text screen; scroll to books.
       await tester.scrollUntilVisible(
         find.text('1 chapter · No illustrations'),
@@ -433,20 +474,7 @@ void main() {
       );
       expect(find.text('1 chapter · No illustrations'), findsOneWidget);
       expect(find.text('Text only chapter'), findsNothing);
-      await tester.scrollUntilVisible(
-        find.text('Metadata'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Metadata only'), findsOneWidget);
-      expect(
-        find.ancestor(
-          of: find.textContaining('Metadata only'),
-          matching: find.byType(ExpansionTile),
-        ),
-        findsNothing,
-      );
+      expect(find.text('Metadata'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -518,14 +546,8 @@ void main() {
       await tester.tap(find.byType(FilledButton));
       await tester.pumpAndSettle();
       expect(cache.clearedNovel, cache.novel);
-      expect(find.textContaining('Metadata only'), findsOneWidget);
-      expect(
-        find.ancestor(
-          of: find.textContaining('Metadata only'),
-          matching: find.byType(ExpansionTile),
-        ),
-        findsNothing,
-      );
+      expect(find.text('Fixture book'), findsNothing);
+      expect(find.text('No cached chapters yet'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

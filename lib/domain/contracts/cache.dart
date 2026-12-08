@@ -33,3 +33,8 @@ abstract interface class CacheManagement {
   Future<Result<void>> clear({NovelKey? novel});
   void Function() pinChapter(ChapterKey chapter);
 }
+
+/// Changes made by automatic maintenance, independent of this page's actions.
+abstract interface class CacheMaintenanceUpdates {
+  Stream<void> get maintenanceChanges;
+}

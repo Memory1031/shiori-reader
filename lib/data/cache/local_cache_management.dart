@@ -1,24 +1,126 @@
+import 'dart:async';
 import 'package:drift/drift.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../local/database/cache_database.dart';
+import '../local/database/user_database.dart';
 import '../local/novel_record_store.dart';
 import '../local/record_codec.dart';
 import '../media/persistent_image_repository.dart';
 import 'cache_policy.dart';
 
-class LocalCacheManagement implements CacheManagement {
-  LocalCacheManagement(this.db, this.coordinator, this.images);
+class LocalCacheManagement implements CacheManagement, CacheMaintenanceUpdates {
+  LocalCacheManagement(this.db, this.coordinator, this.images, {this.users});
   final CacheDatabase db;
+  final UserDatabase? users;
   final CacheCoordinator coordinator;
   final PersistentImageRepository images;
   @override
   ReadingPrefetch? prefetch;
   static const _tables = ['novel_cache', 'catalog_cache', 'chapter_cache'];
+  final _maintenance = StreamController<void>.broadcast();
+  Future<void>? _pruning;
+  DateTime? _lastPrune;
+  bool _closed = false;
+
   @override
-  void Function() pinChapter(ChapterKey key) => coordinator.pin(
-    NovelRecordStore.recordId('chapter_cache', key.novelKey, key.chapterId),
-  );
+  Stream<void> get maintenanceChanges => _maintenance.stream;
+
+  @override
+  void Function() pinChapter(ChapterKey key) {
+    final releaseBook = coordinator.pin(key.novelKey);
+    final releaseChapter = coordinator.pin(
+      NovelRecordStore.recordId('chapter_cache', key.novelKey, key.chapterId),
+    );
+    return () {
+      releaseChapter();
+      releaseBook();
+    };
+  }
+
+  Future<void> pruneBrowsing() async {
+    final library = users;
+    if (_closed || library == null) return;
+    if (_pruning case final running?) return running;
+    final now = coordinator.now();
+    final previous = _lastPrune;
+    if (previous != null &&
+        !now.isBefore(previous) &&
+        now.difference(previous) < const Duration(days: 1)) {
+      return;
+    }
+    _lastPrune = now;
+    final cutoff = now.subtract(coordinator.policy.browsingRetention);
+    await (_pruning = _pruneBefore(library, cutoff).whenComplete(() {
+      _pruning = null;
+    }));
+  }
+
+  Future<void> _pruneBefore(UserDatabase library, DateTime cutoff) async {
+    final removed = await coordinator.exclusive(() async {
+      final candidates = await db
+          .customSelect(
+            'SELECT source_id, novel_id FROM ('
+            '${_tables.map((table) => 'SELECT source_id, novel_id, last_access_at FROM $table').join(' UNION ALL ')}'
+            ') WHERE source_id<>? GROUP BY source_id, novel_id '
+            'HAVING MAX(last_access_at)<=?',
+            variables: [
+              Variable(LocalBookIdentity.sourceId.value),
+              Variable(cutoff.millisecondsSinceEpoch),
+            ],
+          )
+          .get();
+      if (candidates.isEmpty) return false;
+      // Keep the ownership snapshot stable until the cache deletion commits.
+      return library.transaction(() async {
+        final kept =
+            (await library
+                    .customSelect(
+                      'SELECT source_id, novel_id FROM bookshelf '
+                      'UNION SELECT source_id, novel_id FROM reading_progress '
+                      'UNION SELECT source_id, novel_id FROM user_bookmarks',
+                    )
+                    .get())
+                .map(
+                  (row) => (
+                    row.read<String>('source_id'),
+                    row.read<String>('novel_id'),
+                  ),
+                )
+                .toSet();
+        return db.transaction(() async {
+          var removed = false;
+          for (final row in candidates) {
+            final identity = (
+              row.read<String>('source_id'),
+              row.read<String>('novel_id'),
+            );
+            if (kept.contains(identity)) continue;
+            final key = NovelKey(
+              sourceId: SourceId(identity.$1),
+              novelId: identity.$2,
+            );
+            if (coordinator.isPinned(key)) continue;
+            await _delete(key);
+            removed = true;
+          }
+          return removed;
+        });
+      });
+    });
+    if (removed) {
+      if (!_closed) _maintenance.add(null);
+      await images.maintain();
+    }
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    // The initiating lifecycle call reports maintenance errors.
+    await _pruning?.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    await _maintenance.close();
+  }
+
   @override
   Future<Result<CacheOverview>> inspect({NovelKey? novel}) async {
     final generation = coordinator.generation;
@@ -135,40 +237,7 @@ class LocalCacheManagement implements CacheManagement {
     coordinator.invalidate();
     images.network.invalidate();
     try {
-      await coordinator.exclusive(() async {
-        await db.transaction(() async {
-          final filter = novel == null
-              ? ''
-              : ' WHERE source_id=? AND novel_id=?';
-          final args = <Object?>[
-            if (novel != null) ...[novel.sourceId.value, novel.novelId],
-          ];
-          for (final table in _tables) {
-            await db.customStatement('DELETE FROM $table$filter', args);
-          }
-          if (novel == null) {
-            await db.customStatement('DELETE FROM image_cache');
-            await db.customStatement('DELETE FROM image_owners');
-          } else {
-            final owned = await db
-                .customSelect(
-                  'SELECT cache_key FROM image_owners$filter',
-                  variables: [
-                    Variable(novel.sourceId.value),
-                    Variable(novel.novelId),
-                  ],
-                )
-                .get();
-            await db.customStatement('DELETE FROM image_owners$filter', args);
-            for (final row in owned) {
-              await db.customStatement(
-                'DELETE FROM image_cache WHERE cache_key=? AND NOT EXISTS(SELECT 1 FROM image_owners WHERE cache_key=image_cache.cache_key)',
-                [row.read<String>('cache_key')],
-              );
-            }
-          }
-        });
-      });
+      await coordinator.exclusive(() => db.transaction(() => _delete(novel)));
       await images.maintain();
       return const Success(null);
     } catch (_) {
@@ -176,5 +245,26 @@ class LocalCacheManagement implements CacheManagement {
         AppFailure(kind: FailureKind.cache, operation: Operation.libraryWrite),
       );
     }
+  }
+
+  Future<void> _delete(NovelKey? novel) async {
+    const byBook = ' WHERE source_id=? AND novel_id=?';
+    final filter = novel == null ? '' : byBook;
+    final args = <Object?>[if (novel != null) ...novel.identityFields];
+    for (final table in _tables) {
+      await db.customStatement('DELETE FROM $table$filter', args);
+    }
+    if (novel == null) {
+      await db.customStatement('DELETE FROM image_cache');
+    } else {
+      await db.customStatement(
+        'DELETE FROM image_cache WHERE cache_key IN '
+        '(SELECT cache_key FROM image_owners$byBook) '
+        'AND NOT EXISTS (SELECT 1 FROM image_owners '
+        'WHERE cache_key=image_cache.cache_key AND (source_id,novel_id)<>(?,?))',
+        [...args, ...args],
+      );
+    }
+    await db.customStatement('DELETE FROM image_owners$filter', args);
   }
 }

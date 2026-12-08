@@ -315,7 +315,9 @@ class LocalReadingPrefetch implements ReadingPrefetch {
     if (_running != null) return;
     final cancel = _cancel = CancellationSource();
     final epoch = _epoch;
+    final release = coordinator.pin(_content!.key.novelKey);
     _running = _run(cancel, epoch).whenComplete(() {
+      release();
       _running = null;
       if (cancel.token.isCancelled && !_closed && !_paused && _active) _start();
     });

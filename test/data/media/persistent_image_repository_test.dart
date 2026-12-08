@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/cache/cache_policy.dart';
 import 'package:shiori/data/cache/local_cache_management.dart';
 import 'package:shiori/data/local/database/cache_database.dart';
+import 'package:shiori/data/local/database/user_database.dart'
+    show UserDatabase;
 import 'package:shiori/data/local/files/app_paths.dart';
+import 'package:shiori/data/local/library_rows.dart';
 import 'package:shiori/data/local/novel_record_store.dart';
 import 'package:shiori/data/media/memory_image_repository.dart';
 import 'package:shiori/data/media/persistent_image_repository.dart';
@@ -20,6 +23,7 @@ void main() {
   late CacheCoordinator owner;
   late PersistentImageRepository repo;
   late Source source;
+  late DateTime now;
   final ref = MediaRef(sourceId: SourceId('fixture'), mediaId: 'image');
   Future<Result<LoadResult<MediaLease>>> get([
     ReadMode mode = ReadMode.cacheFirst,
@@ -33,7 +37,8 @@ void main() {
     );
     await paths.prepare();
     db = CacheDatabase(NativeDatabase(paths.cacheDatabase));
-    owner = CacheCoordinator();
+    now = DateTime.utc(2026, 12, 8);
+    owner = CacheCoordinator(now: () => now);
     source = Source(() async => Success(Body()));
     repo = CountingImages(
       network: MemoryImageRepository(resolve: (_) => source),
@@ -48,6 +53,201 @@ void main() {
     await db.close();
     await root.delete(recursive: true);
   });
+
+  test(
+    'idle online caches expire only without a library owner or active reader',
+    () async {
+      final users = UserDatabase(NativeDatabase.memory());
+      addTearDown(users.close);
+      final control = LocalCacheManagement(db, owner, repo, users: users);
+      addTearDown(control.close);
+      final records = NovelRecordStore(db, coordinator: owner);
+      final token = CancellationSource().token;
+      final cutoff = now.subtract(const Duration(days: 7));
+      NovelSummary summary(String id) => NovelSummary(
+        key: NovelKey(sourceId: ref.sourceId, novelId: id),
+        title: id,
+      );
+      ChapterKey chapter(NovelSummary book) =>
+          ChapterKey(novelKey: book.key, chapterId: 'one');
+      Future<void> seed(NovelSummary book, {bool withBody = true}) async {
+        expect(
+          await records.writeDetail(
+            NovelDetail(summary: book),
+            fetchedAt: cutoff,
+            expiresAt: cutoff.add(const Duration(days: 1)),
+            parserVersion: 1,
+            cancellation: token,
+          ),
+          isA<Success<void>>(),
+        );
+        expect(
+          await records.writeCatalog(
+            Catalog(novelKey: book.key, volumes: []),
+            fetchedAt: cutoff,
+            expiresAt: cutoff.add(const Duration(hours: 1)),
+            parserVersion: 1,
+            cancellation: token,
+          ),
+          isA<Success<void>>(),
+        );
+        if (!withBody) return;
+        final content = ChapterContent(
+          key: chapter(book),
+          title: 'One',
+          blocks: [ParagraphBlock(text: 'Fixture')],
+        );
+        expect(
+          await records.writeChapter(
+            content,
+            fetchedAt: cutoff,
+            parserVersion: 1,
+            cancellation: token,
+          ),
+          isA<Success<void>>(),
+        );
+      }
+
+      final expired = summary('expired');
+      final detailsOnly = summary('details-only');
+      final recentlyRead = summary('recent');
+      final shelf = summary('shelf');
+      final progress = summary('progress');
+      final bookmark = summary('bookmark');
+      final reading = summary('reading');
+      await seed(detailsOnly, withBody: false);
+      for (final book in [
+        expired,
+        recentlyRead,
+        shelf,
+        progress,
+        bookmark,
+        reading,
+      ]) {
+        await seed(book);
+      }
+      // A recent chapter access keeps that book's older detail and catalog too.
+      expect(
+        await records.readChapter(chapter(recentlyRead), cancellation: token),
+        isA<Success<StoredRecord<ChapterContent>?>>(),
+      );
+      await writeBookshelfRow(
+        users,
+        BookshelfEntry(snapshot: shelf, addedAt: cutoff),
+        cutoff,
+      );
+      await writeProgressRow(
+        users,
+        ReadingProgress(
+          snapshot: progress,
+          chapterKey: chapter(progress),
+          chapterOrdinalSnapshot: 0,
+          catalogRevision: 'catalog',
+          position: ReaderPosition(
+            contentRevision: 'content',
+            blockKey: 'block',
+            blockIndex: 0,
+            blockFraction: 0,
+            chapterFraction: 0,
+          ),
+          completed: false,
+          lastReadAt: cutoff,
+        ),
+        cutoff,
+      );
+      await users.customStatement(
+        "INSERT INTO user_bookmarks VALUES('mark', ?, ?, 'one', '{}', 'One', ?, 1, 'unavailable')",
+        [...bookmark.key.identityFields, cutoff.millisecondsSinceEpoch],
+      );
+      final release = control.pinChapter(chapter(reading));
+      addTearDown(release);
+      final event = control.maintenanceChanges.first;
+      await control.pruneBrowsing();
+      await event;
+      Future<Set<String>> keys(String table) async =>
+          (await db.customSelect('SELECT novel_id FROM $table').get())
+              .map((row) => row.read<String>('novel_id'))
+              .toSet();
+      final kept = {'recent', 'shelf', 'progress', 'bookmark', 'reading'};
+      for (final table in ['novel_cache', 'catalog_cache', 'chapter_cache']) {
+        expect(await keys(table), kept, reason: table);
+      }
+      expect(
+        owner.generation,
+        0,
+        reason: 'maintenance must not cancel unrelated work',
+      );
+      expect((await users.select(users.bookshelf).get()).length, 1);
+      expect((await users.select(users.readingProgress).get()).length, 1);
+      expect((await users.select(users.userBookmarks).get()).length, 1);
+      release();
+      await control.pruneBrowsing();
+      expect(await keys('chapter_cache'), contains('reading'));
+      now = now.add(const Duration(days: 1));
+      await control.pruneBrowsing();
+      expect(await keys('chapter_cache'), kept.difference({'reading'}));
+      expect(source.calls, 0);
+    },
+  );
+
+  test(
+    'idle cleanup reclaims only unshared images and leaves active leases readable',
+    () async {
+      final users = UserDatabase(NativeDatabase.memory());
+      addTearDown(users.close);
+      final control = LocalCacheManagement(db, owner, repo, users: users);
+      addTearDown(control.close);
+      final records = NovelRecordStore(db);
+      final token = CancellationSource().token;
+      final old = now.subtract(const Duration(days: 9));
+      final sharedRef = MediaRef(sourceId: ref.sourceId, mediaId: 'shared');
+      final active = lease(await get());
+      final exclusiveFile = File((active.data as LocalMedia).path);
+      addTearDown(active.close);
+      final shared = lease(
+        await repo.load(
+          sharedRef,
+          mode: ReadMode.cacheFirst,
+          cancellation: token,
+        ),
+      );
+      final sharedFile = File((shared.data as LocalMedia).path);
+      await shared.close();
+      final idle = NovelKey(sourceId: ref.sourceId, novelId: 'idle');
+      final retained = NovelKey(sourceId: ref.sourceId, novelId: 'retained');
+      for (final (book, media, fetchedAt) in [
+        (idle, [ref, sharedRef], old),
+        (retained, [sharedRef], now),
+      ]) {
+        expect(
+          await records.writeChapter(
+            ChapterContent(
+              key: ChapterKey(novelKey: book, chapterId: 'one'),
+              title: 'One',
+              blocks: [for (final item in media) ImageBlock(media: item)],
+            ),
+            fetchedAt: fetchedAt,
+            parserVersion: 1,
+            cancellation: token,
+          ),
+          isA<Success<void>>(),
+        );
+      }
+      await control.pruneBrowsing();
+      expect(await get(ReadMode.cacheOnly), isA<Failure>());
+      expect(await exclusiveFile.exists(), isTrue);
+      expect(await sharedFile.exists(), isTrue);
+      expect(
+        await db.customSelect('SELECT * FROM image_owners').get(),
+        hasLength(1),
+      );
+      await active.close();
+      await repo.maintain();
+      expect(await exclusiveFile.exists(), isFalse);
+      expect(await sharedFile.exists(), isTrue);
+      expect(source.calls, 2);
+    },
+  );
   test(
     'overview verifies each shared image once and rechecks the next inspection',
     () async {

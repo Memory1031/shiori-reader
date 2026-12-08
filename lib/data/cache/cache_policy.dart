@@ -7,11 +7,12 @@ class CachePolicy {
     this.imageBytes = 192 * 1024 * 1024,
     this.detailTtl = const Duration(hours: 24),
     this.catalogTtl = const Duration(hours: 1),
+    this.browsingRetention = const Duration(days: 7),
     this.backgroundBytes = 64 * 1024 * 1024,
     this.backgroundAttempts = 200,
   });
   final int textBytes, imageBytes, backgroundBytes, backgroundAttempts;
-  final Duration detailTtl, catalogTtl;
+  final Duration detailTtl, catalogTtl, browsingRetention;
   int target(int limit) => (limit * .8).floor();
 }
 
@@ -25,12 +26,12 @@ class CacheCoordinator {
   final CachePolicy policy;
   final DateTime Function() now;
   int generation = 0;
-  final _pins = <String, int>{};
+  final _pins = <Object, int>{};
   final _clears = StreamController<void>.broadcast(sync: true);
   Stream<void> get clears => _clears.stream;
   Future<void> _tail = Future.value();
-  bool isPinned(String id) => (_pins[id] ?? 0) > 0;
-  void Function() pin(String id) {
+  bool isPinned(Object id) => (_pins[id] ?? 0) > 0;
+  void Function() pin(Object id) {
     _pins[id] = (_pins[id] ?? 0) + 1;
     var closed = false;
     return () {
