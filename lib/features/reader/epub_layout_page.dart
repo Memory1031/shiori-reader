@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -18,6 +19,28 @@ import '../../shared/capabilities.dart';
 import '../../domain/contracts/local_content_links.dart';
 import '../../shared/epub_link_address.dart';
 import '../../shared/epub_presentation_policy.dart';
+
+const _macMouseTapHandler = 'shioriEpubMouseTap';
+// AppKit delivers clicks inside the embedded NSView to WebKit, not Flutter.
+const _macMouseTapScript =
+    '''
+(() => {
+  let down;
+  document.addEventListener('mousedown', e => {
+    down = e.isTrusted && e.button === 0 && !e.ctrlKey ? e : null;
+  }, true);
+  document.addEventListener('click', e => {
+    const start = down;
+    down = null;
+    if (!start || !e.isTrusted || e.button !== 0 || e.detail === 0 ||
+        e.ctrlKey || e.timeStamp - start.timeStamp >= 350 ||
+        Math.hypot(e.screenX - start.screenX, e.screenY - start.screenY) >= 8 ||
+        e.target.closest('a[href^="$epubLinkPrefix"]')) return;
+    window.flutter_inappwebview.callHandler('$_macMouseTapHandler',
+      document.title, e.clientX / innerWidth, e.clientY / innerHeight);
+  }, true);
+})();
+''';
 
 /// The exact themed document loaded by the static native host.
 String epubLayoutDocument(
@@ -537,6 +560,7 @@ window.scrollBy({left:dx,top:dy,behavior:'instant'});
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final readerOwnsPointer = EpubWebViewHost.usesInlineView(context);
+    final macMouse = EpubWebViewHost.operatingSystemOf(context) == 'macos';
     _prepareArtwork(widget.html, theme.colorScheme.onSurface);
     if (_preparedHtml == null) {
       return ColoredBox(color: theme.scaffoldBackgroundColor);
@@ -586,6 +610,25 @@ window.scrollBy({left:dx,top:dy,behavior:'instant'});
           onController: (controller) {
             if (identical(document, _document)) _webController = controller;
           },
+          onMacMouseTap: macMouse
+              ? (fraction) {
+                  if (!mounted ||
+                      !_ready ||
+                      !identical(document, _document) ||
+                      ModalRoute.of(context)?.isCurrent == false) {
+                    return;
+                  }
+                  final point = Offset(
+                    fraction.dx * documentRect.width,
+                    fraction.dy * documentRect.height,
+                  );
+                  if (_linkAt(point, documentRect.size) case final link?) {
+                    widget.onLink?.call(link);
+                  } else {
+                    _pageTap(point + documentRect.topLeft, size);
+                  }
+                }
+              : null,
           onTextLink: (id) {
             if (!mounted ||
                 _contacts.isNotEmpty && _press == null ||
@@ -643,6 +686,11 @@ window.scrollBy({left:dx,top:dy,behavior:'instant'});
               (delta.dx < 0 ? widget.onNext : widget.onPrevious)?.call();
             } else if (delta.distance < 8 &&
                 e.timeStamp - press.time < const Duration(milliseconds: 350)) {
+              if (macMouse &&
+                  e.kind == PointerDeviceKind.mouse &&
+                  documentRect.contains(down)) {
+                return;
+              }
               if (readerOwnsPointer && widget.chromeVisible?.value == true) {
                 widget.onCenterTap();
                 return;
@@ -803,10 +851,12 @@ class _StaticWebView extends StatefulWidget {
     this.onFailed,
     required this.onController,
     required this.onTextLink,
+    this.onMacMouseTap,
   });
   final String document;
   final bool widthFit, startAtEnd;
   final double Function() manualZoom;
+  final ValueChanged<Offset>? onMacMouseTap;
   final VoidCallback onReady;
   final VoidCallback? onFailed;
   final ValueChanged<InAppWebViewController> onController;
@@ -924,12 +974,13 @@ class _StaticWebViewState extends State<_StaticWebView> {
   }
 
   InAppWebViewSettings get _settings => InAppWebViewSettings(
-    // Android requires this for fixed host queries and width fitting. The
-    // parser and both CSPs still strip or forbid scripts from the book.
+    // WKWebView and Android need this for host evaluation, even on a
+    // linkless page. WebView2 can run host scripts with this disabled.
+    // The parser and CSP still strip or forbid scripts from the book.
     javaScriptEnabled:
         widget.document.contains('href="$epubLinkPrefix') ||
         epubPresentationRequiresFit(widget.document) ||
-        EpubWebViewHost.operatingSystemOf(context) == 'android',
+        !EpubWebViewHost.usesInlineView(context),
     javaScriptCanOpenWindowsAutomatically: false,
     supportMultipleWindows: true,
     blockNetworkLoads: true,
@@ -972,6 +1023,15 @@ class _StaticWebViewState extends State<_StaticWebView> {
       final headless = _headless = HeadlessInAppWebView(
         webViewEnvironment: _environment,
         initialSettings: _settings,
+        initialUserScripts: widget.onMacMouseTap == null
+            ? null
+            : UnmodifiableListView([
+                UserScript(
+                  source: _macMouseTapScript,
+                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                  forMainFrameOnly: true,
+                ),
+              ]),
         initialData: InAppWebViewInitialData(
           data: data,
           baseUrl: WebUri('about:blank'),
@@ -1118,15 +1178,23 @@ class _StaticWebViewState extends State<_StaticWebView> {
       // finished. A theme reload restores its own offset, not the entry edge.
       if (widget.startAtEnd && !_didOpenAtEnd) {
         try {
-          final result = await _controller!.evaluateJavascript(
-            source: epubStartAtEndScript,
-          );
+          for (var attempt = 0; attempt < 20 && current(); attempt++) {
+            final result = await _controller!.evaluateJavascript(
+              source: epubStartAtEndScript,
+            );
+            if (!current()) return;
+            if (result == 'boundary' || result == 'within') {
+              _didOpenAtEnd = true;
+              break;
+            }
+            if (result != 'pending') break;
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
           if (!current()) return;
-          if (result != 'boundary' && result != 'within') {
+          if (!_didOpenAtEnd) {
             _fail();
             return;
           }
-          _didOpenAtEnd = true;
         } catch (_) {
           if (current()) _fail();
           return;
@@ -1181,6 +1249,26 @@ class _StaticWebViewState extends State<_StaticWebView> {
       onWebViewCreated: (controller) {
         _controller = controller;
         widget.onController(controller);
+        if (widget.onMacMouseTap != null) {
+          controller.addJavaScriptHandler(
+            handlerName: _macMouseTapHandler,
+            callback: (args) {
+              if (!mounted ||
+                  !_ready ||
+                  _failed ||
+                  args.length != 3 ||
+                  args[0] != _loadingTitle ||
+                  args[1] is! num ||
+                  args[2] is! num) {
+                return;
+              }
+              final x = args[1] as num, y = args[2] as num;
+              if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+                widget.onMacMouseTap?.call(Offset(x.toDouble(), y.toDouble()));
+              }
+            },
+          );
+        }
         _attached = true;
         if (_loaded && !identical(_loadingDocument, widget.document)) {
           unawaited(_reload());

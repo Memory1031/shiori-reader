@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -100,6 +101,7 @@ class _Controller extends PlatformInAppWebViewController {
       );
   final documents = <String>[];
   final scripts = <String>[];
+  final handlers = <String, JavaScriptHandlerCallback>{};
   final fitScripts = <String>[];
   Object? scrollPosition = <num>[0, 0];
   Completer<dynamic>? readScroll, restoreScroll;
@@ -122,6 +124,12 @@ class _Controller extends PlatformInAppWebViewController {
   String? get title => currentHtml == null
       ? null
       : RegExp(r'<title>([^<]*)</title>').firstMatch(currentHtml!)?.group(1);
+
+  @override
+  void addJavaScriptHandler({
+    required String handlerName,
+    required JavaScriptHandlerCallback callback,
+  }) => handlers[handlerName] = callback;
 
   @override
   Future<String?> getTitle() async =>
@@ -163,6 +171,7 @@ class _Controller extends PlatformInAppWebViewController {
   }
 
   double pageTop = 0;
+  int pendingEntryLayouts = 0;
   Completer<String>? pendingTurn;
 
   String fitResult = 'fits';
@@ -184,7 +193,13 @@ class _Controller extends PlatformInAppWebViewController {
     final forward = source == epubPageTurnScript(true);
     final openingAtEnd = source == epubStartAtEndScript;
     if (forward || openingAtEnd || source == epubPageTurnScript(false)) {
-      if (openingAtEnd) expectSync(fitScripts, isNotEmpty);
+      if (openingAtEnd) {
+        expectSync(fitScripts, isNotEmpty);
+        if (pendingEntryLayouts > 0) {
+          pendingEntryLayouts--;
+          return 'pending';
+        }
+      }
       if (pendingTurn case final pending?) return pending.future;
       final maxTop = currentHtml?.contains('data-credits') == true
           ? 300.0
@@ -490,6 +505,7 @@ void main() {
     String os = 'android',
     Brightness brightness = Brightness.light,
     Color? paper,
+    ValueListenable<bool>? chromeVisible,
     List<LocalContentLink> links = const [],
     ValueChanged<LocalContentLink>? onLink,
     ValueChanged<EpubPageInspection>? onInspection,
@@ -506,6 +522,7 @@ void main() {
       home: EpubLayoutPage(
         html: html,
         startAtEnd: startAtEnd,
+        chromeVisible: chromeVisible,
         links: links,
         onLink: onLink,
         onInspection: onInspection,
@@ -603,6 +620,44 @@ void main() {
     }
     expect(platform.heads.length, greaterThanOrEqualTo(minHeads));
   }
+
+  testWidgets('macOS WebView mouse clicks use the reader tap zones once', (
+    tester,
+  ) async {
+    final chrome = ValueNotifier(false);
+    addTearDown(chrome.dispose);
+    await tester.pumpWidget(page(os: 'macos', chromeVisible: chrome));
+    await tester.pumpAndSettle();
+    final head = platform.heads.single;
+    expect(head.params.initialUserScripts!.single.forMainFrameOnly, isTrue);
+    final controller = platform.views.single.controller;
+    final click = controller.handlers.values.single;
+    click(['shiori-static-1', .5, .5]);
+    expect(center, 0, reason: 'The WebView is not ready.');
+    head.finish();
+    await tester.pumpAndSettle();
+
+    await tester.tapAt(const Offset(400, 300), kind: PointerDeviceKind.mouse);
+    expect(center, 0, reason: 'Flutter must not also count a WebKit click.');
+    click([controller.title, .5, .5]);
+    expect(center, 1);
+    click([controller.title, .9, .5]);
+    expect(next, 1);
+    chrome.value = true;
+    click([controller.title, .9, .5]);
+    expect([center, next], [2, 1]);
+
+    final oldTitle = controller.title;
+    await tester.pumpWidget(
+      page(os: 'macos', chromeVisible: chrome, brightness: Brightness.dark),
+    );
+    await tester.pumpAndSettle();
+    platform.views.single.finish();
+    await tester.pumpAndSettle();
+    expect(controller.title, isNot(oldTitle));
+    click([oldTitle, .5, .5]);
+    expect(center, 2, reason: 'Ignore a click from the replaced document.');
+  });
 
   for (final os in ['android', 'ios', 'macos', 'windows']) {
     testWidgets('HTML links consume taps and cancel native navigation on $os', (
@@ -1665,99 +1720,131 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  testWidgets(
-    'credits page turns within the document before navigating the book',
-    (tester) async {
-      final repo = _CompletionPresentation()..count = 3;
-      final credits = repo.credits = repo.order[1];
-      final library = FixtureLibraryRepository();
-      await tester.pumpWidget(
-        EpubWebViewHost(
-          userDataDirectory: temp,
-          operatingSystem: 'android',
-          child: ShioriApp(
-            routes: AppRoutes(
-              home: (_) => BookReaderScreen(
-                chapter: credits,
-                repository: repo,
-                library: library,
+  for (final os in ['android', 'ios', 'macos', 'windows']) {
+    testWidgets(
+      '$os credits page turns within the document before navigating the book',
+      (tester) async {
+        final repo = _CompletionPresentation()..count = 3;
+        final credits = repo.credits = repo.order[1];
+        final library = FixtureLibraryRepository();
+        await tester.pumpWidget(
+          EpubWebViewHost(
+            userDataDirectory: temp,
+            operatingSystem: os,
+            child: ShioriApp(
+              routes: AppRoutes(
+                home: (_) => BookReaderScreen(
+                  chapter: credits,
+                  repository: repo,
+                  library: library,
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await pumpReaderHost(tester);
-      var loaded = 0;
-      Future<void> finish() async {
-        for (var i = 0; i < 25 && platform.heads.length == loaded; i++) {
+        );
+        await pumpReaderHost(tester);
+        var loaded = 0;
+        _Controller getHost() => platform.views.last.controller;
+        Future<void> finish({bool waitForViewport = false}) async {
+          for (var i = 0; i < 25 && platform.views.length == loaded; i++) {
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+          expect(platform.views, hasLength(loaded + 1));
+          final view = platform.views[loaded++];
+          if (waitForViewport) {
+            // The WebView must be painted behind the current page to measure
+            // its viewport before committing the turn.
+            expect(find.byType(EpubLayoutPage), findsNWidgets(2));
+            expect(
+              tester
+                  .widgetList<ReaderContentView>(find.byType(ReaderContentView))
+                  .last
+                  .content
+                  .key,
+              repo.order.last,
+            );
+            view.controller.pendingEntryLayouts = 1;
+          }
+          if (os != 'windows') {
+            // WKWebView and Android require JavaScript for host evaluation.
+            expect(view.params.initialSettings!.javaScriptEnabled, isTrue);
+          }
+          expect(view.controller.pendingHtml, contains("script-src 'none'"));
+          view.finish();
+          await tester.pumpAndSettle();
+        }
+
+        await finish();
+        ReaderContentView reader() =>
+            tester.widget<ReaderContentView>(find.byType(ReaderContentView));
+        Future<void> key(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
           await tester.pump(const Duration(milliseconds: 20));
         }
-        expect(platform.heads, hasLength(loaded + 1));
-        platform.heads[loaded++].finish();
-        await tester.pumpAndSettle();
-      }
 
-      await finish();
-      ReaderContentView reader() =>
-          tester.widget<ReaderContentView>(find.byType(ReaderContentView));
-      Future<void> key(LogicalKeyboardKey key) async {
-        await tester.sendKeyEvent(key);
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-
-      final page = find.byType(EpubLayoutPage);
-      final rect = tester.getRect(page);
-      if (reader().chrome!.value) {
-        await key(LogicalKeyboardKey.f2);
+        final page = find.byType(EpubLayoutPage);
+        final rect = tester.getRect(page);
+        if (reader().chrome!.value) {
+          await key(LogicalKeyboardKey.f2);
+          await tester.pumpAndSettle();
+        }
+        await tester.tapAt(rect.centerRight - const Offset(10, 0));
         await tester.pumpAndSettle();
-      }
-      await tester.tapAt(rect.centerRight - const Offset(10, 0));
-      await tester.pumpAndSettle();
-      expect(platform.heads.last.controller.pageTop, 300);
-      expect(reader().content.key, credits);
-      await reader().session!.flushProgress();
-      final progress =
-          (await library.getProgress(
-                    repo.key,
-                    cancellation: CancellationSource().token,
-                  )
-                  as Success<ReadingProgress?>)
-              .value!;
-      expect(progress.chapterKey, credits);
-      expect(progress.completed, isFalse);
-      expect(progress.position.chapterFraction, lessThan(1));
-      await key(LogicalKeyboardKey.arrowRight);
-      await finish();
-      expect(reader().content.key, repo.order.last);
-      // Three consecutive left arrows: C → bottom of B → top of B → A.
-      await key(LogicalKeyboardKey.arrowLeft);
-      await finish();
-      expect(reader().content.key, credits);
-      expect(platform.heads.last.controller.pageTop, 300);
-      await key(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      expect(platform.heads.last.controller.pageTop, 0);
-      expect(reader().content.key, credits);
-      await key(LogicalKeyboardKey.arrowLeft);
-      await finish();
-      expect(reader().content.key, repo.order.first);
-      // An explicit chapter jump retires an unanswered page-turn request.
-      final oldHost = platform.heads.last.controller;
-      final pending = oldHost.pendingTurn = Completer<String>();
-      await key(LogicalKeyboardKey.arrowRight);
-      expect(oldHost.scripts.last, epubPageTurnScript(true));
-      reader().actions.navigateChapter!(1);
-      await finish();
-      pending.complete('boundary');
-      await tester.pumpAndSettle();
-      expect(reader().content.key, credits);
-      expect(platform.heads, hasLength(loaded));
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-      await repo.updates.close();
-      await library.close();
-    },
-  );
+        expect(getHost().pageTop, 300);
+        expect(reader().content.key, credits);
+        await reader().session!.flushProgress();
+        final progress =
+            (await library.getProgress(
+                      repo.key,
+                      cancellation: CancellationSource().token,
+                    )
+                    as Success<ReadingProgress?>)
+                .value!;
+        expect(progress.chapterKey, credits);
+        expect(progress.completed, isFalse);
+        expect(progress.position.chapterFraction, lessThan(1));
+        await key(LogicalKeyboardKey.arrowRight);
+        await finish();
+        expect(reader().content.key, repo.order.last);
+        // Three consecutive left arrows: C → bottom of B → top of B → A.
+        await key(LogicalKeyboardKey.arrowLeft);
+        await finish(waitForViewport: true);
+        expect(reader().content.key, credits);
+        expect(getHost().pageTop, 300);
+        expect(
+          getHost().scripts.where((source) => source == epubStartAtEndScript),
+          hasLength(2),
+        );
+        await key(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(getHost().pageTop, 0);
+        expect(reader().content.key, credits);
+        await key(LogicalKeyboardKey.arrowLeft);
+        await finish();
+        expect(reader().content.key, repo.order.first);
+        // A linkless single-screen page also needs the host query on backward
+        // entry. A boundary result must keep the authored view, not native prose.
+        expect(page, findsOneWidget);
+        expect(getHost().scripts, contains(epubStartAtEndScript));
+        expect(getHost().pageTop, 0);
+        // An explicit chapter jump retires an unanswered page-turn request.
+        final oldHost = getHost();
+        final pending = oldHost.pendingTurn = Completer<String>();
+        await key(LogicalKeyboardKey.arrowRight);
+        expect(oldHost.scripts.last, epubPageTurnScript(true));
+        reader().actions.navigateChapter!(1);
+        await finish();
+        pending.complete('boundary');
+        await tester.pumpAndSettle();
+        expect(reader().content.key, credits);
+        expect(platform.views, hasLength(loaded));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        await repo.updates.close();
+        await library.close();
+      },
+    );
+  }
 
   testWidgets(
     'last main WebView page enters completion and returns without reopening platform view',
@@ -2100,10 +2187,6 @@ void main() {
         hasLength(1),
       );
       expect(failed, 0);
-      expect(
-        platform.heads.last.params.initialSettings!.javaScriptEnabled,
-        os == 'android',
-      );
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     });

@@ -11,7 +11,7 @@ String _scrollScript(bool forward, {required bool toEnd}) =>
   const root = document.scrollingElement;
   const view = window.visualViewport;
   const viewportHeight = view ? view.height : window.innerHeight;
-  if (!root || !(viewportHeight > 0)) return null;
+  if (!root || !(viewportHeight > 0)) return 'pending';
 
   // Only delegate when the document itself fits. Select by total scroll
   // range, not remaining distance, so the target is the same at either edge.

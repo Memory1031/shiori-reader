@@ -2739,47 +2739,50 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     grip: _turnGrip,
   );
 
-  Widget _pageLayer(ReaderController reader, {required bool active}) =>
-      Positioned.fill(
-        key: ValueKey(reader),
-        child: IgnorePointer(
-          ignoring:
-              !active ||
-              _changing &&
-                  !_restoringLocation &&
-                  _operation?.intent != _ChapterIntent.dragging,
-          child: AnimatedBuilder(
-            animation: _chapterTurn,
-            child: ExcludeSemantics(
-              excluding: !active,
-              child: ExcludeFocus(
-                excluding: !active,
-                child: ReaderLocationTransition(
-                  revision: _locationRevision,
-                  enabled:
-                      active &&
-                      !_changing &&
-                      _foreground &&
-                      !_invalidated &&
-                      _leavingInsets == null &&
-                      _preferences.value.pageTurn != PageTurnStyle.none &&
-                      !MediaQuery.disableAnimationsOf(context),
-                  paper: _paper,
-                  child: _view(reader, active: active),
-                ),
-              ),
-            ),
-            builder: (context, child) => Offstage(
-              offstage: !active && !_visualTurn,
-              child: PageTurnSlot(
-                frame: _chapterFrame,
-                role: active ? PageTurnRole.leaving : PageTurnRole.entering,
-                child: child!,
-              ),
+  Widget _pageLayer(
+    ReaderController reader, {
+    required bool active,
+    bool prepareWebView = false,
+  }) => Positioned.fill(
+    key: ValueKey(reader),
+    child: IgnorePointer(
+      ignoring:
+          !active ||
+          _changing &&
+              !_restoringLocation &&
+              _operation?.intent != _ChapterIntent.dragging,
+      child: AnimatedBuilder(
+        animation: _chapterTurn,
+        child: ExcludeSemantics(
+          excluding: !active,
+          child: ExcludeFocus(
+            excluding: !active,
+            child: ReaderLocationTransition(
+              revision: _locationRevision,
+              enabled:
+                  active &&
+                  !_changing &&
+                  _foreground &&
+                  !_invalidated &&
+                  _leavingInsets == null &&
+                  _preferences.value.pageTurn != PageTurnStyle.none &&
+                  !MediaQuery.disableAnimationsOf(context),
+              paper: _paper,
+              child: _view(reader, active: active),
             ),
           ),
         ),
-      );
+        builder: (context, child) => Offstage(
+          offstage: !active && !_visualTurn && !prepareWebView,
+          child: PageTurnSlot(
+            frame: prepareWebView ? PageTurnFrame.rest : _chapterFrame,
+            role: active ? PageTurnRole.leaving : PageTurnRole.entering,
+            child: child!,
+          ),
+        ),
+      ),
+    ),
+  );
 
   /// The chapter being turned away from and the one being turned to, in
   /// paint order for the current style.
@@ -2793,7 +2796,15 @@ class _BookReaderScreenState extends State<BookReaderScreen>
             _operation?.intent == _ChapterIntent.settling);
     final leaving = _pageLayer(_reader, active: true);
     if (!ready) return [leaving];
-    final entering = _pageLayer(pending, active: false);
+    // Give the WebView a viewport behind the current page before reading its end.
+    final prepareWebView =
+        !_visualTurn && pending.startAtEnd && pending.pagePresentation != null;
+    final entering = _pageLayer(
+      pending,
+      active: false,
+      prepareWebView: prepareWebView,
+    );
+    if (prepareWebView) return [entering, leaving];
     final shade = Positioned.fill(
       child: AnimatedBuilder(
         animation: _chapterTurn,

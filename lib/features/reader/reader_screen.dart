@@ -1640,7 +1640,9 @@ class _ReaderContentViewState extends State<ReaderContentView>
         onFailed: () {
           if (mounted) setState(() => _failedPresentation = presentation);
         },
-        onCenterTap: _toggle,
+        onCenterTap: () {
+          if (_interactive && widget.completion == null) _toggle();
+        },
         chromeVisible: _chrome,
         onPrevious: () => _turnPage(false),
         onNext: () => _turnPage(true),

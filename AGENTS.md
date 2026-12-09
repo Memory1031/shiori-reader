@@ -61,6 +61,7 @@ If unsure whether a documentation change is necessary, do not make it.
 ## Platforms and dependencies
 
 - Android, iOS, Windows and macOS are the application targets. Preserve shared-code compatibility and respect platform conventions.
+- Prefer shared behavior and conditions based on capabilities or state over OS allowlists. Do not add a platform branch just because a bug was reproduced or tested on only some platforms. When a documented API difference or a reproducible runtime constraint requires an exception, keep it at the platform boundary and verify the affected behavior.
 - Follow the toolchain pins and [docs/development.md](docs/development.md). Add or upgrade dependencies only when needed for the task, checking SDK and target-platform compatibility.
 - Keep machine-specific paths, downloaded toolchains, credentials, and generated build artifacts out of tracked application configuration.
 
