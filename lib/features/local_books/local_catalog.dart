@@ -2,12 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/contracts/local_book_decoder.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/local_navigation_title.dart';
+import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/catalog_browsing.dart';
 
@@ -158,33 +160,183 @@ class _LocalNavigationViewState extends State<LocalNavigationView> {
           ? identical(row.$1, widget.selectedEntry)
           : row.$1.chapterKey == selectedChapter,
     );
+    final hasHierarchy = rows.any((r) => r.$2 > 0);
+    bool isRowSelected(int i) => widget.selectedEntry != null
+        ? i == match
+        : rows[i].$1.chapterKey == selectedChapter;
+
     Widget buildRow(BuildContext context, int index) {
       final (entry, depth) = rows[index];
-      final tile = ListTile(
+      final isSelected = isRowSelected(index);
+      final nextIsSelected =
+          index + 1 < rows.length && isRowSelected(index + 1);
+      final isParent = entry.children.isNotEmpty;
+      final nextIsTopParent =
+          index + 1 < rows.length &&
+          rows[index + 1].$2 == 0 &&
+          rows[index + 1].$1.children.isNotEmpty;
+      final showDivider =
+          index < rows.length - 1 && !nextIsTopParent && !nextIsSelected;
+      final title = localNavigationTitle(entry, AppLocalizations.of(context));
+
+      final item = BookListItem(
         key: ValueKey(('local-toc', index)),
-        contentPadding: EdgeInsetsDirectional.only(
-          start: 16 + depth.clamp(0, 4) * 16,
-          end: 16,
-        ),
-        selected: widget.selectedEntry != null
-            ? index == match
-            : entry.chapterKey == selectedChapter,
-        leading: Icon(
-          (widget.selectedEntry != null
-                  ? index == match
-                  : entry.chapterKey == selectedChapter)
-              ? Icons.bookmark
-              : entry.children.isEmpty
-              ? Icons.article_outlined
-              : Icons.folder_outlined,
-        ),
-        title: Text(
-          localNavigationTitle(entry, AppLocalizations.of(context)),
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-        ),
+        minHeight: 0,
+        selected: isSelected,
+        showDivider: showDivider,
+        backgroundColor: Colors.transparent,
         onTap: () => widget.onSelect(entry),
+        child: Builder(
+          builder: (context) {
+            final theme = Theme.of(context);
+            final colors = theme.colorScheme;
+            final highlighted = BookListItem.activeOf(context) && !isSelected;
+
+            Widget leading;
+            if (depth == 0) {
+              if (hasHierarchy && !isSelected) {
+                leading = SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Center(
+                    child: isParent
+                        ? Container(
+                            width: 3,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              color: colors.primary.withValues(alpha: .55),
+                              borderRadius: BorderRadius.circular(
+                                ShioriShape.indicator,
+                              ),
+                            ),
+                          )
+                        : Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: colors.onSurfaceVariant.withValues(
+                                alpha: .45,
+                              ),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                  ),
+                );
+              } else {
+                final ordinalLabel = '${index + 1}'.padLeft(2, '0');
+                leading = ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? colors.primary.withValues(alpha: .12)
+                          : colors.onSurface.withValues(alpha: .06),
+                      borderRadius: BorderRadius.circular(ShioriShape.cover),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: ShioriSpace.small - 2,
+                        vertical: ShioriSpace.tight,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Opacity(
+                              opacity: isSelected ? 0 : 1,
+                              child: Text(
+                                ordinalLabel,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (isSelected)
+                              Icon(
+                                Icons.bookmark,
+                                size: 16,
+                                color: colors.primary,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }
+            } else {
+              leading = SizedBox(
+                width: 20,
+                height: 20,
+                child: Center(
+                  child: isSelected
+                      ? Icon(Icons.bookmark, size: 16, color: colors.primary)
+                      : Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: colors.onSurfaceVariant.withValues(
+                              alpha: .45,
+                            ),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                ),
+              );
+            }
+
+            final baseStyle = depth == 0 && isParent
+                ? theme.textTheme.titleSmall
+                : theme.textTheme.bodyMedium;
+
+            return Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: depth.clamp(0, 4) * ShioriSpace.item,
+              ),
+              child: Row(
+                children: [
+                  ExcludeSemantics(child: leading),
+                  SizedBox(
+                    width: depth == 0 ? ShioriSpace.medium : ShioriSpace.small,
+                  ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: baseStyle?.copyWith(
+                        height: 1.5,
+                        color: highlighted ? colors.primary : null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: ShioriSpace.small),
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       );
+      final tile = index > 0 && depth == 0 && isParent
+          ? Padding(
+              padding: const EdgeInsets.only(top: ShioriSpace.small),
+              child: item,
+            )
+          : item;
       return index == match
           ? KeyedSubtree(key: _currentRow, child: tile)
           : tile;
@@ -299,34 +451,37 @@ class _LocalNavigationViewState extends State<LocalNavigationView> {
           }
         }
         final anchor = _anchor;
-        return CustomScrollView(
-          controller: _scroll,
-          key: ValueKey((target, anchor, browsing?.revision)),
-          center: _followingRows,
-          // Keep a positive end offset even when opening near the last row:
-          // Flutter's scrollbar only registers drag gestures when max > 0.
-          // The post-frame jump positions the row without moving this origin.
-          anchor: anchor > 0 ? 1 : 0,
-          semanticChildCount: rows.length,
-          slivers: [
-            if (anchor > 0)
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
+          child: CustomScrollView(
+            controller: _scroll,
+            key: ValueKey((target, anchor, browsing?.revision)),
+            center: _followingRows,
+            // Keep a positive end offset even when opening near the last row:
+            // Flutter's scrollbar only registers drag gestures when max > 0.
+            // The post-frame jump positions the row without moving this origin.
+            anchor: anchor > 0 ? 1 : 0,
+            semanticChildCount: rows.length,
+            slivers: [
+              if (anchor > 0)
+                SliverList(
+                  key: _precedingRows,
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => buildRow(context, anchor - index - 1),
+                    childCount: anchor,
+                    semanticIndexCallback: (_, index) => anchor - index - 1,
+                  ),
+                ),
               SliverList(
-                key: _precedingRows,
+                key: _followingRows,
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) => buildRow(context, anchor - index - 1),
-                  childCount: anchor,
-                  semanticIndexCallback: (_, index) => anchor - index - 1,
+                  (context, index) => buildRow(context, anchor + index),
+                  childCount: rows.length - anchor,
+                  semanticIndexOffset: anchor,
                 ),
               ),
-            SliverList(
-              key: _followingRows,
-              delegate: SliverChildBuilderDelegate(
-                (context, index) => buildRow(context, anchor + index),
-                childCount: rows.length - anchor,
-                semanticIndexOffset: anchor,
-              ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );

@@ -9,6 +9,7 @@ import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/local_books/local_catalog.dart';
 import 'package:shiori/features/reader/reader_contents.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
+import 'package:shiori/shared/widgets/book_list_tile.dart';
 import 'package:shiori/shared/widgets/catalog_browsing.dart';
 
 class _Navigation implements LocalNavigationRepository {
@@ -92,8 +93,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final selected = tester
-          .widgetList<ListTile>(find.byType(ListTile))
-          .where((tile) => tile.selected)
+          .widgetList<BookListItem>(find.byType(BookListItem))
+          .where((tile) => tile.selected == true)
           .toList();
       expect(selected, hasLength(expected == null ? 0 : 1));
       expect(
@@ -101,7 +102,14 @@ void main() {
         expected == null ? findsNothing : findsOneWidget,
       );
       if (expected != null) {
-        expect((selected.single.title! as Text).data, expected.title);
+        final selectedFinder = find.byWidget(selected.single);
+        expect(
+          find.descendant(
+            of: selectedFinder,
+            matching: find.text(expected.title),
+          ),
+          findsOneWidget,
+        );
         final label = find.text(expected.title);
         expect(label.hitTestable(), findsOneWidget);
         final listTop = tester.getTopLeft(find.byType(CustomScrollView)).dy;
@@ -110,7 +118,7 @@ void main() {
               .getTopLeft(
                 find.ancestor(
                   of: find.text('Section B'),
-                  matching: find.byType(ListTile),
+                  matching: find.byType(BookListItem),
                 ),
               )
               .dy,
@@ -174,7 +182,7 @@ void main() {
     expect(position().maxScrollExtent - position().minScrollExtent, 0);
     expect(
       tester
-          .widget<ListTile>(find.byKey(const ValueKey(('local-toc', 3))))
+          .widget<BookListItem>(find.byKey(const ValueKey(('local-toc', 3))))
           .selected,
       isTrue,
     );
@@ -312,10 +320,10 @@ void main() {
       expect(find.text('A').hitTestable(), findsOneWidget);
       expect(
         tester
-            .widget<ListTile>(
+            .widget<BookListItem>(
               find.ancestor(
                 of: find.text('A'),
-                matching: find.byType(ListTile),
+                matching: find.byType(BookListItem),
               ),
             )
             .selected,
@@ -376,7 +384,7 @@ void main() {
       );
       expect(find.text('Entry ${current - 1}').hitTestable(), findsOneWidget);
       expect(find.text('Entry ${current + 1}').hitTestable(), findsOneWidget);
-      expect(find.byType(ListTile).evaluate().length, lessThan(30));
+      expect(find.byType(BookListItem).evaluate().length, lessThan(30));
     }
 
     // The natural list and the distant anchor both clamp at the actual end.
@@ -433,7 +441,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Entry $current').hitTestable(), findsOneWidget);
-        expect(find.byType(ListTile).evaluate().length, lessThan(35));
+        expect(find.byType(BookListItem).evaluate().length, lessThan(35));
         final position = tester
             .state<ScrollableState>(find.byType(Scrollable))
             .position;
@@ -520,9 +528,12 @@ void main() {
       await tester.pumpAndSettle();
       final current = find.textContaining('Chapter 2714 ');
       expect(current.hitTestable(), findsOneWidget);
-      final tile = find.ancestor(of: current, matching: find.byType(ListTile));
-      expect(tester.widget<ListTile>(tile).selected, isTrue);
-      expect(find.byType(ListTile).evaluate().length, lessThan(40));
+      final tile = find.ancestor(
+        of: current,
+        matching: find.byType(BookListItem),
+      );
+      expect(tester.widget<BookListItem>(tile).selected, isTrue);
+      expect(find.byType(BookListItem).evaluate().length, lessThan(40));
       final list = find.byType(CustomScrollView);
       await tester.drag(list, const Offset(0, 350));
       await tester.pumpAndSettle();

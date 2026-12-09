@@ -267,8 +267,11 @@ class _CatalogViewState extends State<CatalogView> {
         );
       }
       final chapter = row as Chapter;
-      final selected = chapter.key == (_selected ?? widget.current);
-      final isVolumeEnd = index == rows.length - 1 || rows[index + 1] is Volume;
+      final activeKey = _selected ?? widget.current;
+      final selected = chapter.key == activeKey;
+      final nextRow = index + 1 < rows.length ? rows[index + 1] : null;
+      final isVolumeEnd = nextRow == null || nextRow is Volume;
+      final nextSelected = nextRow is Chapter && nextRow.key == activeKey;
       final ordinalLabel = '${ordinals[chapter.key]}'.padLeft(2, '0');
       return Padding(
         padding: EdgeInsets.only(top: index == 0 ? 0 : ShioriSpace.tight / 2),
@@ -276,7 +279,7 @@ class _CatalogViewState extends State<CatalogView> {
           key: ValueKey(chapter.key),
           minHeight: 0,
           selected: selected,
-          showDivider: !isVolumeEnd,
+          showDivider: !isVolumeEnd && !nextSelected,
           backgroundColor: Colors.transparent,
           onTap: () {
             setState(() => _selected = chapter.key);

@@ -23,6 +23,7 @@ import 'package:shiori/features/reader/reader_toolbars.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/features/local_books/local_catalog.dart';
 import 'package:shiori/shared/source_image.dart';
+import 'package:shiori/shared/widgets/book_list_tile.dart';
 import '../../data/local/support/epub_fixtures.dart';
 import '../../data/local/local_reading_test.dart' show ForbiddenOnline;
 import 'local_reading_test.dart' show MemoryBooks;
@@ -913,16 +914,22 @@ void main() {
       await tester.tap(find.byIcon(Icons.list));
       await tester.pumpAndSettle();
       final selected = tester
-          .widgetList<ListTile>(
+          .widgetList<BookListItem>(
             find.descendant(
               of: find.byType(LocalNavigationView),
-              matching: find.byType(ListTile),
+              matching: find.byType(BookListItem),
             ),
           )
-          .where((w) => w.selected)
+          .where((w) => w.selected == true)
           .toList();
       expect(selected, hasLength(1));
-      expect((selected.single.title as Text).data, 'Within A');
+      expect(
+        find.descendant(
+          of: find.byWidget(selected.single),
+          matching: find.text('Within A'),
+        ),
+        findsOneWidget,
+      );
       await closeOverlay(tester);
       final before = view.viewportController!.capture()!;
       final coordinate = ix.coordinate(a.key, before.chapterFraction);

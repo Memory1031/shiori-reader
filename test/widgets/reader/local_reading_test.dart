@@ -19,6 +19,7 @@ import 'package:shiori/features/reader/continue_reading.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/viewport/page_turn.dart';
 import 'package:shiori/features/local_books/local_catalog.dart';
+import 'package:shiori/shared/widgets/book_list_tile.dart';
 import '../../data/local/epub_front_matter_test.dart'
     show frontMatterFiles, page, picture;
 import '../../data/local/support/epub_fixtures.dart';
@@ -450,13 +451,13 @@ void main() {
           await tester.tap(find.byIcon(Icons.list));
           await tester.pumpAndSettle();
           final selected = tester
-              .widgetList<ListTile>(
+              .widgetList<BookListItem>(
                 find.descendant(
                   of: find.byType(LocalNavigationView),
-                  matching: find.byType(ListTile),
+                  matching: find.byType(BookListItem),
                 ),
               )
-              .where((tile) => tile.selected)
+              .where((tile) => tile.selected == true)
               .toList();
           expect(selected, hasLength(title == null ? 0 : 1));
           expect(
@@ -464,7 +465,13 @@ void main() {
             title == null ? findsNothing : findsOneWidget,
           );
           if (title != null) {
-            expect((selected.single.title! as Text).data, title);
+            expect(
+              find.descendant(
+                of: find.byWidget(selected.single),
+                matching: find.text(title),
+              ),
+              findsOneWidget,
+            );
             expect(
               find
                   .descendant(
@@ -689,7 +696,9 @@ void main() {
         expect(find.text('In-volume contents'), findsNothing);
         expect(
           tester
-              .widget<ListTile>(find.byKey(const ValueKey(('local-toc', 4))))
+              .widget<BookListItem>(
+                find.byKey(const ValueKey(('local-toc', 4))),
+              )
               .selected,
           isTrue,
         );
@@ -698,7 +707,7 @@ void main() {
         for (final row in [2, 3]) {
           expect(
             tester
-                .widget<ListTile>(find.byKey(ValueKey(('local-toc', row))))
+                .widget<BookListItem>(find.byKey(ValueKey(('local-toc', row))))
                 .selected,
             isFalse,
           );

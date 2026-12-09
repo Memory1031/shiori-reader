@@ -6,6 +6,7 @@ import '../../domain/contracts/contracts.dart';
 import '../../domain/contracts/local_book_decoder.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/catalog_browsing.dart';
 import '../local_books/local_catalog.dart';
@@ -326,60 +327,144 @@ class _ArticleContentsListState extends State<_ArticleContentsList> {
             });
           });
         }
-        Widget row(BuildContext context, int i) => ListTile(
-          key: ValueKey(widget.entries[i].position.blockKey),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(ShioriShape.control),
-          ),
-          selected: i == selected,
-          minLeadingWidth: ShioriSpace.item,
-          horizontalTitleGap: ShioriSpace.medium,
-          leading: SizedBox(
-            width: ShioriSpace.item,
-            child: i == selected
-                ? const Icon(Icons.bookmark, size: ShioriSpace.item)
-                : null,
-          ),
-          title: Text(widget.entries[i].title),
-          onTap: () {
-            if (mounted && route?.isCurrent != false) {
-              widget.onSelect(widget.entries[i].position);
-            }
-          },
-        );
+        Widget row(BuildContext context, int i) {
+          final isSelected = i == selected;
+          final entry = widget.entries[i];
+          final ordinalLabel = '${i + 1}'.padLeft(2, '0');
+          return BookListItem(
+            key: ValueKey(entry.position.blockKey),
+            minHeight: 0,
+            selected: isSelected,
+            showDivider: i < widget.entries.length - 1 && i + 1 != selected,
+            backgroundColor: Colors.transparent,
+            onTap: () {
+              if (mounted && route?.isCurrent != false) {
+                widget.onSelect(entry.position);
+              }
+            },
+            child: Builder(
+              builder: (context) {
+                final theme = Theme.of(context);
+                final colors = theme.colorScheme;
+                final highlighted =
+                    BookListItem.activeOf(context) && !isSelected;
+                return Row(
+                  children: [
+                    ExcludeSemantics(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? colors.primary.withValues(alpha: .12)
+                                : colors.onSurface.withValues(alpha: .06),
+                            borderRadius: BorderRadius.circular(
+                              ShioriShape.cover,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: ShioriSpace.small - 2,
+                              vertical: ShioriSpace.tight,
+                            ),
+                            child: Center(
+                              widthFactor: 1,
+                              heightFactor: 1,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Opacity(
+                                    opacity: isSelected ? 0 : 1,
+                                    child: Text(
+                                      ordinalLabel,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ),
+                                  if (isSelected)
+                                    Icon(
+                                      Icons.bookmark,
+                                      size: 16,
+                                      color: colors.primary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: ShioriSpace.medium),
+                    Expanded(
+                      child: Text(
+                        entry.title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          height: 1.5,
+                          color: highlighted ? colors.primary : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: ShioriSpace.small),
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.chevron_right,
+                        size: 16,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        }
+
         if (state == null && widget.current == null) {
           return ListView.builder(
             controller: _scroll,
+            padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
             itemCount: widget.entries.length,
             itemBuilder: row,
           );
         }
         final center = _center;
-        return CustomScrollView(
-          key: ValueKey((state, state?.revision, _scroll)),
-          controller: _scroll,
-          center: _followingRows,
-          anchor: _endAnchor ? 1 : 0,
-          semanticChildCount: widget.entries.length,
-          slivers: [
-            if (center > 0)
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
+          child: CustomScrollView(
+            key: ValueKey((state, state?.revision, _scroll)),
+            controller: _scroll,
+            center: _followingRows,
+            anchor: _endAnchor ? 1 : 0,
+            semanticChildCount: widget.entries.length,
+            slivers: [
+              if (center > 0)
+                SliverList(
+                  key: _precedingRows,
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => row(context, center - index - 1),
+                    childCount: center,
+                    semanticIndexCallback: (_, index) => center - index - 1,
+                  ),
+                ),
               SliverList(
-                key: _precedingRows,
+                key: _followingRows,
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) => row(context, center - index - 1),
-                  childCount: center,
-                  semanticIndexCallback: (_, index) => center - index - 1,
+                  (context, index) => row(context, center + index),
+                  childCount: widget.entries.length - center,
+                  semanticIndexOffset: center,
                 ),
               ),
-            SliverList(
-              key: _followingRows,
-              delegate: SliverChildBuilderDelegate(
-                (context, index) => row(context, center + index),
-                childCount: widget.entries.length - center,
-                semanticIndexOffset: center,
-              ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     ),

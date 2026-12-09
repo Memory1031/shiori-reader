@@ -14,6 +14,7 @@ import 'package:shiori/features/reader/reader_contents_session.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/reader_progress_panel.dart';
 import 'package:shiori/features/novel_detail/catalog_view.dart';
+import 'package:shiori/shared/widgets/book_list_tile.dart';
 import 'package:shiori/shared/widgets/catalog_browsing.dart';
 
 import 'reader_contents_session_test.dart' as browsing;
@@ -48,9 +49,9 @@ ReaderPosition at(ChapterContent body, int block) => ReaderPosition(
   ),
 );
 
-List<ListTile> selected(WidgetTester tester) => tester
-    .widgetList<ListTile>(find.byType(ListTile))
-    .where((tile) => tile.selected)
+List<BookListItem> selected(WidgetTester tester) => tester
+    .widgetList<BookListItem>(find.byType(BookListItem))
+    .where((tile) => tile.selected == true)
     .toList();
 ScrollPosition scroll(WidgetTester tester) =>
     tester.state<ScrollableState>(find.byType(Scrollable).last).position;
@@ -150,7 +151,7 @@ void main() {
           ValueKey(body.blocks[1 + index * 2].blockKey),
         );
         expect(row(body, 1 + index * 2).hitTestable(), findsOneWidget);
-        expect(find.byType(ListTile).evaluate().length, lessThan(40));
+        expect(find.byType(BookListItem).evaluate().length, lessThan(40));
         expect(
           panel.memory.position,
           isNull,
@@ -300,22 +301,21 @@ void main() {
         matchesSemantics(
           isSelected: true,
           hasSelectedState: true,
+          isChecked: true,
+          hasCheckedState: true,
           hasTapAction: true,
           hasFocusAction: true,
-          isButton: true,
-          hasEnabledState: true,
-          isEnabled: true,
           isFocusable: true,
           label: articleContents(body)[5].title,
         ),
       );
       final highlightedTitle = find.descendant(
         of: row(body, 11),
-        matching: find.byType(Text),
+        matching: find.text(articleContents(body)[5].title),
       );
       final nextTitle = find.descendant(
         of: row(body, 13),
-        matching: find.byType(Text),
+        matching: find.text(articleContents(body)[6].title),
       );
       expect(
         tester.getTopLeft(highlightedTitle).dx,

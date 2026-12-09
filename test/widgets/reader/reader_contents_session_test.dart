@@ -950,10 +950,17 @@ void main() {
       expect(session.local, isNot(same(memory)));
       await open(tester);
       final selected = tester
-          .widgetList<ListTile>(find.byType(ListTile))
-          .where((t) => t.selected);
+          .widgetList<BookListItem>(find.byType(BookListItem))
+          .where((t) => t.selected == true)
+          .toList();
       expect(selected, hasLength(1));
-      expect((selected.single.title as Text).data, book.chapters[1].title);
+      expect(
+        find.descendant(
+          of: find.byWidget(selected.single),
+          matching: find.text(book.chapters[1].title),
+        ),
+        findsOneWidget,
+      );
     },
   );
 
