@@ -7,6 +7,8 @@ import 'package:shiori/data/local/epub/epub_parser.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/reader/epub_layout_page.dart';
+import 'package:shiori/features/reader/epub_page_turn.dart';
+import 'package:shiori/features/reader/epub_width_fit.dart';
 import 'package:shiori/features/reader/reader_theme.dart';
 
 import '../../../tool/epub_audit/browser_probe.dart';
@@ -28,6 +30,162 @@ String presentation(String body) {
 }
 
 void main() {
+  test(
+    'Chromium pages the fitted and zoomed credits before reporting a boundary',
+    () async {
+      final target = browserTarget();
+      final config = target.configurations.single;
+      final dir = await Directory.systemTemp.createTemp('shiori-credits-');
+      try {
+        final html = epubLayoutDocument(
+          '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>'
+          '<body><section style="width:800px;height:2100px">Production credits</section></body></html>',
+          Colors.white,
+          Colors.black,
+          Brightness.light,
+          false,
+        );
+        final result = await runBrowserProbe(
+          html,
+          dir,
+          target,
+          config,
+          testOnlyBeforeInspection:
+              '''
+(() => {
+  ${epubWidthFitScript(1)};
+  const next = () => ${epubPageTurnScript(true)};
+  const prev = () => ${epubPageTurnScript(false)};
+  const bottom = () => document.scrollingElement.scrollHeight - visualViewport.height;
+  const check = ok => { if (!ok) throw Error('Unexpected scroll or page boundary'); };
+  check(bottom() > 0 && bottom() < visualViewport.height);
+  check(next() === 'within' && Math.abs(visualViewport.pageTop - bottom()) <= 1);
+  check(next() === 'boundary');
+  check(prev() === 'within' && visualViewport.pageTop <= 1 && prev() === 'boundary');
+  window.__shioriEpubZoom(2, 0, 0);
+  check(bottom() > visualViewport.height);
+  check(next() === 'within' && Math.abs(visualViewport.pageTop - visualViewport.height * 0.9) <= 1);
+  window.scrollTo(0, 0);
+  const enterAtEnd = () => $epubStartAtEndScript;
+  check(enterAtEnd() === 'within' && Math.abs(visualViewport.pageTop - bottom()) <= 1);
+  check(prev() === 'within' && Math.abs(visualViewport.pageTop - (bottom() - visualViewport.height * 0.9)) <= 1);
+  window.__shioriEpubZoom(0.5, 0, 0);
+  check(next() === 'boundary' && prev() === 'boundary');
+})()''',
+        );
+        expect(result['assertions']['fontsReady'], true);
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+    skip: installedChromium() == null
+        ? 'Chromium unavailable'
+        : chromiumTestSkip,
+  );
+
+  test(
+    'Chromium pages beyond the layout viewport after native pinch zoom',
+    () async {
+      final target = browserTarget();
+      final config = target.configurations.single;
+      final dir = await Directory.systemTemp.createTemp('shiori-pinch-');
+      try {
+        final html = epubLayoutDocument(
+          '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>'
+          '<body><section style="height:150vh">Production credits</section></body></html>',
+          Colors.white,
+          Colors.black,
+          Brightness.light,
+          false,
+        );
+        final result = await runBrowserProbe(
+          html,
+          dir,
+          target,
+          config,
+          testOnlyMobileScale: 2,
+          testOnlyBeforeInspection:
+              '''
+(() => {
+  const v = visualViewport;
+  if (v.scale !== 2) throw Error('Mobile zoom was not applied');
+  const next = () => ${epubPageTurnScript(true)};
+  const prev = () => ${epubPageTurnScript(false)};
+  for (const [turn,edge,sign] of [[next,document.scrollingElement.scrollHeight-v.height,1],[prev,0,-1]]) {
+    for (let i=0;i<5 && Math.abs(v.pageTop-edge)>1;i++) {
+      const start=v.pageTop;
+      if (turn()!=='within' || (v.pageTop-start)*sign<1) throw Error('Pinched view did not move');
+    }
+    if (Math.abs(v.pageTop-edge)>1 || turn()!=='boundary') throw Error('Wrong visual edge');
+  }
+})()''',
+        );
+        expect(result['assertions']['fontsReady'], true);
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+    skip: installedChromium() == null
+        ? 'Chromium unavailable'
+        : chromiumTestSkip,
+  );
+
+  test(
+    'Chromium turns and enters at the end of the sole visible scrollable credits box',
+    () async {
+      final target = browserTarget();
+      final dir = await Directory.systemTemp.createTemp('shiori-credits-box-');
+      try {
+        final html = epubLayoutDocument(
+          '<!doctype html><html><head><style>'
+          '.credits{height:560px;overflow-y:auto}.names{height:840px}'
+          '</style></head><body><section id="credits" class="credits">'
+          '<div class="names">Production credits</div></section></body></html>',
+          Colors.white,
+          Colors.black,
+          Brightness.light,
+          false,
+        );
+        final result = await runBrowserProbe(
+          html,
+          dir,
+          target,
+          target.configurations.single,
+          testOnlyBeforeInspection:
+              '''
+(() => {
+  ${epubWidthFitScript(1)};
+  const box = document.getElementById('credits');
+  const next = () => ${epubPageTurnScript(true)};
+  const prev = () => ${epubPageTurnScript(false)};
+  const enterAtEnd = () => $epubStartAtEndScript;
+  const check = (ok, label) => { if (!ok) throw Error(label); };
+  check(innerWidth === 400 && innerHeight === 700 && document.scrollingElement.scrollHeight === 700, 'outer viewport');
+  check(box.clientHeight === 560 && box.scrollHeight === 840, 'credits viewport');
+  const extra = box.cloneNode(true);
+  extra.removeAttribute('id');
+  extra.style.cssText = 'position:absolute;top:0;visibility:hidden';
+  document.body.append(extra);
+  check(next() === 'within' && box.scrollTop === 280 && scrollY === 0, 'first turn');
+  check(next() === 'boundary' && box.scrollTop === 280, 'forward boundary');
+  check(prev() === 'within' && box.scrollTop === 0, 'reverse turn');
+  check(prev() === 'boundary', 'reverse boundary');
+  check(enterAtEnd() === 'within' && box.scrollTop === 280 && scrollY === 0, 'backward entry');
+  check(prev() === 'within' && box.scrollTop === 0, 'read backward from end');
+  extra.style.cssText = 'position:absolute;top:0;left:75%;width:20%';
+  check(next() === 'boundary' && box.scrollTop === 0 && extra.scrollTop === 0, 'ambiguous boxes');
+})()''',
+        );
+        expect(result['assertions']['fontsReady'], true);
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+    skip: installedChromium() == null
+        ? 'Chromium unavailable'
+        : chromiumTestSkip,
+  );
+
   test(
     'Chromium preserves authored CSS geometry across reader papers',
     () async {

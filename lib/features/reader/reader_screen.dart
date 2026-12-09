@@ -230,6 +230,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
   late final ReaderPreferences _preferences;
   ReaderSettings _settings = ReaderSettings();
   final _paperTurn = ValueNotifier<PageTurnFrame>(PageTurnFrame.rest);
+  final _presentation = GlobalKey<EpubLayoutPageState>();
   final _dragSurface = GlobalKey<PagedReaderDragSurfaceState>();
   bool _completionTurning = false;
   final _completionTransition = GlobalKey<ReaderCompletionTransitionState>();
@@ -1117,17 +1118,35 @@ class _ReaderContentViewState extends State<ReaderContentView>
       return;
     }
     if (_usesPresentation) {
-      if (forward) {
-        _presentationNext();
-      } else {
-        _backwardBoundary();
-      }
+      unawaited(_turnPresentation(forward));
     } else {
       unawaited(
         forward
             ? _paged.next(queueIfTurning: queueIfTurning)
             : _paged.previous(queueIfTurning: queueIfTurning),
       );
+    }
+  }
+
+  Future<void> _turnPresentation(bool forward) async {
+    final page = _presentation.currentState;
+    final session = widget.session;
+    final chapter = widget.content.key;
+    if (page == null || !await page.turnAtBoundary(forward)) return;
+    if (!_interactive ||
+        widget.crossChapterTurning ||
+        !_usesPresentation ||
+        widget.completion != null ||
+        session?.isClosed == true ||
+        widget.session != session ||
+        widget.content.key != chapter ||
+        _presentation.currentState != page) {
+      return;
+    }
+    if (forward) {
+      _presentationNext();
+    } else {
+      _backwardBoundary();
     }
   }
 
@@ -1599,12 +1618,19 @@ class _ReaderContentViewState extends State<ReaderContentView>
     );
   }
 
+  bool get _startAtEnd =>
+      (widget.session?.startAtEnd ?? false) &&
+      _position?.chapterFraction == 1 &&
+      _position?.blockFraction == 1;
+
   Widget _presentationPage(bool readerOwnsPointer) {
     final presentation = widget.session!.pagePresentation!;
     return ExcludeSemantics(
       excluding: widget.completion != null,
       child: EpubLayoutPage(
+        key: _presentation,
         html: presentation,
+        startAtEnd: _startAtEnd,
         maxDocumentWidth: readerOwnsPointer ? readerMaxPageWidth : null,
         onRequestFocus: () {
           if (_interactive) _pageFocus.requestFocus();
@@ -1616,10 +1642,8 @@ class _ReaderContentViewState extends State<ReaderContentView>
         },
         onCenterTap: _toggle,
         chromeVisible: _chrome,
-        onPrevious:
-            _actions.previousChapter ??
-            (widget.onBoundary == null ? null : _backwardBoundary),
-        onNext: _presentationNext,
+        onPrevious: () => _turnPage(false),
+        onNext: () => _turnPage(true),
         onReady: () {
           final position =
               _position ??
@@ -1724,10 +1748,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         onTurnVisual: (frame) => _paperTurn.value = frame,
         onTurnPreview: _previewProgress,
         turnStyle: _settings.pageTurn,
-        startAtEnd:
-            (widget.session?.startAtEnd ?? false) &&
-            _position?.chapterFraction == 1 &&
-            _position?.blockFraction == 1,
+        startAtEnd: _startAtEnd,
         onTurning: (turning) {
           if (turning) _audio.stop();
           _dragging = turning;

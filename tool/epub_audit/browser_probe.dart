@@ -392,6 +392,7 @@ Future<Json> runBrowserProbe(
   String? screenshot,
   ProbeCancellation? cancellation,
   String? testOnlyBeforeInspection,
+  double? testOnlyMobileScale,
   void Function()? testOnlyOnStarted,
   String? testOnlyExecutable,
 }) async {
@@ -492,7 +493,7 @@ Future<Json> runBrowserProbe(
       'width': configuration.width,
       'height': configuration.height,
       'deviceScaleFactor': 1,
-      'mobile': false,
+      'mobile': testOnlyMobileScale != null,
     });
     await client.call('Page.navigate', {
       'url': 'data:text/html;base64,${base64Encode(utf8.encode(html))}',
@@ -500,6 +501,11 @@ Future<Json> runBrowserProbe(
     for (var i = 0; i < 100; i++) {
       if (await client.evaluate('document.readyState') == 'complete') break;
       await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (testOnlyMobileScale != null) {
+      await client.call('Emulation.setPageScaleFactor', {
+        'pageScaleFactor': testOnlyMobileScale,
+      });
     }
     if (testOnlyBeforeInspection != null) {
       await client.evaluate(testOnlyBeforeInspection);

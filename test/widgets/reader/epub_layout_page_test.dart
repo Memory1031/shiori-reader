@@ -24,6 +24,7 @@ import 'package:shiori/features/reader/epub_layout_page.dart';
 import 'package:shiori/features/reader/epub_page_inspection.dart';
 import 'package:shiori/features/reader/epub_webview_host.dart';
 import 'package:shiori/features/reader/epub_width_fit.dart';
+import 'package:shiori/features/reader/epub_page_turn.dart';
 import 'package:shiori/features/reader/svg_paper_art.dart';
 import 'package:shiori/features/reader/reader_controller.dart';
 import 'package:shiori/features/reader/reader_preferences.dart';
@@ -161,6 +162,9 @@ class _Controller extends PlatformInAppWebViewController {
     nativeScrollRestores.add(nativeScroll);
   }
 
+  double pageTop = 0;
+  Completer<String>? pendingTurn;
+
   String fitResult = 'fits';
 
   @override
@@ -177,6 +181,19 @@ class _Controller extends PlatformInAppWebViewController {
       return null;
     }
     scripts.add(source);
+    final forward = source == epubPageTurnScript(true);
+    final openingAtEnd = source == epubStartAtEndScript;
+    if (forward || openingAtEnd || source == epubPageTurnScript(false)) {
+      if (openingAtEnd) expectSync(fitScripts, isNotEmpty);
+      if (pendingTurn case final pending?) return pending.future;
+      final maxTop = currentHtml?.contains('data-credits') == true
+          ? 300.0
+          : 0.0;
+      final target = forward || openingAtEnd ? maxTop : 0.0;
+      if (pageTop == target) return 'boundary';
+      pageTop = target;
+      return 'within';
+    }
     if (source.contains('svg.getScreenCTM()')) return svgHit;
     if (source == epubSinglePageFitScript) return fitResult;
     if (source == epubPageInspectionSynchronousScript) {
@@ -352,11 +369,16 @@ class _Platform extends InAppWebViewPlatform {
 class _CompletionPresentation extends CompletionRepository
     implements LocalPagePresentationRepository {
   _CompletionPresentation() : super(local: true);
+  ChapterKey? credits;
   @override
   Future<Result<String?>> loadPagePresentation(
     ChapterKey chapter, {
     required CancellationToken cancellation,
-  }) async => const Success(document);
+  }) async => Success(
+    chapter == credits
+        ? '<html><head></head><body><section data-credits style="height:150vh">Production credits</section></body></html>'
+        : document,
+  );
 }
 
 class _SvgBooks extends MemoryBooks implements LocalPagePresentationRepository {
@@ -464,6 +486,7 @@ void main() {
 
   Widget page({
     String html = document,
+    bool startAtEnd = false,
     String os = 'android',
     Brightness brightness = Brightness.light,
     Color? paper,
@@ -482,6 +505,7 @@ void main() {
       ).copyWith(scaffoldBackgroundColor: paper),
       home: EpubLayoutPage(
         html: html,
+        startAtEnd: startAtEnd,
         links: links,
         onLink: onLink,
         onInspection: onInspection,
@@ -698,6 +722,62 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'overlapping touch contacts never activate or turn the special page',
+    (tester) async {
+      final links = <LocalContentLink>[];
+      final hotspot = LocalContentLink(
+        source: contractChapter,
+        sourceBlockKey: 'art',
+        label: 'Credits',
+        target: contractChapter,
+        region: LocalLinkRegion(
+          left: .4,
+          top: .2,
+          right: .6,
+          bottom: .8,
+          aspectRatio: 1,
+        ),
+      );
+      await tester.pumpWidget(page(links: [hotspot], onLink: links.add));
+      await tester.pumpAndSettle();
+      platform.heads.single.finish();
+      await tester.pumpAndSettle();
+      final point = tester.getCenter(find.byType(EpubLayoutPage));
+      for (final order in [
+        'first up',
+        'second up',
+        'first cancel',
+        'second cancel',
+      ]) {
+        final a = await tester.startGesture(
+          point,
+          pointer: 81,
+          kind: PointerDeviceKind.touch,
+        );
+        final b = await tester.startGesture(
+          point + const Offset(120, 0),
+          pointer: 82,
+          kind: PointerDeviceKind.touch,
+        );
+        final (first, last) = order.startsWith('first') ? (a, b) : (b, a);
+        if (order.endsWith('cancel')) {
+          await first.cancel();
+          await last.moveBy(const Offset(-100, 0));
+        } else {
+          await first.up();
+        }
+        await last.up();
+        await tester.pump();
+        expect([previous, center, next], [0, 0, 0], reason: order);
+        expect(links, isEmpty);
+      }
+      await tester.dragFrom(point, const Offset(-100, 0));
+      expect([previous, center, next], [0, 0, 1]);
+      expect(links, isEmpty);
+    },
+  );
 
   testWidgets(
     'Windows authored page keeps reader focus, toolbar dismissal and page turns',
@@ -1586,6 +1666,100 @@ void main() {
   );
 
   testWidgets(
+    'credits page turns within the document before navigating the book',
+    (tester) async {
+      final repo = _CompletionPresentation()..count = 3;
+      final credits = repo.credits = repo.order[1];
+      final library = FixtureLibraryRepository();
+      await tester.pumpWidget(
+        EpubWebViewHost(
+          userDataDirectory: temp,
+          operatingSystem: 'android',
+          child: ShioriApp(
+            routes: AppRoutes(
+              home: (_) => BookReaderScreen(
+                chapter: credits,
+                repository: repo,
+                library: library,
+              ),
+            ),
+          ),
+        ),
+      );
+      await pumpReaderHost(tester);
+      var loaded = 0;
+      Future<void> finish() async {
+        for (var i = 0; i < 25 && platform.heads.length == loaded; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(platform.heads, hasLength(loaded + 1));
+        platform.heads[loaded++].finish();
+        await tester.pumpAndSettle();
+      }
+
+      await finish();
+      ReaderContentView reader() =>
+          tester.widget<ReaderContentView>(find.byType(ReaderContentView));
+      Future<void> key(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+
+      final page = find.byType(EpubLayoutPage);
+      final rect = tester.getRect(page);
+      if (reader().chrome!.value) {
+        await key(LogicalKeyboardKey.f2);
+        await tester.pumpAndSettle();
+      }
+      await tester.tapAt(rect.centerRight - const Offset(10, 0));
+      await tester.pumpAndSettle();
+      expect(platform.heads.last.controller.pageTop, 300);
+      expect(reader().content.key, credits);
+      await reader().session!.flushProgress();
+      final progress =
+          (await library.getProgress(
+                    repo.key,
+                    cancellation: CancellationSource().token,
+                  )
+                  as Success<ReadingProgress?>)
+              .value!;
+      expect(progress.chapterKey, credits);
+      expect(progress.completed, isFalse);
+      expect(progress.position.chapterFraction, lessThan(1));
+      await key(LogicalKeyboardKey.arrowRight);
+      await finish();
+      expect(reader().content.key, repo.order.last);
+      // Three consecutive left arrows: C → bottom of B → top of B → A.
+      await key(LogicalKeyboardKey.arrowLeft);
+      await finish();
+      expect(reader().content.key, credits);
+      expect(platform.heads.last.controller.pageTop, 300);
+      await key(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(platform.heads.last.controller.pageTop, 0);
+      expect(reader().content.key, credits);
+      await key(LogicalKeyboardKey.arrowLeft);
+      await finish();
+      expect(reader().content.key, repo.order.first);
+      // An explicit chapter jump retires an unanswered page-turn request.
+      final oldHost = platform.heads.last.controller;
+      final pending = oldHost.pendingTurn = Completer<String>();
+      await key(LogicalKeyboardKey.arrowRight);
+      expect(oldHost.scripts.last, epubPageTurnScript(true));
+      reader().actions.navigateChapter!(1);
+      await finish();
+      pending.complete('boundary');
+      await tester.pumpAndSettle();
+      expect(reader().content.key, credits);
+      expect(platform.heads, hasLength(loaded));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      await repo.updates.close();
+      await library.close();
+    },
+  );
+
+  testWidgets(
     'last main WebView page enters completion and returns without reopening platform view',
     (tester) async {
       final repo = _CompletionPresentation();
@@ -1901,16 +2075,17 @@ void main() {
       tester,
     ) async {
       const tall =
-          '<html><head></head><body><div style="height:1600px;position:relative">Static authored page</div></body></html>';
-      await tester.pumpWidget(page(os: os, html: tall));
+          '<html><head></head><body><div data-credits style="height:1600px;position:relative">Static authored page</div></body></html>';
+      await tester.pumpWidget(page(os: os, html: tall, startAtEnd: true));
       await tester.pumpAndSettle();
       platform.heads.single.finish();
       await tester.pumpAndSettle();
       expect(ready, 1);
       final controller = platform.views.single.controller;
+      expect(controller.pageTop, 300);
       controller.nativeScroll = const Offset(12, 650);
       await tester.pumpWidget(
-        page(os: os, html: tall, brightness: Brightness.dark),
+        page(os: os, html: tall, startAtEnd: true, brightness: Brightness.dark),
       );
       await tester.pumpAndSettle();
       platform.views.last.finish();
@@ -1919,6 +2094,10 @@ void main() {
       expect(
         platform.views.last.controller.nativeScroll,
         const Offset(12, 650),
+      );
+      expect(
+        controller.scripts.where((s) => s == epubStartAtEndScript),
+        hasLength(1),
       );
       expect(failed, 0);
       expect(
