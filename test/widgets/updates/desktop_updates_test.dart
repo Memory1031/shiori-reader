@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/domain/contracts/app_updates.dart';
 import 'package:shiori/domain/models/release_identity.dart';
 import 'package:shiori/features/home/home_navigation.dart';
+import 'package:shiori/features/updates/licenses_screen.dart';
 import 'package:shiori/features/updates/update_controller.dart';
 import 'package:shiori/features/updates/update_screen.dart';
 import 'package:shiori/shared/widgets/desktop_content_frame.dart';
@@ -641,7 +642,9 @@ void main() {
       expect(tester.getRect(surface).center, const Offset(230, 360));
       final selected = find.descendant(
         of: dialog,
-        matching: find.byWidgetPredicate((w) => w is ListTile && w.selected),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.selected == true,
+        ),
       );
       expect(selected, findsOneWidget);
       expect(
@@ -795,7 +798,7 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
       final workspace = h.workspace;
       await h.tap(find.text(l.updateLicenses));
-      expect(find.byType(LicensePage), findsOneWidget);
+      expect(find.byType(LicensesScreen), findsOneWidget);
       expect(workspace.canPop(), isTrue);
       workspace.pop();
       await tester.pumpAndSettle();

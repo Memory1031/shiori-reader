@@ -700,6 +700,35 @@
   "updateBetaHint": "接收测试版和正式版更新",
   "updateNewVersion": "新版本可用",
   "updateLicenses": "开源许可证",
+  "licensesSearchHint": "搜索组件名称",
+  "licensesPackageCount": "{count} 个开源组件",
+  "@licensesPackageCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "licensesEntryCount": "{count} 份许可",
+  "@licensesEntryCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "licensesEmpty": "没有匹配的开源组件",
+  "licensesSection": "许可 {index} / {total}",
+  "@licensesSection": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "updateCopyVersion": "复制版本信息",
   "updateVersionCopied": "版本信息已复制",
   "imageExportSave": "保存原图",

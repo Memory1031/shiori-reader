@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/domain/contracts/app_updates.dart';
 import 'package:flutter/services.dart';
+import 'package:shiori/features/updates/licenses_screen.dart';
 import 'package:shiori/features/updates/update_controller.dart';
 import 'package:shiori/features/updates/update_screen.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
@@ -71,7 +72,7 @@ void main() {
     expect(find.text(l.updateVersionCopied), findsOneWidget);
     await tester.tap(find.text(l.updateLicenses));
     await tester.pumpAndSettle();
-    expect(find.byType(LicensePage), findsOneWidget);
+    expect(find.byType(LicensesScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   for (final language in ['zh', 'en']) {

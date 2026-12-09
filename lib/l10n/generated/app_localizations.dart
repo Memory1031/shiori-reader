@@ -2654,6 +2654,36 @@ abstract class AppLocalizations {
   /// **'Open-source licenses'**
   String get updateLicenses;
 
+  /// No description provided for @licensesSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search packages'**
+  String get licensesSearchHint;
+
+  /// No description provided for @licensesPackageCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 package} other{{count} packages}}'**
+  String licensesPackageCount(int count);
+
+  /// No description provided for @licensesEntryCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 license} other{{count} licenses}}'**
+  String licensesEntryCount(int count);
+
+  /// No description provided for @licensesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching packages'**
+  String get licensesEmpty;
+
+  /// No description provided for @licensesSection.
+  ///
+  /// In en, this message translates to:
+  /// **'License {index} of {total}'**
+  String licensesSection(int index, int total);
+
   /// No description provided for @updateCopyVersion.
   ///
   /// In en, this message translates to:

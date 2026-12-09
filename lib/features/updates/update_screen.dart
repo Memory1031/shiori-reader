@@ -12,8 +12,9 @@ import '../../shared/capabilities.dart';
 import '../../shared/widgets/shiori_logo.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import '../../shared/widgets/shiori_feedback.dart';
-import 'update_controller.dart';
+import 'licenses_screen.dart';
 import 'release_notes_preview.dart';
+import 'update_controller.dart';
 
 class UpdateScreen extends StatefulWidget {
   const UpdateScreen({
@@ -83,27 +84,21 @@ class _UpdateScreenState extends State<UpdateScreen> {
     final l = AppLocalizations.of(context);
     Widget options(BuildContext context) => Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final channel in UpdateChannel.values)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            selected: controller.preferences.channel == channel,
-            selectedTileColor: Colors.transparent,
-            leading: Icon(
-              controller.preferences.channel == channel
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_off,
-            ),
-            title: Text(
-              channel == UpdateChannel.stable ? l.updateStable : l.updateBeta,
-            ),
-            subtitle: Text(
-              channel == UpdateChannel.stable
-                  ? l.updateStableHint
-                  : l.updateBetaHint,
-            ),
-            onTap: () => Navigator.pop(context, channel),
+        for (var i = 0; i < UpdateChannel.values.length; i++) ...[
+          if (i > 0) const SizedBox(height: ShioriSpace.small),
+          _ChannelOption(
+            title: UpdateChannel.values[i] == UpdateChannel.stable
+                ? l.updateStable
+                : l.updateBeta,
+            subtitle: UpdateChannel.values[i] == UpdateChannel.stable
+                ? l.updateStableHint
+                : l.updateBetaHint,
+            selected: controller.preferences.channel == UpdateChannel.values[i],
+            onTap: () => Navigator.pop(context, UpdateChannel.values[i]),
           ),
+        ],
         const SizedBox(height: ShioriSpace.medium),
         Text(l.updateChannelHint, style: Theme.of(context).textTheme.bodySmall),
       ],
@@ -420,14 +415,9 @@ class _UpdateScreenState extends State<UpdateScreen> {
                     title: l.updateLicenses,
                     leadingIcon: Icons.description_outlined,
                     icon: Icons.chevron_right,
-                    onTap: () => showLicensePage(
-                      context: context,
-                      applicationName: 'Shiori',
+                    onTap: () => openLicensesScreen(
+                      context,
                       applicationVersion: _version,
-                      applicationIcon: const Padding(
-                        padding: EdgeInsets.all(ShioriSpace.item),
-                        child: ShioriLogo(),
-                      ),
                     ),
                   ),
                 ],
@@ -721,4 +711,112 @@ class _SectionTitle extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 8),
     child: Text(text, style: Theme.of(context).textTheme.titleSmall),
   );
+}
+
+class _ChannelOption extends StatefulWidget {
+  const _ChannelOption({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_ChannelOption> createState() => _ChannelOptionState();
+}
+
+class _ChannelOptionState extends State<_ChannelOption> {
+  bool _hovered = false, _pressed = false, _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final radius = BorderRadius.circular(ShioriShape.control);
+    final duration = ShioriMotion.of(context, ShioriMotion.feedback);
+    final active = _hovered || _focused || _pressed;
+    final tint = colors.primary.withValues(
+      alpha: _pressed
+          ? (dark ? .16 : .12)
+          : widget.selected
+          ? (dark ? (_hovered ? .15 : .12) : (_hovered ? .12 : .09))
+          : (active ? (dark ? .05 : .04) : 0),
+    );
+
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      checked: widget.selected,
+      inMutuallyExclusiveGroup: true,
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: widget.onTap,
+          onHover: (value) => setState(() => _hovered = value),
+          onHighlightChanged: (value) => setState(() => _pressed = value),
+          onFocusChange: (value) => setState(() => _focused = value),
+          borderRadius: radius,
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          splashFactory: NoSplash.splashFactory,
+          child: AnimatedContainer(
+            duration: duration,
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.all(ShioriSpace.medium),
+            decoration: BoxDecoration(color: tint, borderRadius: radius),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: _focused
+                    ? colors.primary.withValues(
+                        alpha: widget.selected ? .9 : .6,
+                      )
+                    : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  widget.selected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  size: 20,
+                  color: widget.selected
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: ShioriSpace.medium),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: _hovered && !widget.selected
+                              ? colors.primary
+                              : colors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: ShioriSpace.tight / 2),
+                      Text(widget.subtitle, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

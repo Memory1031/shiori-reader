@@ -1518,6 +1518,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateLicenses => 'Open-source licenses';
 
   @override
+  String get licensesSearchHint => 'Search packages';
+
+  @override
+  String licensesPackageCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count packages',
+      one: '1 package',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String licensesEntryCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count licenses',
+      one: '1 license',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get licensesEmpty => 'No matching packages';
+
+  @override
+  String licensesSection(int index, int total) {
+    return 'License $index of $total';
+  }
+
+  @override
   String get updateCopyVersion => 'Copy version info';
 
   @override

@@ -1372,6 +1372,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateLicenses => '开源许可证';
 
   @override
+  String get licensesSearchHint => '搜索组件名称';
+
+  @override
+  String licensesPackageCount(int count) {
+    return '$count 个开源组件';
+  }
+
+  @override
+  String licensesEntryCount(int count) {
+    return '$count 份许可';
+  }
+
+  @override
+  String get licensesEmpty => '没有匹配的开源组件';
+
+  @override
+  String licensesSection(int index, int total) {
+    return '许可 $index / $total';
+  }
+
+  @override
   String get updateCopyVersion => '复制版本信息';
 
   @override

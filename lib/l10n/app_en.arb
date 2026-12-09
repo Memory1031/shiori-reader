@@ -700,6 +700,35 @@
   "updateBetaHint": "Receive beta and stable releases",
   "updateNewVersion": "New version available",
   "updateLicenses": "Open-source licenses",
+  "licensesSearchHint": "Search packages",
+  "licensesPackageCount": "{count, plural, =1{1 package} other{{count} packages}}",
+  "@licensesPackageCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "licensesEntryCount": "{count, plural, =1{1 license} other{{count} licenses}}",
+  "@licensesEntryCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "licensesEmpty": "No matching packages",
+  "licensesSection": "License {index} of {total}",
+  "@licensesSection": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "updateCopyVersion": "Copy version info",
   "updateVersionCopied": "Version info copied",
   "imageExportSave": "Save original image",
