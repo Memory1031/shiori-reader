@@ -608,6 +608,7 @@ class _BookshelfViewState extends State<BookshelfView> {
             cover: cover,
             title: book.title,
             sourceLabel: _sourceBadgeLabel(book.key, format),
+            progress: progress?.fraction,
           );
         }
 
@@ -754,6 +755,7 @@ class _BookshelfViewState extends State<BookshelfView> {
           final format = controller.localFormats[book.key];
           final cover = BookCover(book: book, images: widget.images);
           final sourceLabel = _sourceBadgeLabel(book.key, format);
+          final progress = controller.progressFor(book.key)?.bookProgress;
           if (_grid) {
             return _ShelfGridCard(
               key: ValueKey(book.key),
@@ -765,9 +767,9 @@ class _BookshelfViewState extends State<BookshelfView> {
               cover: cover,
               title: book.title,
               sourceLabel: sourceLabel,
+              progress: progress?.fraction,
             );
           }
-          final progress = controller.progressFor(book.key)?.bookProgress;
           final isLast = index == books.length - 1;
           final nextSelected =
               _selecting &&
@@ -1085,6 +1087,7 @@ class _ShelfGridCard extends StatefulWidget {
     this.onLongPress,
     this.onMenu,
     this.sourceLabel,
+    this.progress,
     this.selected,
   });
 
@@ -1092,6 +1095,7 @@ class _ShelfGridCard extends StatefulWidget {
   final String title;
   final bool? selected;
   final String? sourceLabel;
+  final double? progress;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -1219,6 +1223,7 @@ class _ShelfGridCardState extends State<_ShelfGridCard> {
                     child: _ShelfCover(
                       cover: widget.cover,
                       sourceLabel: widget.sourceLabel,
+                      progress: widget.progress,
                     ),
                   ),
                   if (widget.selected != null) ...[
@@ -1368,40 +1373,72 @@ class _ShelfListFooter extends StatelessWidget {
 }
 
 class _ShelfCover extends StatelessWidget {
-  const _ShelfCover({required this.cover, this.sourceLabel});
+  const _ShelfCover({required this.cover, this.sourceLabel, this.progress});
   final Widget cover;
   final String? sourceLabel;
+  final double? progress;
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        cover,
-        if (sourceLabel != null)
-          Positioned(
-            left: 6,
-            bottom: 6,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: .42),
-                borderRadius: BorderRadius.circular(ShioriShape.tag),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: ShioriSpace.tight,
-                  vertical: 2,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final hasProgress = progress != null && progress! > 0;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(ShioriShape.cover),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          cover,
+          if (sourceLabel != null)
+            Positioned(
+              left: 6,
+              bottom: hasProgress ? 8.5 : 6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .42),
+                  borderRadius: BorderRadius.circular(ShioriShape.tag),
                 ),
-                child: Text(
-                  sourceLabel!,
-                  // Light ink on the scrim over any cover artwork.
-                  style: ShioriType.of(
-                    context,
-                  ).badge.copyWith(color: Colors.white.withValues(alpha: .90)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ShioriSpace.tight,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    sourceLabel!,
+                    // Light ink on the scrim over any cover artwork.
+                    style: ShioriType.of(context).badge.copyWith(
+                      color: Colors.white.withValues(alpha: .90),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-      ],
+          if (hasProgress)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 3.5,
+              child: ExcludeSemantics(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(
+                      color: dark
+                          ? Colors.black.withValues(alpha: .42)
+                          : colors.onSurface.withValues(alpha: .16),
+                    ),
+                    FractionallySizedBox(
+                      alignment: AlignmentDirectional.centerStart,
+                      widthFactor: progress!.clamp(0.04, 1.0),
+                      child: ColoredBox(color: colors.primary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
