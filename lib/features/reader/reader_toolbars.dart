@@ -488,3 +488,115 @@ class ReaderControlsHint extends StatelessWidget {
     );
   }
 }
+
+/// Floating pill shown while switching chapters or waiting for reading order,
+/// keeping the current page visible and letting the reader cancel.
+class ReaderChapterWaitBar extends StatelessWidget {
+  const ReaderChapterWaitBar({
+    super.key,
+    required this.label,
+    required this.onCancel,
+  });
+
+  final String label;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final paper = theme.scaffoldBackgroundColor;
+    final fill = dark
+        ? Color.alphaBlend(colors.onSurface.withValues(alpha: .08), paper)
+        : Color.lerp(paper, colors.surface, .7)!;
+    final border = colors.outlineVariant.withValues(alpha: dark ? .7 : .55);
+    final radius = BorderRadius.circular(ShioriShape.sheet);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: ShioriLayout.panel),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: radius,
+          border: Border.all(color: border, width: .75),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? .32 : .08),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(width: ShioriSpace.item),
+              ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(
+                    value: reducedMotion ? .75 : null,
+                    strokeWidth: 2,
+                    strokeCap: StrokeCap.round,
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: ShioriSpace.medium),
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: ShioriSpace.medium,
+                  ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: ShioriSpace.medium),
+              SizedBox(
+                height: 16,
+                child: VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: colors.outlineVariant.withValues(alpha: .55),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('cancel-chapter-turn'),
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.onSurfaceVariant,
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ShioriSpace.item,
+                    vertical: ShioriSpace.medium,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.horizontal(
+                      right: Radius.circular(ShioriShape.sheet),
+                    ),
+                  ),
+                ),
+                onPressed: onCancel,
+                child: Text(
+                  MaterialLocalizations.of(context).cancelButtonLabel,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -32,6 +32,7 @@ import '../../shared/widgets/shiori_feedback.dart';
 import 'reader_notes.dart';
 import 'viewport/paged_reader_viewport.dart';
 import 'reader_chrome.dart';
+import 'reader_toolbars.dart';
 import 'reader_contents.dart';
 import 'reader_contents_session.dart';
 import 'reader_panel.dart';
@@ -2816,6 +2817,17 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         : [entering, shade, leaving];
   }
 
+  String _chapterWaitLabel(AppLocalizations l) {
+    final operation = _operation;
+    if (operation != null &&
+        operation.intent == _ChapterIntent.confirmed &&
+        operation.locationIntent == _LocationIntent.sequential) {
+      if (operation.direction > 0) return l.readerLoadingNextChapter;
+      if (operation.direction < 0) return l.readerLoadingPreviousChapter;
+    }
+    return l.loading;
+  }
+
   Widget _chapterWaitBar() => ListenableBuilder(
     listenable: _preferences,
     builder: (context, _) {
@@ -2826,38 +2838,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       );
       return Theme(
         data: theme,
-        child: Material(
-          color: theme.scaffoldBackgroundColor,
-          surfaceTintColor: Colors.transparent,
-          elevation: 4,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: Icon(
-                    Icons.hourglass_top,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Text(AppLocalizations.of(context).loading)),
-                TextButton(
-                  key: const ValueKey('cancel-chapter-turn'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.onSurface,
-                  ),
-                  onPressed: () => _cancelChapter(),
-                  child: Text(
-                    MaterialLocalizations.of(context).cancelButtonLabel,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        child: ReaderChapterWaitBar(
+          label: _chapterWaitLabel(AppLocalizations.of(context)),
+          onCancel: () => _cancelChapter(),
         ),
       );
     },
@@ -2968,11 +2951,24 @@ class _BookReaderScreenState extends State<BookReaderScreen>
                   ),
                   if (_awaitingOrder != null ||
                       _operation?.intent == _ChapterIntent.confirmed)
-                    Positioned(
-                      left: 24,
-                      right: 24,
-                      bottom: 32,
-                      child: SafeArea(child: _chapterWaitBar()),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _chrome,
+                      builder: (context, chromeVisible, child) {
+                        final metrics = ReaderChromeMetrics.of(context);
+                        final bottom = chromeVisible
+                            ? metrics.bottomBar + ShioriSpace.medium
+                            : metrics.footer + ShioriSpace.small;
+                        return Positioned(
+                          left: ShioriSpace.item,
+                          right: ShioriSpace.item,
+                          bottom: bottom,
+                          child: SafeArea(
+                            top: false,
+                            child: Center(child: child),
+                          ),
+                        );
+                      },
+                      child: _chapterWaitBar(),
                     ),
                 ],
               )

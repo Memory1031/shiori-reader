@@ -1023,5 +1023,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "readerLoadingNextChapter": "正在加载下一章…",
+  "readerLoadingPreviousChapter": "正在加载上一章…"
 }

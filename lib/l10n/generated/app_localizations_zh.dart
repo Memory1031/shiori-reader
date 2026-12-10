@@ -1894,4 +1894,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String statisticsSince(String date) {
     return '自 $date 开始记录';
   }
+
+  @override
+  String get readerLoadingNextChapter => '正在加载下一章…';
+
+  @override
+  String get readerLoadingPreviousChapter => '正在加载上一章…';
 }

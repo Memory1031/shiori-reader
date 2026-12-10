@@ -2088,4 +2088,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String statisticsSince(String date) {
     return 'Recording since $date';
   }
+
+  @override
+  String get readerLoadingNextChapter => 'Loading next chapter…';
+
+  @override
+  String get readerLoadingPreviousChapter => 'Loading previous chapter…';
 }

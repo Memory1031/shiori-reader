@@ -3523,6 +3523,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Recording since {date}'**
   String statisticsSince(String date);
+
+  /// No description provided for @readerLoadingNextChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading next chapter…'**
+  String get readerLoadingNextChapter;
+
+  /// No description provided for @readerLoadingPreviousChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading previous chapter…'**
+  String get readerLoadingPreviousChapter;
 }
 
 class _AppLocalizationsDelegate

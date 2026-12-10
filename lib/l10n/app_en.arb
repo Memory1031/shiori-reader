@@ -1023,5 +1023,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "readerLoadingNextChapter": "Loading next chapter…",
+  "readerLoadingPreviousChapter": "Loading previous chapter…"
 }
