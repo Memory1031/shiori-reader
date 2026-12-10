@@ -1405,11 +1405,20 @@ class _ReaderContentViewState extends State<ReaderContentView>
                             ValueListenableBuilder<bool>(
                               valueListenable: _chrome,
                               builder: (context, visible, _) =>
-                                  ListenableBuilder(
-                                    listenable: _preferences,
-                                    builder: (context, _) => visible
-                                        ? _toolbars(context)
-                                        : _runningChrome(context),
+                                  ReaderChromeSwitcher(
+                                    child: KeyedSubtree(
+                                      key: visible
+                                          ? ReaderChromeSwitcher.toolbarsKey
+                                          : const ValueKey(
+                                              'reader-chrome-running',
+                                            ),
+                                      child: ListenableBuilder(
+                                        listenable: _preferences,
+                                        builder: (context, _) => visible
+                                            ? _toolbars(context)
+                                            : _runningChrome(context),
+                                      ),
+                                    ),
                                   ),
                             ),
                             if (_hintVisible && widget.completion == null)
@@ -1418,9 +1427,11 @@ class _ReaderContentViewState extends State<ReaderContentView>
                                 right: ShioriSpace.item,
                                 bottom:
                                     ReaderChromeMetrics.of(context).bottomBar +
-                                    ShioriSpace.small,
-                                child: ReaderControlsHint(
-                                  onDismiss: _dismissHint,
+                                    ShioriSpace.medium,
+                                child: Center(
+                                  child: ReaderControlsHint(
+                                    onDismiss: _dismissHint,
+                                  ),
                                 ),
                               ),
                           ],
@@ -1518,30 +1529,47 @@ class _ReaderContentViewState extends State<ReaderContentView>
                     if (_interactive) _actions.restart?.call();
                   },
                 ),
-                if (visible)
-                  ListenableBuilder(
-                    listenable: _preferences,
-                    builder: (context, _) =>
-                        _toolbars(context, completion: true),
-                  )
-                else if (ShioriCapabilities.of(context).immersiveSystemUi)
-                  Positioned(
-                    bottom: 0,
-                    left: _margin,
-                    right: _margin,
-                    height: metrics.footer,
-                    child: IgnorePointer(
-                      child: Padding(
-                        padding: const EdgeInsets.only(
-                          top: ReaderChromeMetrics.inner,
-                          bottom: ReaderChromeMetrics.edge,
+                ReaderChromeSwitcher(
+                  child: visible
+                      ? KeyedSubtree(
+                          key: ReaderChromeSwitcher.toolbarsKey,
+                          child: ListenableBuilder(
+                            listenable: _preferences,
+                            builder: (context, _) =>
+                                _toolbars(context, completion: true),
+                          ),
+                        )
+                      : ShioriCapabilities.of(context).immersiveSystemUi
+                      ? KeyedSubtree(
+                          key: const ValueKey('reader-completion-status'),
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                bottom: 0,
+                                left: _margin,
+                                right: _margin,
+                                height: metrics.footer,
+                                child: IgnorePointer(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: ReaderChromeMetrics.inner,
+                                      bottom: ReaderChromeMetrics.edge,
+                                    ),
+                                    child: const Center(
+                                      child: ReaderStatusRow(
+                                        progress: SizedBox.shrink(),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(
+                          key: ValueKey('reader-completion-none'),
                         ),
-                        child: const Center(
-                          child: ReaderStatusRow(progress: SizedBox.shrink()),
-                        ),
-                      ),
-                    ),
-                  ),
+                ),
               ],
             ),
           ),
@@ -2035,7 +2063,9 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final progress = _progressLabel(
       l.readerChapterProgress,
       style: label.copyWith(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(
+          alpha: ReaderChromeMetrics.mutedAlpha,
+        ),
       ),
       // Keep the status row's forced line box with CJK fallback fonts.
       strut: StrutStyle.fromTextStyle(label, height: 1, forceStrutHeight: true),

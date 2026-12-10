@@ -891,16 +891,18 @@ void main() {
     expect(find.byTooltip('Reading settings'), findsOneWidget);
     expect(find.byTooltip(settingsTip), findsNothing);
     expect(find.byKey(const ValueKey('reader-bottom-group')), findsNothing);
-    // Three equal thirds across the bar.
-    final thirds = [
+    // Spread across three equal thirds of the bar, each centered in its slot.
+    final bar = tester.getRect(find.byType(ReaderBottomBar));
+    final centers = [
       for (final finder in [
         contentsButton,
         progressButton,
         find.byTooltip('Reading settings'),
       ])
-        tester.getSize(finder).width,
+        tester.getCenter(finder).dx,
     ];
-    expect(thirds[1], moreOrLessEquals(thirds[0], epsilon: 1));
-    expect(thirds[2], moreOrLessEquals(thirds[0], epsilon: 1));
+    expect(centers[0], moreOrLessEquals(bar.left + bar.width / 6, epsilon: 1));
+    expect(centers[1], moreOrLessEquals(bar.center.dx, epsilon: 1));
+    expect(centers[2], moreOrLessEquals(bar.right - bar.width / 6, epsilon: 1));
   }, variant: android);
 }

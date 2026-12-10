@@ -40,6 +40,9 @@ class ReaderChromeMetrics {
   /// system bars no longer pad, and between the line and the page.
   static const edge = 18.0, inner = 8.0;
 
+  /// Quiet opacity applied to passive running chrome so prose stays primary.
+  static const mutedAlpha = .78;
+
   /// Heights of the top and bottom toolbars.
   final double topBar, bottomBar;
 }
@@ -160,7 +163,9 @@ class _ReaderStatusRowState extends State<ReaderStatusRow> {
   TextStyle _style(BuildContext context) {
     final theme = Theme.of(context);
     return (theme.textTheme.labelSmall ?? const TextStyle()).copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
+      color: theme.colorScheme.onSurfaceVariant.withValues(
+        alpha: ReaderChromeMetrics.mutedAlpha,
+      ),
       fontFeatures: const [FontFeature.tabularFigures()],
     );
   }
@@ -330,15 +335,17 @@ class ReaderToolbarSurface extends StatelessWidget {
     final ink = theme.colorScheme.onSurface;
     final dark = theme.brightness == Brightness.dark;
     final hairline = BorderSide(
-      color: theme.colorScheme.outlineVariant.withValues(alpha: .6),
-      width: .5,
+      color: theme.colorScheme.outlineVariant.withValues(
+        alpha: dark ? .85 : .75,
+      ),
+      width: .75,
     );
     return Material(
       type: MaterialType.transparency,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Color.alphaBlend(
-            ink.withValues(alpha: dark ? .07 : .035),
+            ink.withValues(alpha: dark ? .11 : .07),
             theme.scaffoldBackgroundColor,
           ),
           border: edge == VerticalDirection.down
@@ -346,9 +353,9 @@ class ReaderToolbarSurface extends StatelessWidget {
               : Border(top: hairline),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? .28 : .07),
-              blurRadius: 12,
-              offset: Offset(0, edge == VerticalDirection.down ? 2 : -2),
+              color: Colors.black.withValues(alpha: dark ? .36 : .11),
+              blurRadius: 16,
+              offset: Offset(0, edge == VerticalDirection.down ? 3 : -3),
             ),
           ],
         ),

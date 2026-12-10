@@ -128,6 +128,9 @@ class ReaderBottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final grouped = DesktopLayoutScope.useDesktopPage(context);
     String tip(String action, String shortcut) =>
         ShioriCapabilities.of(context).pointerFirst
@@ -136,10 +139,17 @@ class ReaderBottomBar extends StatelessWidget {
             readerShortcutLabel(Theme.of(context).platform, shortcut),
           )
         : action;
+    final actionStyle = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ShioriShape.control),
+      ),
+    );
     final contents = Tooltip(
       message: tip(contentsTooltip, ReaderShortcutLabels.contents),
       child: TextButton.icon(
         onPressed: onContents,
+        style: actionStyle,
         icon: const Icon(Icons.list, size: 20),
         label: Text(l.catalogTitle),
       ),
@@ -149,21 +159,61 @@ class ReaderBottomBar extends StatelessWidget {
         : TextButton(
             key: progressKey,
             onPressed: onProgress,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.onSurface,
+              disabledForegroundColor: colors.onSurfaceVariant.withValues(
+                alpha: .55,
+              ),
+              backgroundColor: colors.onSurface.withValues(
+                alpha: onProgress == null
+                    ? (dark ? .04 : .03)
+                    : (dark ? .09 : .055),
+              ),
+              minimumSize: const Size(48, 36),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              padding: const EdgeInsets.symmetric(
+                horizontal: ShioriSpace.item,
+                vertical: ShioriSpace.tight + 2,
+              ),
+              side: BorderSide(
+                color: colors.outlineVariant.withValues(
+                  alpha: onProgress == null ? .3 : (dark ? .65 : .55),
+                ),
+                width: .5,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(ShioriShape.sheet),
+              ),
+              textStyle: (theme.textTheme.labelMedium ?? const TextStyle())
+                  .copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+            ),
             child: this.progress,
           );
     final settings = Tooltip(
       message: tip(l.readerSettings, ReaderShortcutLabels.settings),
       child: TextButton(
         onPressed: onSettings,
-        child: Text('Aa', semanticsLabel: l.readerSettings),
+        style: actionStyle,
+        child: Text(
+          'Aa',
+          semanticsLabel: l.readerSettings,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontSize: 16,
+            letterSpacing: -0.2,
+          ),
+        ),
       ),
     );
     if (!grouped) {
       return Row(
         children: [
-          Expanded(child: contents),
-          Expanded(child: progress),
-          Expanded(child: settings),
+          Expanded(child: Center(child: contents)),
+          Expanded(child: Center(child: progress)),
+          Expanded(child: Center(child: settings)),
         ],
       );
     }
@@ -204,6 +254,55 @@ class ReaderBottomBar extends StatelessWidget {
   }
 }
 
+/// Cross-fades passive running chrome and interactive toolbars without
+/// altering page layout geometry.
+class ReaderChromeSwitcher extends StatelessWidget {
+  const ReaderChromeSwitcher({super.key, required this.child});
+  final Widget child;
+
+  static const toolbarsKey = ValueKey('reader-chrome-toolbars');
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = ShioriMotion.of(context, ShioriMotion.feedback);
+    return AnimatedSwitcher(
+      duration: duration,
+      reverseDuration: duration,
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeOut,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          for (final previous in previousChildren)
+            IgnorePointer(child: ExcludeSemantics(child: previous)),
+          ?currentChild,
+        ],
+      ),
+      transitionBuilder: (child, animation) => _ReaderChromeMotion(
+        animation: animation,
+        child: child.key == toolbarsKey || child is ReaderToolbars
+            ? child
+            : FadeTransition(opacity: animation, child: child),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _ReaderChromeMotion extends InheritedWidget {
+  const _ReaderChromeMotion({required this.animation, required super.child});
+  final Animation<double> animation;
+
+  static Animation<double>? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_ReaderChromeMotion>()
+      ?.animation;
+
+  @override
+  bool updateShouldNotify(_ReaderChromeMotion oldWidget) =>
+      oldWidget.animation != animation;
+}
+
 /// Overlays both bars on the page, bleeding into [insets] so each reads as
 /// one surface with the system area it covers.
 class ReaderToolbars extends StatelessWidget {
@@ -218,44 +317,79 @@ class ReaderToolbars extends StatelessWidget {
   final EdgeInsets insets;
   final Widget top, bottom;
 
+  static const _slideDistance = 8.0;
+
+  Widget _animateBar(
+    Animation<double>? motion,
+    double slideOffset,
+    Widget bar,
+  ) {
+    if (motion == null) return bar;
+    return AnimatedBuilder(
+      animation: motion,
+      child: bar,
+      builder: (context, child) {
+        final t = motion.value;
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, slideOffset * (1 - t)),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      Positioned(
-        top: -insets.top,
-        left: -insets.left,
-        right: -insets.right,
-        height: insets.top + metrics.topBar,
-        child: ReaderToolbarSurface(
-          edge: VerticalDirection.down,
-          padding: EdgeInsets.fromLTRB(
-            insets.left,
-            insets.top,
-            insets.right,
-            0,
+  Widget build(BuildContext context) {
+    final motion = _ReaderChromeMotion.maybeOf(context);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          top: -insets.top,
+          left: -insets.left,
+          right: -insets.right,
+          height: insets.top + metrics.topBar,
+          child: _animateBar(
+            motion,
+            -_slideDistance,
+            ReaderToolbarSurface(
+              edge: VerticalDirection.down,
+              padding: EdgeInsets.fromLTRB(
+                insets.left,
+                insets.top,
+                insets.right,
+                0,
+              ),
+              child: top,
+            ),
           ),
-          child: top,
         ),
-      ),
-      Positioned(
-        bottom: -insets.bottom,
-        left: -insets.left,
-        right: -insets.right,
-        height: insets.bottom + metrics.bottomBar,
-        child: ReaderToolbarSurface(
-          edge: VerticalDirection.up,
-          padding: EdgeInsets.fromLTRB(
-            insets.left,
-            0,
-            insets.right,
-            insets.bottom,
+        Positioned(
+          bottom: -insets.bottom,
+          left: -insets.left,
+          right: -insets.right,
+          height: insets.bottom + metrics.bottomBar,
+          child: _animateBar(
+            motion,
+            _slideDistance,
+            ReaderToolbarSurface(
+              edge: VerticalDirection.up,
+              padding: EdgeInsets.fromLTRB(
+                insets.left,
+                0,
+                insets.right,
+                insets.bottom,
+              ),
+              child: bottom,
+            ),
           ),
-          child: bottom,
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// Running header and footer shown while the toolbars are hidden. With the
@@ -281,7 +415,9 @@ class ReaderRunningChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant.withValues(
+      alpha: ReaderChromeMetrics.mutedAlpha,
+    );
     final titleMargin = reserveReturnSpace && margin < 48 + ShioriSpace.small
         ? 48 + ShioriSpace.small
         : margin;
@@ -464,23 +600,76 @@ class ReaderControlsHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Material(
-      elevation: 2,
-      borderRadius: BorderRadius.circular(ShioriShape.control),
-      color: Theme.of(context).colorScheme.surface,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .4,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final paper = theme.scaffoldBackgroundColor;
+    final fill = dark
+        ? Color.alphaBlend(colors.onSurface.withValues(alpha: .14), paper)
+        : Color.lerp(paper, colors.surface, .7)!;
+    final border = colors.outlineVariant.withValues(alpha: dark ? .75 : .6);
+    final radius = BorderRadius.circular(ShioriShape.card);
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: ShioriLayout.panel,
+        maxHeight: MediaQuery.sizeOf(context).height * .4,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: radius,
+          border: Border.all(color: border, width: .75),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? .32 : .09),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(ShioriSpace.item),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(l.readerControlsHint),
-                TextButton(onPressed: onDismiss, child: Text(l.readerGotIt)),
-              ],
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ShioriSpace.item,
+                ShioriSpace.item,
+                ShioriSpace.item,
+                ShioriSpace.small,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l.readerControlsHint,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: ShioriSpace.small),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.primary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: ShioriSpace.medium,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            ShioriShape.control,
+                          ),
+                        ),
+                      ),
+                      onPressed: onDismiss,
+                      child: Text(l.readerGotIt),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -508,7 +697,7 @@ class ReaderChapterWaitBar extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final paper = theme.scaffoldBackgroundColor;
     final fill = dark
-        ? Color.alphaBlend(colors.onSurface.withValues(alpha: .08), paper)
+        ? Color.alphaBlend(colors.onSurface.withValues(alpha: .14), paper)
         : Color.lerp(paper, colors.surface, .7)!;
     final border = colors.outlineVariant.withValues(alpha: dark ? .7 : .55);
     final radius = BorderRadius.circular(ShioriShape.sheet);
