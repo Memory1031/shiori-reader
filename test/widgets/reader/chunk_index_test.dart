@@ -55,10 +55,9 @@ void main() {
     () {
       final chapter = const FixtureData().content(FixtureScenario.shortChapter);
       final old = ChunkIndex(chapter).position(3, .5);
-      final revised = const FixtureData().content(
-        FixtureScenario.shortChapter,
-        revision: 1,
-      );
+      final revised = const FixtureData()
+          .content(FixtureScenario.shortChapter, revision: 1)
+          .afterRefresh(chapter);
       final next = ChunkIndex(revised);
       final matched = next.resolve(old);
       expect(matched.usedFallback, isFalse);

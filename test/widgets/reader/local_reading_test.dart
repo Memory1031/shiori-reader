@@ -231,7 +231,12 @@ void main() {
           await tester.ensureVisible(row);
           store.delay = Completer<void>();
           await tester.tap(row);
-          await tester.pumpAndSettle();
+          final waitBar = find.byKey(const ValueKey('cancel-chapter-turn'));
+          for (var frame = 0; frame < 40; frame++) {
+            await tester.pump(const Duration(milliseconds: 25));
+            if (waitBar.evaluate().isNotEmpty) break;
+          }
+          expect(waitBar, findsOneWidget);
           final previous = view().content.key;
           store.delay!.complete();
           store.delay = null;

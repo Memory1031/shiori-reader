@@ -295,7 +295,7 @@ void main() {
         if (labels[i] case final label?) {
           final badge = tester.getRect(find.text(label));
           expect(badge.left - cover.left, closeTo(10, .001));
-          expect(cover.bottom - badge.bottom, closeTo(8, .001));
+          expect(cover.bottom - badge.bottom, closeTo(10.5, .001));
         }
         final title = tester.widget<Text>(find.text(books[i].title));
         expect(title.maxLines, 2);
@@ -306,11 +306,34 @@ void main() {
       expect(find.textContaining('已读至最新'), findsNothing);
       for (var i = 0; i < 2; i++) {
         if (i == 1) {
-          expect(find.text('epub · 阅读进度 63%'), findsOneWidget);
-          expect(find.text('txt · 已读完'), findsOneWidget);
-          expect(find.text('已读至最新'), findsOneWidget);
+          final first = find.byKey(ValueKey(books[0].key));
+          final second = find.byKey(ValueKey(books[1].key));
+          final third = find.byKey(ValueKey(books[2].key));
+          expect(
+            find.descendant(of: first, matching: find.text('epub')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: first, matching: find.text('阅读进度 63%')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: second, matching: find.text('txt')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: second, matching: find.text('已读完')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: third, matching: find.text('已读至最新')),
+            findsOneWidget,
+          );
         }
-        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(
+          find.byType(LinearProgressIndicator),
+          i == 0 ? findsNothing : findsNWidgets(3),
+        );
         expect(find.byType(Chip), findsNothing);
         expect(find.textContaining('76 / 120'), findsNothing);
         expect(find.textContaining('42%'), findsNothing);
