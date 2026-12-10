@@ -364,31 +364,25 @@ class _BookshelfViewState extends State<BookshelfView> {
 
   final _gridViewport = GlobalKey(debugLabel: 'shelf-grid-viewport');
   final _listViewport = GlobalKey(debugLabel: 'shelf-list-viewport');
+  final _scrollingHeader = GlobalKey(debugLabel: 'shelf-scrolling-header');
 
-  Widget _viewport({required List<Widget> slivers}) {
-    final duration = ShioriMotion.of(context, ShioriMotion.feedback);
-    return AnimatedSwitcher(
-      duration: duration,
-      reverseDuration: duration,
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeOut,
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        fit: StackFit.expand,
-        children: [
-          for (final previous in previousChildren)
-            IgnorePointer(child: ExcludeSemantics(child: previous)),
-          ?currentChild,
-        ],
-      ),
-      child: KeyedSubtree(
-        key: _grid ? _gridViewport : _listViewport,
-        child: CustomScrollView(
-          key: PageStorageKey(_grid ? 'shelf-grid' : 'shelf-list'),
-          slivers: slivers,
-        ),
-      ),
-    );
-  }
+  // Each layout restores its own offset; the resume cover moves to the new
+  // viewport in the same frame instead of fading out and mounting again.
+  Widget _viewport({required List<Widget> slivers}) => KeyedSubtree(
+    key: _grid ? _gridViewport : _listViewport,
+    child: CustomScrollView(
+      key: PageStorageKey(_grid ? 'shelf-grid' : 'shelf-list'),
+      slivers: slivers,
+    ),
+  );
+
+  Widget _headerSliver(Widget header) => SliverToBoxAdapter(
+    key: _scrollingHeader,
+    child: IgnorePointer(
+      ignoring: _selecting || _batch.busy,
+      child: ExcludeFocus(excluding: _selecting || _batch.busy, child: header),
+    ),
+  );
 
   Widget _content(BuildContext context) {
     if (widget.desktop) return _desktop(context);
@@ -614,16 +608,7 @@ class _BookshelfViewState extends State<BookshelfView> {
 
         return _viewport(
           slivers: [
-            if (widget.header case final header?)
-              SliverToBoxAdapter(
-                child: IgnorePointer(
-                  ignoring: _selecting || _batch.busy,
-                  child: ExcludeFocus(
-                    excluding: _selecting || _batch.busy,
-                    child: header,
-                  ),
-                ),
-              ),
+            if (widget.header case final header?) _headerSliver(header),
             if (widget.showTitle)
               SliverToBoxAdapter(
                 child: Padding(
@@ -827,15 +812,7 @@ class _BookshelfViewState extends State<BookshelfView> {
                     framed(
                       SliverPadding(
                         padding: const EdgeInsets.only(bottom: rowGap),
-                        sliver: SliverToBoxAdapter(
-                          child: IgnorePointer(
-                            ignoring: _selecting || _batch.busy,
-                            child: ExcludeFocus(
-                              excluding: _selecting || _batch.busy,
-                              child: header,
-                            ),
-                          ),
-                        ),
+                        sliver: _headerSliver(header),
                       ),
                     ),
                   if (controller.shelfFailure != null)
