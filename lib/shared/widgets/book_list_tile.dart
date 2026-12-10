@@ -15,6 +15,7 @@ class BookListTile extends StatelessWidget {
     this.subtitle,
     this.subtitleMaxLines = 1,
     this.metadata,
+    this.footer,
     this.trailing,
   });
 
@@ -23,6 +24,7 @@ class BookListTile extends StatelessWidget {
   final String title;
   final String? subtitle, metadata;
   final int? subtitleMaxLines;
+  final Widget? footer;
   final Widget? trailing;
 
   static const coverWidth = 64.0;
@@ -77,7 +79,12 @@ class BookListTile extends StatelessWidget {
                     ],
                   ],
                 ),
-                if (metadata case final metadata? when metadata.isNotEmpty)
+                if (footer case final footer?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: ShioriSpace.small),
+                    child: footer,
+                  )
+                else if (metadata case final metadata? when metadata.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: ShioriSpace.small),
                     child: Text(metadata, style: secondary),

@@ -18,20 +18,35 @@ class BookCover extends StatelessWidget {
   final ReadMode readMode;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(ShioriShape.cover),
-    child: AspectRatio(
-      aspectRatio: ShioriShape.coverRatio,
-      child: book.cover != null && images != null
-          ? SourceImage(
-              media: book.cover!,
-              repository: images!,
-              readMode: readMode,
-              semanticLabel: AppLocalizations.of(context).detailCover,
-            )
-          : const CoverPlaceholder(),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(ShioriShape.cover);
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(
+          color: Theme.of(
+            context,
+          ).colorScheme.outlineVariant.withValues(alpha: .45),
+          width: .5,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: AspectRatio(
+          aspectRatio: ShioriShape.coverRatio,
+          child: book.cover != null && images != null
+              ? SourceImage(
+                  media: book.cover!,
+                  repository: images!,
+                  readMode: readMode,
+                  semanticLabel: AppLocalizations.of(context).detailCover,
+                )
+              : const CoverPlaceholder(),
+        ),
+      ),
+    );
+  }
 }
 
 /// Spine-marked stand-in for a missing cover. [tinted] lifts the fill toward

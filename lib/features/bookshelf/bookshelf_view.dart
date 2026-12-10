@@ -365,22 +365,39 @@ class _BookshelfViewState extends State<BookshelfView> {
   final _gridViewport = GlobalKey(debugLabel: 'shelf-grid-viewport');
   final _listViewport = GlobalKey(debugLabel: 'shelf-list-viewport');
 
-  Widget _viewport({required List<Widget> slivers}) => KeyedSubtree(
-    key: _grid ? _gridViewport : _listViewport,
-    child: CustomScrollView(
-      key: PageStorageKey(_grid ? 'shelf-grid' : 'shelf-list'),
-      slivers: slivers,
-    ),
-  );
+  Widget _viewport({required List<Widget> slivers}) {
+    final duration = ShioriMotion.of(context, ShioriMotion.feedback);
+    return AnimatedSwitcher(
+      duration: duration,
+      reverseDuration: duration,
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeOut,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        fit: StackFit.expand,
+        children: [
+          for (final previous in previousChildren)
+            IgnorePointer(child: ExcludeSemantics(child: previous)),
+          ?currentChild,
+        ],
+      ),
+      child: KeyedSubtree(
+        key: _grid ? _gridViewport : _listViewport,
+        child: CustomScrollView(
+          key: PageStorageKey(_grid ? 'shelf-grid' : 'shelf-list'),
+          slivers: slivers,
+        ),
+      ),
+    );
+  }
 
   Widget _content(BuildContext context) {
     if (widget.desktop) return _desktop(context);
     final controller = widget.controller;
     final strings = AppLocalizations.of(context);
     final books = controller.sorted;
-    final swipeActionStyle = TextButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.tight),
-    );
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final bottomInset = _selecting ? 0.0 : MediaQuery.paddingOf(context).bottom;
     return LayoutBuilder(
       builder: (context, bounds) {
@@ -393,16 +410,48 @@ class _BookshelfViewState extends State<BookshelfView> {
         Widget item(int index) {
           final book = books[index].snapshot;
           final format = controller.localFormats[book.key];
+          final progress = controller.progressFor(book.key)?.bookProgress;
           final progressLabel = bookProgressLabel(
             strings,
-            controller.progressFor(book.key)?.bookProgress,
+            progress,
             descriptive: true,
           );
           final cover = BookCover(book: book, images: widget.images);
           if (!_grid) {
             final open = !_selecting && _revealed == book.key;
             final sourceLabel = _sourceBadgeLabel(book.key, format);
-            final metadata = [?sourceLabel, ?progressLabel].join(' · ');
+            final isLast = index == books.length - 1;
+            final nextSelected =
+                _selecting &&
+                !isLast &&
+                _batch.selection.selected.contains(
+                  books[index + 1].snapshot.key,
+                );
+            final showDivider = !isLast && !nextSelected;
+            final hasFooter =
+                sourceLabel != null ||
+                progressLabel != null ||
+                progress?.fraction != null;
+            final detailStyle = TextButton.styleFrom(
+              foregroundColor: colors.onSurface,
+              backgroundColor: colors.surfaceContainerHighest,
+              padding: const EdgeInsets.symmetric(
+                horizontal: ShioriSpace.tight,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(ShioriShape.control),
+              ),
+            );
+            final removeStyle = TextButton.styleFrom(
+              foregroundColor: colors.error,
+              backgroundColor: colors.error.withValues(alpha: dark ? .20 : .10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: ShioriSpace.tight,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(ShioriShape.control),
+              ),
+            );
             // The row's own inset keeps content on the page gutter.
             return Padding(
               key: ValueKey(book.key),
@@ -420,63 +469,84 @@ class _BookshelfViewState extends State<BookshelfView> {
                   children: [
                     SizedBox(
                       width: swipeExtent,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextButton(
-                              style: swipeActionStyle,
-                              onPressed: !open || widget.onDetails == null
-                                  ? null
-                                  : () {
-                                      setState(() => _revealed = null);
-                                      widget.onDetails!(book.key);
-                                    },
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.info_outline),
-                                  Text(
-                                    strings.shelfDetails,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          ShioriSpace.small,
+                          BookListItem.gap,
+                          0,
+                          BookListItem.gap,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: TextButton(
+                                style: detailStyle,
+                                onPressed: !open || widget.onDetails == null
+                                    ? null
+                                    : () {
+                                        setState(() => _revealed = null);
+                                        widget.onDetails!(book.key);
+                                      },
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.info_outline, size: 20),
+                                    const SizedBox(height: ShioriSpace.tight),
+                                    Text(
+                                      strings.shelfDetails,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(color: colors.onSurface),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          Expanded(
-                            child: TextButton(
-                              style: swipeActionStyle,
-                              onPressed: !open || controller.writing
-                                  ? null
-                                  : () {
-                                      setState(() => _revealed = null);
-                                      removeShelfBook(
-                                        context,
-                                        controller,
-                                        book,
-                                      );
-                                    },
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    book.key.sourceId ==
-                                            LocalBookIdentity.sourceId
-                                        ? Icons.delete_outline
-                                        : Icons.bookmark_remove_outlined,
-                                  ),
-                                  Text(
-                                    book.key.sourceId ==
-                                            LocalBookIdentity.sourceId
-                                        ? strings.shelfDelete
-                                        : strings.shelfRemove,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
+                            const SizedBox(width: ShioriSpace.tight),
+                            Expanded(
+                              child: TextButton(
+                                style: removeStyle,
+                                onPressed: !open || controller.writing
+                                    ? null
+                                    : () {
+                                        setState(() => _revealed = null);
+                                        removeShelfBook(
+                                          context,
+                                          controller,
+                                          book,
+                                        );
+                                      },
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      book.key.sourceId ==
+                                              LocalBookIdentity.sourceId
+                                          ? Icons.delete_outline
+                                          : Icons.bookmark_remove_outlined,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(height: ShioriSpace.tight),
+                                    Text(
+                                      book.key.sourceId ==
+                                              LocalBookIdentity.sourceId
+                                          ? strings.shelfDelete
+                                          : strings.shelfRemove,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(color: colors.error),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -485,6 +555,7 @@ class _BookshelfViewState extends State<BookshelfView> {
                   selected: _selecting
                       ? _batch.selection.selected.contains(book.key)
                       : null,
+                  showDivider: showDivider,
                   selectionLabel: _selecting
                       ? strings.bookToggleSelection(book.title)
                       : null,
@@ -503,7 +574,13 @@ class _BookshelfViewState extends State<BookshelfView> {
                     subtitle: book.authors.isEmpty
                         ? null
                         : book.authors.join(', '),
-                    metadata: metadata,
+                    footer: hasFooter
+                        ? _ShelfListFooter(
+                            sourceLabel: sourceLabel,
+                            progressLabel: progressLabel,
+                            progress: progress?.fraction,
+                          )
+                        : null,
                     trailing: _selecting
                         ? BookSelectionCheck(
                             selected: _batch.selection.selected.contains(
@@ -592,8 +669,8 @@ class _BookshelfViewState extends State<BookshelfView> {
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
                     crossAxisSpacing: 16,
-                    mainAxisSpacing: 20,
-                    // Cover, the 10dp gap and two title lines at the card style.
+                    mainAxisSpacing: 22,
+                    // Cover, the title gap and two title lines at the card style.
                     mainAxisExtent:
                         ((bounds.maxWidth -
                                     2 * ShioriSpace.page -
@@ -691,6 +768,11 @@ class _BookshelfViewState extends State<BookshelfView> {
             );
           }
           final progress = controller.progressFor(book.key)?.bookProgress;
+          final isLast = index == books.length - 1;
+          final nextSelected =
+              _selecting &&
+              !isLast &&
+              _batch.selection.selected.contains(books[index + 1].snapshot.key);
           return DesktopBookRow(
             key: ValueKey(book.key),
             moreKey: ValueKey(('shelf-more', book.key)),
@@ -708,6 +790,7 @@ class _BookshelfViewState extends State<BookshelfView> {
             selected: _selecting
                 ? _batch.selection.selected.contains(book.key)
                 : null,
+            showDivider: !isLast && !nextSelected,
             onMenu: (anchor) => _menu(book, anchor),
           );
         }
@@ -1018,7 +1101,7 @@ class _ShelfGridCard extends StatefulWidget {
   /// choice; focus then returns to the card if the keyboard closed it.
   final Future<bool> Function(Rect anchor)? onMenu;
 
-  static const titleGap = 10.0;
+  static const titleGap = ShioriSpace.small;
   static TextStyle titleStyle(ThemeData theme) =>
       (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
         fontWeight: FontWeight.w500,
@@ -1243,6 +1326,43 @@ class _ShelfGridCardState extends State<_ShelfGridCard> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: card,
+    );
+  }
+}
+
+class _ShelfListFooter extends StatelessWidget {
+  const _ShelfListFooter({this.sourceLabel, this.progressLabel, this.progress});
+
+  final String? sourceLabel, progressLabel;
+  final double? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final secondary = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (sourceLabel != null || progressLabel != null)
+          Wrap(
+            spacing: ShioriSpace.small,
+            runSpacing: ShioriSpace.tight,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (sourceLabel != null) ShelfFormatTag(label: sourceLabel!),
+              if (progressLabel != null) Text(progressLabel!, style: secondary),
+            ],
+          ),
+        if (progress case final value?) ...[
+          if (sourceLabel != null || progressLabel != null)
+            const SizedBox(height: 6),
+          ShelfProgressBar(value: value),
+        ],
+      ],
     );
   }
 }

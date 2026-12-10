@@ -152,6 +152,7 @@ class DesktopBookRow extends StatefulWidget {
     this.progress,
     this.moreKey,
     this.selected,
+    this.showDivider = true,
   });
 
   final Widget cover;
@@ -168,6 +169,7 @@ class DesktopBookRow extends StatefulWidget {
   final Future<bool> Function(Rect anchor) onMenu;
   final Key? moreKey;
   final bool? selected;
+  final bool showDivider;
 
   static const minHeight = 88.0;
   static const coverWidth = 40.0;
@@ -211,20 +213,7 @@ class _DesktopBookRowState extends State<DesktopBookRow> {
       ? null
       : SizedBox(
           width: width,
-          child: ExcludeSemantics(
-            child: LinearProgressIndicator(
-              value: widget.progress,
-              minHeight: 3,
-              borderRadius: BorderRadius.circular(ShioriShape.indicator),
-              color: Theme.of(
-                context,
-              ).colorScheme.primary.withValues(alpha: .75),
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.primary.withValues(alpha: .10),
-              stopIndicatorRadius: 0,
-            ),
-          ),
+          child: ShelfProgressBar(value: widget.progress!),
         );
 
   @override
@@ -265,6 +254,7 @@ class _DesktopBookRowState extends State<DesktopBookRow> {
       onMenu: () => _openAtMore(keyboard: true),
       child: BookListItem(
         selected: widget.selected,
+        showDivider: widget.showDivider,
         selectionLabel: widget.selected == null
             ? null
             : AppLocalizations.of(context).bookToggleSelection(widget.title),
@@ -409,6 +399,27 @@ class _RowText extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Hairline book reading progress bar shared by mobile and desktop shelf lists.
+class ShelfProgressBar extends StatelessWidget {
+  const ShelfProgressBar({super.key, required this.value});
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return ExcludeSemantics(
+      child: LinearProgressIndicator(
+        value: value,
+        minHeight: 3,
+        borderRadius: BorderRadius.circular(ShioriShape.indicator),
+        color: primary.withValues(alpha: .75),
+        backgroundColor: primary.withValues(alpha: .10),
+        stopIndicatorRadius: 0,
+      ),
     );
   }
 }
