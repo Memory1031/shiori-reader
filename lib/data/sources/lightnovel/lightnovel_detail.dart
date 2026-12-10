@@ -1,8 +1,7 @@
 import 'lightnovel_media_uri.dart';
-import 'package:html/parser.dart' as html;
-import 'package:html/dom.dart';
 import '../../../domain/contracts/contracts.dart';
 import '../../../domain/models/models.dart';
+import '../../html/plain_detail_text.dart';
 import 'lightnovel_api.dart';
 import 'lightnovel_identity.dart';
 
@@ -89,67 +88,4 @@ final class LightNovelDetail {
       context: FailureContext.invalidContent,
     ),
   );
-}
-
-/// Decode HTML once; resulting text is never interpreted as markup again.
-String plainDetailText(String input) =>
-    plainDetailNode(html.parseFragment(input));
-
-String plainDetailNode(
-  Node root, {
-  bool Function(Element)? excluded,
-  bool inheritedVisible = true,
-  bool Function(Element, bool)? visibility,
-}) {
-  final buffer = StringBuffer();
-  void visit(Node node, bool visible) {
-    if (node is Text) {
-      if (visible) buffer.write(node.data);
-      return;
-    }
-    if (node is Element) {
-      if (excluded?.call(node) == true) return;
-      visible = visibility?.call(node, visible) ?? visible;
-      if ({
-        'script',
-        'style',
-        'iframe',
-        'object',
-        'template',
-        'form',
-        'noscript',
-      }.contains(node.localName)) {
-        return;
-      }
-      if (visible &&
-          {
-            'p',
-            'div',
-            'br',
-            'li',
-            'section',
-            'h1',
-            'h2',
-            'h3',
-          }.contains(node.localName)) {
-        buffer.write('\n');
-      }
-    }
-    for (final child in node.nodes) {
-      visit(child, visible);
-    }
-    if (visible &&
-        node is Element &&
-        {'p', 'div', 'li', 'section'}.contains(node.localName)) {
-      buffer.write('\n');
-    }
-  }
-
-  visit(root, inheritedVisible);
-  return buffer
-      .toString()
-      .replaceAll(RegExp(r'[ \t\r\f]+'), ' ')
-      .replaceAll(RegExp(r' *\n *'), '\n')
-      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-      .trim();
 }

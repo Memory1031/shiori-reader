@@ -5,6 +5,7 @@ import '../../html/native_css.dart';
 import '../../html/native_rich_styles.dart';
 import '../../html/native_paragraph_layout.dart';
 import '../../html/native_prose_layout.dart';
+import '../../html/plain_detail_text.dart';
 import 'package:html/parser.dart' as html;
 import 'package:html/dom.dart';
 import '../../../domain/content_identity.dart';
@@ -12,7 +13,6 @@ import '../../../domain/contracts/contracts.dart';
 import '../../../domain/models/models.dart';
 import 'lightnovel_api.dart';
 import 'lightnovel_identity.dart';
-import 'lightnovel_detail.dart';
 
 final class LightNovelChapter {
   LightNovelChapter(this.api);

@@ -98,6 +98,45 @@ void main() {
     );
   }
 
+  test(
+    'stored EPUB synopsis is cleaned only when reading book details',
+    () async {
+      const markup =
+          '<div><p style="color:#000000">简介标题</p>'
+          '<p><br></p><p>第一句。</p><p>第二句。</p></div>';
+      final files = epubFiles();
+      final opf = utf8.decode(files['OPS/book.opf']!);
+      final escaped = const HtmlEscape(HtmlEscapeMode.element).convert(markup);
+      files['OPS/book.opf'] = utf8.encode(
+        opf.replaceFirst(
+          '</metadata>',
+          '<dc:description>$escaped</dc:description></metadata>',
+        ),
+      );
+      epubBytes = zipFiles(files);
+      final imported = ok(await add(LocalBookFormat.epub)).book;
+      final key = imported.content.detail.summary.key;
+      expect(imported.content.detail.synopsis, markup);
+      await store.close();
+      await db.close();
+      await open();
+
+      final loaded = ok(
+        await novels.loadDetail(
+          key,
+          mode: ReadMode.cacheOnly,
+          cancellation: token(),
+        ),
+      );
+      expect(loaded.origin, LoadOrigin.local);
+      expect(loaded.value.synopsis, '简介标题\n\n第一句。\n第二句。');
+      expect(loaded.value.summary, imported.content.detail.summary);
+      final saved = ok(await store.read(key, cancellation: token()))!;
+      expect(saved.content.detail, imported.content.detail);
+      expect(saved.content.chapters, imported.content.chapters);
+    },
+  );
+
   for (final format in LocalBookFormat.values) {
     test(
       '${format.name}: import, shelf removal, duplicate, reopen and offline dispatch',

@@ -3,6 +3,7 @@ import '../../domain/contracts/contracts.dart';
 import '../../domain/contracts/local_book_decoder.dart';
 import '../../domain/models/models.dart';
 import '../../domain/local_chapter_progress.dart';
+import '../html/plain_detail_text.dart';
 
 /// Local identity dispatch happens before all online cache/source decorators.
 /// Borrowed dependencies retain their original lifetime owners.
@@ -180,7 +181,19 @@ class LocalReadingRepository
     required ReadMode mode,
     required CancellationToken cancellation,
   }) => _local(key)
-      ? _read(key, Operation.novelDetail, cancellation, (r) => r.content.detail)
+      ? _read(key, Operation.novelDetail, cancellation, (record) {
+          final detail = record.content.detail;
+          if (record.format != LocalBookFormat.epub) return detail;
+          final synopsis = epubSynopsisText(detail.synopsis);
+          if (synopsis == detail.synopsis) return detail;
+          return NovelDetail(
+            summary: detail.summary,
+            synopsis: synopsis,
+            tags: detail.tags,
+            status: detail.status,
+            sourceUpdatedAt: detail.sourceUpdatedAt,
+          );
+        })
       : online.loadDetail(key, mode: mode, cancellation: cancellation);
   @override
   Future<Result<LoadResult<Catalog>>> loadCatalog(
