@@ -252,6 +252,13 @@ void main() {
       expect(first.contentRevision, isNot(edited.contentRevision));
       expect(content([p]).blocks.single.occurrence, 0);
       expect(p.occurrence, 0);
+      expect(first.blocks.first, same(p));
+      expect(content([first.blocks.last]).blocks.single, p);
+      final lines = first.withLineSeparated(true);
+      expect(lines.blocks, same(first.blocks));
+      expect(lines.contentRevision, first.contentRevision);
+      expect(lines.lineSeparated, isTrue);
+      expect(first.lineSeparated, isFalse);
     },
   );
 

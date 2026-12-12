@@ -247,18 +247,8 @@ class LocalReadingRepository
             ...r.content.chapters,
             ...r.content.auxiliaryChapters,
           ].where((c) => c.key == key).firstOrNull;
-          if (chapter == null) return null;
-          final lineSeparated = r.format == LocalBookFormat.txt;
-          if (chapter.lineSeparated == lineSeparated) return chapter;
-          // Format is authoritative even for manifests imported by older
-          // parsers. Never rewrite their text, keys, or stored representation.
-          return ChapterContent(
-            key: chapter.key,
-            title: chapter.title,
-            blocks: chapter.blocks,
-            lineSeparated: lineSeparated,
-            pageBreakBefore: chapter.pageBreakBefore,
-          );
+          // Format is authoritative for manifests imported by older parsers.
+          return chapter?.withLineSeparated(r.format == LocalBookFormat.txt);
         })
       : online.loadChapter(key, mode: mode, cancellation: cancellation);
   @override

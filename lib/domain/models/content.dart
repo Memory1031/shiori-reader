@@ -276,18 +276,76 @@ void validateInlineImages(String text, List<InlineImage> images) {
   }
 }
 
-final class ParagraphBlock extends ContentBlock {
-  ParagraphBlock({
+sealed class TextBlock extends ContentBlock {
+  TextBlock({
     required String text,
     Iterable<InlineImage> inlineImages = const [],
     Iterable<InlineRuby> inlineRuby = const [],
     Iterable<InlineStack> inlineStacks = const [],
     Iterable<InlineTextStyle> inlineStyles = const [],
-    BlockBox? box,
-    BlockBox? layout,
-    bool hasAuthoredFontSize = false,
+    super.box,
+    super.layout,
+    super.hasAuthoredFontSize,
     this.authoredAlignment,
     this.alignment = ParagraphAlignment.start,
+    int occurrence = 0,
+  }) : inlineStacks = List.unmodifiable(inlineStacks),
+       inlineRuby = List.unmodifiable(inlineRuby),
+       inlineStyles = List.unmodifiable(inlineStyles),
+       inlineImages = List.unmodifiable(inlineImages),
+       text = ContentIdentity.normalizeText(text),
+       super(occurrence) {
+    validateInlineStacks(
+      this.text,
+      this.inlineStacks,
+      this.inlineRuby.map((r) => (r.start, r.end)),
+    );
+    validateInlineRuby(this.text, this.inlineRuby);
+    validateInlineStyles(this.text, this.inlineStyles);
+    validateInlineImages(this.text, this.inlineImages);
+  }
+  final String text;
+  @override
+  final List<InlineImage> inlineImages;
+  @override
+  final List<InlineRuby> inlineRuby;
+  @override
+  final List<InlineStack> inlineStacks;
+  @override
+  final List<InlineTextStyle> inlineStyles;
+  final ParagraphAlignment? authoredAlignment;
+  ParagraphAlignment get effectiveAlignment => authoredAlignment ?? alignment;
+  final ParagraphAlignment alignment;
+
+  Map<String, Object?> _textFields() => {
+    if (authoredAlignment != null) 'authoredAlignment': authoredAlignment!.name,
+    'text': text,
+    if (inlineStacks.isNotEmpty)
+      'inlineStacks': inlineStacks.map((s) => s.toJson()).toList(),
+    if (inlineRuby.isNotEmpty)
+      'inlineRuby': inlineRuby.map((r) => r.toJson()).toList(),
+  };
+  Map<String, Object?> _styleFields() => {
+    if (inlineStyles.isNotEmpty)
+      'inlineStyles': inlineStyles.map((s) => s.toJson()).toList(),
+    if (inlineImages.isNotEmpty)
+      'inlineImages': inlineImages.map((i) => i.toJson()).toList(),
+  };
+}
+
+final class ParagraphBlock extends TextBlock {
+  ParagraphBlock({
+    required super.text,
+    super.inlineImages,
+    super.inlineRuby,
+    super.inlineStacks,
+    super.inlineStyles,
+    super.box,
+    super.layout,
+    super.hasAuthoredFontSize,
+    super.authoredAlignment,
+    super.alignment,
+    super.occurrence,
     this.authoredIndent,
     this.leadingIndent = 0,
     this.authoredGapEm,
@@ -295,23 +353,12 @@ final class ParagraphBlock extends ContentBlock {
     this.trailingLabelStart,
     this.tableRow,
     this.linkDecoration,
-    int occurrence = 0,
-  }) : inlineStacks = List.unmodifiable(inlineStacks),
-       inlineRuby = List.unmodifiable(inlineRuby),
-       inlineStyles = List.unmodifiable(inlineStyles),
-       inlineImages = List.unmodifiable(inlineImages),
-       text = ContentIdentity.normalizeText(text),
-       super(
-         occurrence,
-         layout: layout,
-         box: box,
-         hasAuthoredFontSize: hasAuthoredFontSize,
-       ) {
+  }) {
     if (linkDecoration != null &&
-        (this.text.isEmpty ||
-            this.inlineImages.isNotEmpty ||
-            this.inlineRuby.isNotEmpty ||
-            this.inlineStacks.isNotEmpty ||
+        (text.isEmpty ||
+            inlineImages.isNotEmpty ||
+            inlineRuby.isNotEmpty ||
+            inlineStacks.isNotEmpty ||
             tableRow != null ||
             hangingIndentEm != null ||
             trailingLabelStart != null)) {
@@ -321,21 +368,21 @@ final class ParagraphBlock extends ContentBlock {
         (!authoredGapEm!.isFinite ||
             authoredGapEm! <= 0 ||
             authoredGapEm! > 16 ||
-            this.text.isNotEmpty)) {
+            text.isNotEmpty)) {
       throw ArgumentError('Invalid authored gap');
     }
     if (hangingIndentEm != null &&
         (!hangingIndentEm!.isFinite ||
             hangingIndentEm! <= 0 ||
             hangingIndentEm! > 32 ||
-            this.text.isEmpty)) {
+            text.isEmpty)) {
       throw ArgumentError('Invalid hanging indent');
     }
     if (trailingLabelStart case final start?) {
-      final runes = this.text.runes.toList();
+      final runes = text.runes.toList();
       final boundaries = <int>{0};
       var end = 0;
-      for (final cluster in this.text.characters) {
+      for (final cluster in text.characters) {
         end += cluster.runes.length;
         boundaries.add(end);
       }
@@ -345,45 +392,35 @@ final class ParagraphBlock extends ContentBlock {
           !boundaries.contains(start) ||
           String.fromCharCodes(runes.skip(start)).trim().isEmpty ||
           runes.skip(start).any((r) => r == 10 || r == 0xfffc) ||
-          this.inlineRuby.any((r) => r.end > start) ||
-          this.inlineStacks.any((s) => s.end > start)) {
+          inlineRuby.any((r) => r.end > start) ||
+          inlineStacks.any((s) => s.end > start)) {
         throw ArgumentError('Invalid trailing label range');
       }
     }
     if (tableRow case final row?) {
       final boundaries = <int>{0};
       var offset = 0;
-      for (final cluster in this.text.characters) {
+      for (final cluster in text.characters) {
         offset += cluster.runes.length;
         boundaries.add(offset);
       }
       if (row.rightStart >= offset ||
           !boundaries.contains(row.leftEnd) ||
           !boundaries.contains(row.rightStart) ||
-          this.text.runes.take(row.leftEnd).any((r) => r == 10) ||
+          text.runes.take(row.leftEnd).any((r) => r == 10) ||
+          String.fromCharCodes(text.runes.take(row.leftEnd)).trim().isEmpty ||
           String.fromCharCodes(
-            this.text.runes.take(row.leftEnd),
-          ).trim().isEmpty ||
-          String.fromCharCodes(
-            this.text.runes.skip(row.rightStart),
+            text.runes.skip(row.rightStart),
           ).trim().isEmpty ||
           hangingIndentEm != null ||
           trailingLabelStart != null ||
           authoredGapEm != null ||
-          this.inlineImages.isNotEmpty ||
-          this.inlineRuby.isNotEmpty ||
-          this.inlineStacks.isNotEmpty) {
+          inlineImages.isNotEmpty ||
+          inlineRuby.isNotEmpty ||
+          inlineStacks.isNotEmpty) {
         throw ArgumentError('Invalid table row');
       }
     }
-    validateInlineStacks(
-      this.text,
-      this.inlineStacks,
-      this.inlineRuby.map((r) => (r.start, r.end)),
-    );
-    validateInlineRuby(this.text, this.inlineRuby);
-    validateInlineStyles(this.text, this.inlineStyles);
-    validateInlineImages(this.text, this.inlineImages);
     if (leadingIndent < 0 ||
         leadingIndent > 8 ||
         (authoredIndent ?? 0) < 0 ||
@@ -391,7 +428,6 @@ final class ParagraphBlock extends ContentBlock {
       throw ArgumentError('Indent must be 0..8 em');
     }
   }
-  final String text;
 
   /// Relative height of explicit blank lines in an authored container.
   final double? authoredGapEm;
@@ -404,17 +440,6 @@ final class ParagraphBlock extends ContentBlock {
   final int? trailingLabelStart;
   final TableRowLayout? tableRow;
   final LinkDecoration? linkDecoration;
-  @override
-  final List<InlineImage> inlineImages;
-  @override
-  final List<InlineRuby> inlineRuby;
-  @override
-  final List<InlineStack> inlineStacks;
-  @override
-  final List<InlineTextStyle> inlineStyles;
-  final ParagraphAlignment? authoredAlignment;
-  ParagraphAlignment get effectiveAlignment => authoredAlignment ?? alignment;
-  final ParagraphAlignment alignment;
 
   /// Semantic leading indent in em; presentation resolves actual pixels.
   final int? authoredIndent;
@@ -436,21 +461,13 @@ final class ParagraphBlock extends ContentBlock {
   @override
   Map<String, Object?> get fieldsJson => {
     if (authoredIndent != null) 'authoredIndent': authoredIndent,
-    if (authoredAlignment != null) 'authoredAlignment': authoredAlignment!.name,
-    'text': text,
-    if (inlineStacks.isNotEmpty)
-      'inlineStacks': inlineStacks.map((s) => s.toJson()).toList(),
-    if (inlineRuby.isNotEmpty)
-      'inlineRuby': inlineRuby.map((r) => r.toJson()).toList(),
+    ..._textFields(),
     if (authoredGapEm != null) 'authoredGapEm': authoredGapEm,
     if (hangingIndentEm != null) 'hangingIndentEm': hangingIndentEm,
     if (trailingLabelStart != null) 'trailingLabelStart': trailingLabelStart,
     if (tableRow != null) 'tableRow': tableRow!.toJson(),
     if (linkDecoration != null) 'linkDecoration': linkDecoration!.toJson(),
-    if (inlineStyles.isNotEmpty)
-      'inlineStyles': inlineStyles.map((s) => s.toJson()).toList(),
-    if (inlineImages.isNotEmpty)
-      'inlineImages': inlineImages.map((i) => i.toJson()).toList(),
+    ..._styleFields(),
     'alignment': alignment.name,
     'leadingIndent': leadingIndent,
   };
@@ -694,56 +711,27 @@ final class ImageBlock extends ContentBlock {
   ];
 }
 
-final class HeadingBlock extends ContentBlock {
+final class HeadingBlock extends TextBlock {
   HeadingBlock({
-    required String text,
-    Iterable<InlineImage> inlineImages = const [],
-    Iterable<InlineRuby> inlineRuby = const [],
-    Iterable<InlineStack> inlineStacks = const [],
-    Iterable<InlineTextStyle> inlineStyles = const [],
-    BlockBox? box,
-    BlockBox? layout,
-    bool hasAuthoredFontSize = false,
+    required super.text,
+    super.inlineImages,
+    super.inlineRuby,
+    super.inlineStacks,
+    super.inlineStyles,
+    super.box,
+    super.layout,
+    super.hasAuthoredFontSize,
+    super.authoredAlignment,
+    super.alignment,
+    super.occurrence,
     this.level = 1,
-    this.authoredAlignment,
-    this.alignment = ParagraphAlignment.start,
-    int occurrence = 0,
-  }) : inlineStacks = List.unmodifiable(inlineStacks),
-       inlineRuby = List.unmodifiable(inlineRuby),
-       inlineStyles = List.unmodifiable(inlineStyles),
-       inlineImages = List.unmodifiable(inlineImages),
-       text = nonBlank(ContentIdentity.normalizeText(text), 'heading'),
-       super(
-         occurrence,
-         layout: layout,
-         box: box,
-         hasAuthoredFontSize: hasAuthoredFontSize,
-       ) {
-    validateInlineStacks(
-      this.text,
-      this.inlineStacks,
-      this.inlineRuby.map((r) => (r.start, r.end)),
-    );
-    validateInlineRuby(this.text, this.inlineRuby);
-    validateInlineStyles(this.text, this.inlineStyles);
-    validateInlineImages(this.text, this.inlineImages);
+  }) {
+    nonBlank(text, 'heading');
     if (level < 1 || level > 6) {
       throw ArgumentError('Heading level must be 1..6');
     }
   }
-  final String text;
-  @override
-  final List<InlineImage> inlineImages;
-  @override
-  final List<InlineRuby> inlineRuby;
-  @override
-  final List<InlineStack> inlineStacks;
-  @override
-  final List<InlineTextStyle> inlineStyles;
   final int level;
-  final ParagraphAlignment? authoredAlignment;
-  ParagraphAlignment get effectiveAlignment => authoredAlignment ?? alignment;
-  final ParagraphAlignment alignment;
   @override
   String get kind => 'heading';
   @override
@@ -760,16 +748,8 @@ final class HeadingBlock extends ContentBlock {
   ];
   @override
   Map<String, Object?> get fieldsJson => {
-    if (authoredAlignment != null) 'authoredAlignment': authoredAlignment!.name,
-    'text': text,
-    if (inlineStacks.isNotEmpty)
-      'inlineStacks': inlineStacks.map((s) => s.toJson()).toList(),
-    if (inlineRuby.isNotEmpty)
-      'inlineRuby': inlineRuby.map((r) => r.toJson()).toList(),
-    if (inlineStyles.isNotEmpty)
-      'inlineStyles': inlineStyles.map((s) => s.toJson()).toList(),
-    if (inlineImages.isNotEmpty)
-      'inlineImages': inlineImages.map((i) => i.toJson()).toList(),
+    ..._textFields(),
+    ..._styleFields(),
     'level': level,
     if (alignment != ParagraphAlignment.start) 'alignment': alignment.name,
   };
@@ -843,7 +823,11 @@ final class ChapterContent extends ValueModel {
       final digest = block.semanticDigest;
       final occurrence = occurrences[digest] ?? 0;
       occurrences[digest] = occurrence + 1;
-      indexed.add(block.withOccurrence(occurrence));
+      indexed.add(
+        block.occurrence == occurrence
+            ? block
+            : block.withOccurrence(occurrence),
+      );
     }
     if (!readable) throw ArgumentError('Chapter has no readable text or media');
     final boundaries = pageBreakBefore.toSet().toList()..sort();
@@ -908,6 +892,19 @@ final class ChapterContent extends ValueModel {
         Set.unmodifiable(ambiguous),
       );
 
+  /// Adapt display metadata without reindexing already validated blocks.
+  ChapterContent withLineSeparated(bool value) => value == lineSeparated
+      ? this
+      : ChapterContent._(
+          key,
+          title,
+          blocks,
+          value,
+          pageBreakBefore,
+          previousRevision,
+          ambiguousDigests,
+        );
+
   /// Each text block represents one source line. Its terminal newline is a
   /// structural separator, retained in source offsets but not painted as a row.
   /// Layout metadata only; content identity remains based on the original text.
@@ -953,10 +950,7 @@ final class ChapterContent extends ValueModel {
           (json['pageBreakBefore'] as List?)?.cast<int>() ?? const [],
     );
     if (json['contentRevision'] != content.contentRevision ||
-        List.generate(
-          input.length,
-          (i) => input[i] == content.blocks[i],
-        ).contains(false)) {
+        input.indexed.any((item) => item.$2 != content.blocks[item.$1])) {
       throw const FormatException('Chapter digest or occurrence mismatch');
     }
     final recovery = json['recovery'];
