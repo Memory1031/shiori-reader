@@ -51,6 +51,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey(('volume', '0'))));
       await tester.pump();
       expect(find.byKey(ValueKey(selected!)), findsNothing);
+      expect(find.text('05'), findsOneWidget);
       expect(find.text('Untitled volume'), findsWidgets);
     },
   );

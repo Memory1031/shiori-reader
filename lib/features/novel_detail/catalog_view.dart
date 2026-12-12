@@ -191,11 +191,6 @@ class _CatalogViewState extends State<CatalogView> {
       return EmptyView(message: strings.catalogEmpty);
     }
     final rows = <Object>[];
-    final ordinals = <ChapterKey, int>{};
-    var ordinal = 0;
-    for (final chapter in widget.catalog.flatChapters) {
-      ordinals[chapter.key] = ++ordinal;
-    }
     for (final volume in widget.catalog.volumes) {
       if (!volume.isSynthetic) rows.add(volume);
       if (volume.isSynthetic || !_collapsed.contains(volume.groupId)) {
@@ -272,7 +267,7 @@ class _CatalogViewState extends State<CatalogView> {
       final nextRow = index + 1 < rows.length ? rows[index + 1] : null;
       final isVolumeEnd = nextRow == null || nextRow is Volume;
       final nextSelected = nextRow is Chapter && nextRow.key == activeKey;
-      final ordinalLabel = '${ordinals[chapter.key]}'.padLeft(2, '0');
+      final ordinalLabel = '${chapter.ordinal + 1}'.padLeft(2, '0');
       return Padding(
         padding: EdgeInsets.only(top: index == 0 ? 0 : ShioriSpace.tight / 2),
         child: BookListItem(
