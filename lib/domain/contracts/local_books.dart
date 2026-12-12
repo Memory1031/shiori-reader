@@ -57,16 +57,41 @@ final class LocalBookContent {
        readingOrder = readingOrder == null
            ? null
            : List.unmodifiable(readingOrder);
-  late final BookProgressMetrics progressMetrics = BookProgressMetrics(
-    revision: catalog.revision,
-    order: readingOrder ?? catalog.flatChapters.map((c) => c.key),
-    weights: (readingOrder ?? catalog.flatChapters.map((c) => c.key)).map(
-      (key) => _blockCounts[key] ?? 0,
-    ),
-  );
-  late final Map<ChapterKey, int> _blockCounts = {
-    for (final c in chapters) c.key: c.blocks.length,
-  };
+
+  /// Lookup includes auxiliary documents; continuous reading never adds them.
+  late final Map<ChapterKey, ChapterContent> chaptersByKey = Map.unmodifiable({
+    for (final c in chapters) c.key: c,
+    for (final c in auxiliaryChapters) c.key: c,
+  });
+  late final List<ChapterKey> effectiveReadingOrder =
+      readingOrder ?? List.unmodifiable(catalog.flatChapters.map((c) => c.key));
+  late final BookProgressMetrics progressMetrics = _buildMetrics();
+  BookProgressMetrics _buildMetrics() {
+    final metrics = BookProgressMetrics(
+      revision: catalog.revision,
+      order: effectiveReadingOrder,
+      weights: effectiveReadingOrder.map(
+        (key) => chaptersByKey[key]?.blocks.length ?? 0,
+      ),
+    );
+    if (auxiliaryChapters.any((c) => metrics.ordinal(c.key) != null)) {
+      throw ArgumentError('Invalid book weights');
+    }
+    return metrics;
+  }
+
+  late final _linksBySource = _groupLinks();
+  Map<ChapterKey, List<LocalContentLink>> _groupLinks() {
+    final groups = <ChapterKey, List<LocalContentLink>>{};
+    for (final link in links) {
+      (groups[link.source] ??= []).add(link);
+    }
+    return groups;
+  }
+
+  List<LocalContentLink> linksFrom(ChapterKey source) =>
+      List.of(_linksBySource[source] ?? const []);
+
   final List<ChapterContent> auxiliaryChapters;
   final List<LocalContentLink> links;
   final List<ChapterKey>? readingOrder;

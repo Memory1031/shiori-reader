@@ -286,9 +286,7 @@ class ManagedLocalBooks
         final book = await _readStored(source.novelKey, token: cancellation);
         if (book == null) return null;
         final record = book.record;
-        final stored = record.content.links
-            .where((link) => link.source == source)
-            .toList();
+        final stored = record.content.linksFrom(source);
         if (record.format != LocalBookFormat.epub ||
             stored.any((link) => link.region != null)) {
           return stored;
@@ -313,22 +311,7 @@ class ManagedLocalBooks
             source.novelKey,
             cancellation,
           );
-          final revisions = {
-            for (final chapter in [
-              ...record.content.chapters,
-              ...record.content.auxiliaryChapters,
-            ])
-              chapter.key: chapter.contentRevision,
-          };
-          final matchingPages = {
-            for (final chapter in [
-              ...extracted.$1.chapters,
-              ...extracted.$1.auxiliaryChapters,
-            ])
-              if (revisions[chapter.key] == chapter.contentRevision &&
-                  extracted.$2.containsKey(chapter.key.chapterId))
-                chapter.key.chapterId: extracted.$2[chapter.key.chapterId]!,
-          };
+          final matchingPages = _matchingPages(record.content, extracted);
           // Cache every matching page before marking the whole-book scan as
           // complete. The requested page may be stale while another page has
           // recoverable hotspots.
@@ -655,12 +638,12 @@ class ManagedLocalBooks
       throw const FormatException('Local book identity mismatch');
     }
     var navigationCount = 0;
-    final allChapters = [...content.chapters, ...content.auxiliaryChapters];
-    final byKey = {for (final c in allChapters) c.key: c};
-    if (byKey.length != allChapters.length ||
+    final byKey = content.chaptersByKey;
+    if (byKey.length !=
+            content.chapters.length + content.auxiliaryChapters.length ||
         content.auxiliaryChapters.length > 64 ||
         content.links.length > 10000 ||
-        allChapters.any((c) => c.key.novelKey != key)) {
+        byKey.keys.any((k) => k.novelKey != key)) {
       throw const FormatException('Invalid auxiliary chapters');
     }
     final mainKeys = content.chapters.map((c) => c.key).toSet();
@@ -670,32 +653,32 @@ class ManagedLocalBooks
             order.any((k) => !mainKeys.contains(k)))) {
       throw const FormatException('Invalid reading order');
     }
-    final blocksByChapter = {
-      for (final c in allChapters)
-        c.key: c.blocks.map((b) => b.blockKey).toSet(),
-    };
+    final blocks = <ChapterKey, Set<String>>{};
+    bool validTarget(ChapterKey chapter, String? block) {
+      final doc = byKey[chapter];
+      if (doc == null) return false;
+      return block == null ||
+          blocks
+              .putIfAbsent(
+                chapter,
+                () => doc.blocks.map((b) => b.blockKey).toSet(),
+              )
+              .contains(block);
+    }
+
     for (final link in content.links) {
-      if (!(blocksByChapter[link.source]?.contains(link.sourceBlockKey) ??
-              false) ||
+      if (!validTarget(link.source, link.sourceBlockKey) ||
           link.target != null &&
-              (!byKey.containsKey(link.target) ||
-                  link.targetBlockKey != null &&
-                      !(blocksByChapter[link.target]?.contains(
-                            link.targetBlockKey,
-                          ) ??
-                          false))) {
+              !validTarget(link.target!, link.targetBlockKey)) {
         throw const FormatException('Invalid local link');
       }
     }
     void validateNavigation(List<LocalNavigationEntry> entries, int depth) {
       if (depth > 32) throw const FormatException('Navigation too deep');
       for (final entry in entries) {
-        final chapter = byKey[entry.chapterKey];
         if (++navigationCount > 10000 ||
             entry.title.trim().isEmpty ||
-            chapter == null ||
-            (entry.blockKey != null &&
-                !chapter.blocks.any((b) => b.blockKey == entry.blockKey))) {
+            !validTarget(entry.chapterKey, entry.blockKey)) {
           throw const FormatException('Invalid local navigation');
         }
         validateNavigation(entry.children, depth + 1);
@@ -846,22 +829,7 @@ class ManagedLocalBooks
       derivedContent = extracted.$1;
       // Legacy presentation may be derived, but never replace persisted
       // semantics or show a rendition for a different content revision.
-      final revisions = {
-        for (final c in [
-          ...record.content.chapters,
-          ...record.content.auxiliaryChapters,
-        ])
-          c.key: c.contentRevision,
-      };
-      html = {
-        for (final c in [
-          ...extracted.$1.chapters,
-          ...extracted.$1.auxiliaryChapters,
-        ])
-          if (revisions[c.key] == c.contentRevision &&
-              extracted.$2.containsKey(c.key.chapterId))
-            c.key.chapterId: extracted.$2[c.key.chapterId]!,
-      };
+      html = _matchingPages(record.content, extracted);
       hotspotsKnown = true;
     }
     checkLocalCancellation(token);
@@ -1323,6 +1291,17 @@ Future<({LocalBookContent content, List<int> manifest})> _writeParsedArtifacts({
   return (content: persisted, manifest: manifest);
 }
 
+Map<String, String> _matchingPages(
+  LocalBookContent stored,
+  (LocalBookContent, Map<String, String>) extracted,
+) => {
+  for (final chapter in extracted.$1.chaptersByKey.values)
+    if (stored.chaptersByKey[chapter.key]?.contentRevision ==
+            chapter.contentRevision &&
+        extracted.$2.containsKey(chapter.key.chapterId))
+      chapter.key.chapterId: extracted.$2[chapter.key.chapterId]!,
+};
+
 /// SVG hotspot links from a presentation parse of the same original that
 /// still fit [content]: the source chapter keeps its revision and block,
 /// and any target chapter and block still exist. [source] limits them to
@@ -1332,14 +1311,7 @@ Iterable<LocalContentLink> _fittingSvgHotspots(
   LocalBookContent scanned, {
   ChapterKey? source,
 }) {
-  final chapters = {
-    for (final c in [...content.chapters, ...content.auxiliaryChapters])
-      c.key: c,
-  };
-  final revisions = {
-    for (final c in [...scanned.chapters, ...scanned.auxiliaryChapters])
-      c.key: c.contentRevision,
-  };
+  final chapters = content.chaptersByKey;
   final blocks = <ChapterKey, Set<String>>{};
   bool hasBlock(ChapterContent chapter, String key) => blocks
       .putIfAbsent(
@@ -1347,13 +1319,15 @@ Iterable<LocalContentLink> _fittingSvgHotspots(
         () => {for (final b in chapter.blocks) b.blockKey},
       )
       .contains(key);
-  return scanned.links.where((link) {
-    if (link.region == null || source != null && link.source != source) {
+  final links = source == null ? scanned.links : scanned.linksFrom(source);
+  return links.where((link) {
+    if (link.region == null) {
       return false;
     }
     final from = chapters[link.source];
     if (from == null ||
-        revisions[link.source] != from.contentRevision ||
+        scanned.chaptersByKey[link.source]?.contentRevision !=
+            from.contentRevision ||
         !hasBlock(from, link.sourceBlockKey)) {
       return false;
     }

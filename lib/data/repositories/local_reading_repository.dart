@@ -243,10 +243,7 @@ class LocalReadingRepository
     required CancellationToken cancellation,
   }) => _local(key.novelKey)
       ? _read(key.novelKey, Operation.chapter, cancellation, (r) {
-          final chapter = [
-            ...r.content.chapters,
-            ...r.content.auxiliaryChapters,
-          ].where((c) => c.key == key).firstOrNull;
+          final chapter = r.content.chaptersByKey[key];
           // Format is authoritative for manifests imported by older parsers.
           return chapter?.withLineSeparated(r.format == LocalBookFormat.txt);
         })
@@ -283,7 +280,7 @@ class LocalReadingRepository
       source.novelKey,
       Operation.chapter,
       cancellation,
-      (r) => r.content.links.where((l) => l.source == source).toList(),
+      (r) => r.content.linksFrom(source),
     );
     return switch (result) {
       Success(:final value) => Success(value.value),
@@ -300,9 +297,7 @@ class LocalReadingRepository
       book,
       Operation.catalog,
       cancellation,
-      (r) =>
-          r.content.readingOrder ??
-          r.content.catalog.flatChapters.map((c) => c.key).toList(),
+      (r) => r.content.effectiveReadingOrder,
     );
     return switch (result) {
       Success(:final value) => Success(value.value),

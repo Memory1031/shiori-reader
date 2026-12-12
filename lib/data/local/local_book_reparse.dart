@@ -346,8 +346,8 @@ Future<_ReparseMigration> _migrate(
     migrateLocalPosition(old, next, progress),
     bookmarks,
     migrateBookmarks(
-      [...old.chapters, ...old.auxiliaryChapters],
-      [...next.chapters, ...next.auxiliaryChapters],
+      old.chaptersByKey.values,
+      next.chaptersByKey.values,
       bookmarks.bookmarks,
     ),
   ),

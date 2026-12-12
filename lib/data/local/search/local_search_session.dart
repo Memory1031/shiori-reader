@@ -261,16 +261,8 @@ final class _Text {
 }
 
 Iterable<_Text> _texts(LocalBookContent book) sync* {
-  final chapters = {
-    for (final c in [...book.chapters, ...book.auxiliaryChapters]) c.key: c,
-  };
-  final order = <ChapterKey>{
-    ...?book.readingOrder,
-    if (book.readingOrder == null)
-      ...book.catalog.flatChapters.map((c) => c.key),
-    ...book.chapters.map((c) => c.key),
-    ...book.auxiliaryChapters.map((c) => c.key),
-  };
+  final chapters = book.chaptersByKey;
+  final order = <ChapterKey>{...book.effectiveReadingOrder, ...chapters.keys};
   final notes = <(ChapterKey, String), List<LocalContentLink>>{};
   for (final link in book.links) {
     if (link.isFootnote &&

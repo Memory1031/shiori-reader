@@ -44,6 +44,45 @@ void main() {
           .position;
 
   test(
+    'snapshot lookup includes auxiliary documents without extending reading order',
+    () {
+      final extra = ChapterContent(
+        key: LocalBookIdentity.chapter(fixture.key, 'extra'),
+        title: 'extra',
+        blocks: [ParagraphBlock(text: 'note')],
+      );
+      final link = LocalContentLink(
+        source: keys.first,
+        sourceBlockKey: book.chapters.first.blocks.first.blockKey,
+        label: 'note',
+        target: extra.key,
+      );
+      final snapshot = LocalBookContent(
+        detail: book.detail,
+        catalog: book.catalog,
+        chapters: book.chapters,
+        auxiliaryChapters: [extra],
+        links: [link],
+        readingOrder: [keys.last, keys.first],
+      );
+      expect(snapshot.chaptersByKey[extra.key], same(extra));
+      expect(snapshot.progressMetrics.order, [keys.last, keys.first]);
+      expect(book.effectiveReadingOrder, keys);
+      snapshot.linksFrom(keys.first).clear();
+      expect(snapshot.linksFrom(keys.first), [link]);
+      expect(snapshot.linksFrom(extra.key), isEmpty);
+      final invalid = LocalBookContent(
+        detail: book.detail,
+        catalog: book.catalog,
+        chapters: book.chapters,
+        auxiliaryChapters: [extra],
+        readingOrder: [extra.key],
+      );
+      expect(() => invalid.progressMetrics, throwsArgumentError);
+    },
+  );
+
+  test(
     'unequal body/image weights agree with book progress in both directions',
     () {
       final ix = index([nav(0, 'First'), nav(3, 'Second')]);
