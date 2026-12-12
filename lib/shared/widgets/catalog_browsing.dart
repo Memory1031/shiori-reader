@@ -99,3 +99,139 @@ Object catalogBrowsingLayout(BuildContext context, Size size) => (
               row.$2,
         );
 }
+
+/// View-owned viewport. Each catalog chooses its own initial target, while
+/// attachment, lazy rows and post-layout browsing capture follow one lifecycle.
+mixin CatalogViewport<T extends StatefulWidget> on State<T> {
+  CatalogBrowsingState? _session;
+  int _attachment = -1;
+  ScrollController? _scroll;
+  ScrollController? get catalogScroll => _scroll;
+  ScrollController? _pending;
+  var _before = GlobalKey(), _after = GlobalKey();
+  int _center = 0;
+  bool _endAnchor = false;
+  bool positioning = false;
+
+  CatalogBrowsingState? get ownedBrowsing =>
+      _session?.owns(_attachment) == true ? _session : null;
+  RenderObject? get precedingRows => _before.currentContext?.findRenderObject();
+  RenderObject? get followingRows => _after.currentContext?.findRenderObject();
+
+  bool configureCatalog(
+    BuildContext context,
+    Size size,
+    CatalogBrowsingState? session,
+    Object data,
+  ) {
+    final replaced = _session != session;
+    if (replaced) {
+      _session = session;
+      _attachment = -1;
+    }
+    if (session == null) return replaced;
+    if (ModalRoute.of(context)?.isCurrent != false && _attachment < 0) {
+      _attachment = session.attach();
+    }
+    return session.configure(
+          _attachment,
+          data,
+          catalogBrowsingLayout(context, size),
+        ) ||
+        replaced;
+  }
+
+  void resetRows() {
+    _before = GlobalKey();
+    _after = GlobalKey();
+  }
+
+  void clearCatalogScroll() {
+    _scroll?.dispose();
+    _scroll = null;
+  }
+
+  void useCatalogScroll(ScrollController scroll, {VoidCallback? onBrowse}) {
+    clearCatalogScroll();
+    _scroll = scroll;
+    resetRows();
+    scroll.addListener(() {
+      if (positioning) return;
+      onBrowse?.call();
+      rememberCatalog();
+    });
+  }
+
+  void rememberCatalog() {
+    final session = ownedBrowsing, scroll = _scroll;
+    if (session == null || scroll == null || _pending == scroll) return;
+    final attachment = _attachment, version = session.revision;
+    _pending = scroll;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_pending != scroll) return;
+      _pending = null;
+      if (!mounted || positioning || _scroll != scroll || !scroll.hasClients) {
+        return;
+      }
+      final row = captureCatalogBrowsing(
+        scroll.position,
+        center: _center,
+        before: precedingRows,
+        after: followingRows,
+        endAnchor: _endAnchor,
+        restoreEndAnchor: true,
+      );
+      if (row != null) {
+        session.remember(attachment, version, row.center, row.offset);
+      }
+    });
+  }
+
+  Widget catalogViewport({
+    required Key key,
+    required int center,
+    required bool endAnchor,
+    required int count,
+    required IndexedWidgetBuilder row,
+    EdgeInsets? padding,
+  }) {
+    _center = center;
+    _endAnchor = endAnchor;
+    final after = SliverList(
+      key: padding == null ? _after : null,
+      delegate: SliverChildBuilderDelegate(
+        (context, i) => row(context, center + i),
+        childCount: count - center,
+        semanticIndexOffset: center,
+      ),
+    );
+    return CustomScrollView(
+      key: key,
+      controller: _scroll,
+      center: _after,
+      anchor: endAnchor ? 1 : 0,
+      semanticChildCount: count,
+      slivers: [
+        if (center > 0)
+          SliverList(
+            key: _before,
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => row(context, center - i - 1),
+              childCount: center,
+              semanticIndexCallback: (_, i) => center - i - 1,
+            ),
+          ),
+        if (padding == null)
+          after
+        else
+          SliverPadding(key: _after, padding: padding, sliver: after),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {
+    clearCatalogScroll();
+    super.dispose();
+  }
+}

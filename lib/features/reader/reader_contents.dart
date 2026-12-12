@@ -215,33 +215,18 @@ class _ArticleContentsList extends StatefulWidget {
   State<_ArticleContentsList> createState() => _ArticleContentsListState();
 }
 
-class _ArticleContentsListState extends State<_ArticleContentsList> {
-  late int? _attachment = widget.browsing == null ? null : -1;
-  ScrollController? _scroll;
-  var _followingRows = GlobalKey(), _precedingRows = GlobalKey();
+class _ArticleContentsListState extends State<_ArticleContentsList>
+    with CatalogViewport<_ArticleContentsList> {
+  bool _located = false;
   int _center = 0;
-  bool _endAnchor = false;
-  bool _rememberPending = false;
-  bool _located = false, _positioning = false;
   @override
   void didUpdateWidget(_ArticleContentsList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.browsing != widget.browsing ||
-        oldWidget.content.key != widget.content.key ||
+    if (oldWidget.content.key != widget.content.key ||
         oldWidget.content.contentRevision != widget.content.contentRevision) {
-      if (oldWidget.browsing != widget.browsing) {
-        _attachment = widget.browsing == null ? null : -1;
-      }
-      _scroll?.dispose();
-      _scroll = null;
+      clearCatalogScroll();
       _located = false;
     }
-  }
-
-  @override
-  void dispose() {
-    _scroll?.dispose();
-    super.dispose();
   }
 
   @override
@@ -257,41 +242,31 @@ class _ArticleContentsListState extends State<_ArticleContentsList> {
           widget.entries,
           widget.current?.value,
         );
-        if (foreground && state != null && _attachment! < 0) {
-          _attachment = state.attach();
-        }
-        final changed =
-            state?.configure(_attachment!, (
-              widget.content.key,
-              widget.content.contentRevision,
-            ), catalogBrowsingLayout(context, bounds.biggest)) ==
-            true;
+        final changed = configureCatalog(context, bounds.biggest, state, (
+          widget.content.key,
+          widget.content.contentRevision,
+        ));
         if (changed) _located = false;
         if (changed ||
-            _scroll == null ||
+            catalogScroll == null ||
             (!_located && selected != null && foreground)) {
-          _followingRows = GlobalKey();
-          _precedingRows = GlobalKey();
-          _scroll?.dispose();
-          final restored = state?.owns(_attachment!) == true
-              ? state!.position
-              : null;
+          final restored = ownedBrowsing?.position;
           _center = restored?.center ?? (foreground ? selected : null) ?? 0;
-          _endAnchor = _center > 0;
           _located =
               restored != null ||
               foreground &&
                   widget.current?.value?.contentRevision ==
                       widget.content.contentRevision;
-          _positioning = true;
-          final scroll = _scroll = ScrollController(
+          positioning = true;
+          final scroll = ScrollController(
             initialScrollOffset:
-                restored?.offset ?? (_endAnchor ? bounds.maxHeight * 2 / 3 : 0),
+                restored?.offset ??
+                (_center > 0 ? bounds.maxHeight * 2 / 3 : 0),
             keepScrollOffset: state == null,
           );
-          final version = state?.revision;
+          useCatalogScroll(scroll, onBrowse: () => _located = true);
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || !identical(_scroll, scroll)) return;
+            if (!mounted || !identical(catalogScroll, scroll)) return;
             // Stop initial edge correction before accepting manual browsing.
             if (scroll.hasClients) {
               final p = scroll.position;
@@ -302,29 +277,7 @@ class _ArticleContentsListState extends State<_ArticleContentsList> {
                 );
               }
             }
-            _positioning = false;
-          });
-          scroll.addListener(() {
-            if (_positioning) return;
-            _located = true;
-            if (state == null || _rememberPending) return;
-            _rememberPending = true;
-            final attachment = _attachment!;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _rememberPending = false;
-              if (!mounted || !scroll.hasClients) return;
-              final row = captureCatalogBrowsing(
-                scroll.position,
-                center: _center,
-                before: _precedingRows.currentContext?.findRenderObject(),
-                after: _followingRows.currentContext?.findRenderObject(),
-                endAnchor: _endAnchor,
-                restoreEndAnchor: true,
-              );
-              if (row != null) {
-                state.remember(attachment, version!, row.center, row.offset);
-              }
-            });
+            positioning = false;
           });
         }
         Widget row(BuildContext context, int i) {
@@ -430,40 +383,20 @@ class _ArticleContentsListState extends State<_ArticleContentsList> {
 
         if (state == null && widget.current == null) {
           return ListView.builder(
-            controller: _scroll,
+            controller: catalogScroll,
             padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
             itemCount: widget.entries.length,
             itemBuilder: row,
           );
         }
-        final center = _center;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
-          child: CustomScrollView(
-            key: ValueKey((state, state?.revision, _scroll)),
-            controller: _scroll,
-            center: _followingRows,
-            anchor: _endAnchor ? 1 : 0,
-            semanticChildCount: widget.entries.length,
-            slivers: [
-              if (center > 0)
-                SliverList(
-                  key: _precedingRows,
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) => row(context, center - index - 1),
-                    childCount: center,
-                    semanticIndexCallback: (_, index) => center - index - 1,
-                  ),
-                ),
-              SliverList(
-                key: _followingRows,
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => row(context, center + index),
-                  childCount: widget.entries.length - center,
-                  semanticIndexOffset: center,
-                ),
-              ),
-            ],
+          child: catalogViewport(
+            key: ValueKey((state, state?.revision, catalogScroll)),
+            center: _center,
+            endAnchor: _center > 0,
+            count: widget.entries.length,
+            row: row,
           ),
         );
       },

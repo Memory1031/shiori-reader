@@ -104,54 +104,18 @@ class CatalogView extends StatefulWidget {
   State<CatalogView> createState() => _CatalogViewState();
 }
 
-class _CatalogViewState extends State<CatalogView> {
+class _CatalogViewState extends State<CatalogView>
+    with CatalogViewport<CatalogView> {
   final _collapsed = <String>{};
   ChapterKey? _selected;
-  late int? _attachment = widget.browsing == null ? null : -1;
-  ScrollController? _scroll;
-  int _center = 0;
   bool _endAnchor = false;
   Object? _origin;
-  var _followingRows = GlobalKey(), _precedingRows = GlobalKey();
-  bool _rememberPending = false;
   Object _identity(Object row) =>
       row is Volume ? row.groupId : (row as Chapter).key;
-
-  void _remember(CatalogBrowsingState state, int version) {
-    if (_rememberPending) return;
-    _rememberPending = true;
-    final attachment = _attachment!, scroll = _scroll!;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _rememberPending = false;
-      if (!mounted || !scroll.hasClients) return;
-      final row = captureCatalogBrowsing(
-        scroll.position,
-        center: _center,
-        before: _precedingRows.currentContext?.findRenderObject(),
-        after: _followingRows.currentContext?.findRenderObject(),
-        endAnchor: _endAnchor,
-        restoreEndAnchor: true,
-      );
-      if (row != null) {
-        state.remember(attachment, version, row.center, row.offset);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _scroll?.dispose();
-    super.dispose();
-  }
 
   @override
   void didUpdateWidget(CatalogView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.browsing != widget.browsing) {
-      _attachment = widget.browsing == null ? null : -1;
-      _scroll?.dispose();
-      _scroll = null;
-    }
     if (oldWidget.catalog.novelKey != widget.catalog.novelKey) {
       _collapsed.clear();
       _selected = null;
@@ -170,21 +134,14 @@ class _CatalogViewState extends State<CatalogView> {
 
   Widget _build(BuildContext context, BoxConstraints bounds) {
     final browsing = widget.browsing;
-    if (ModalRoute.of(context)?.isCurrent != false &&
-        browsing != null &&
-        _attachment! < 0) {
-      _attachment = browsing.attach();
-    }
-    final changed =
-        browsing?.configure(_attachment!, (
-          widget.catalog.revision,
-          widget.current,
-        ), catalogBrowsingLayout(context, bounds.biggest)) ==
-        true;
-    if (browsing?.owns(_attachment!) == true) {
+    final changed = configureCatalog(context, bounds.biggest, browsing, (
+      widget.catalog.revision,
+      widget.current,
+    ));
+    if (ownedBrowsing case final state?) {
       _collapsed
         ..clear()
-        ..addAll(browsing!.collapsed);
+        ..addAll(state.collapsed);
     }
     final strings = AppLocalizations.of(context);
     if (widget.catalog.flatChapters.isEmpty) {
@@ -247,14 +204,13 @@ class _CatalogViewState extends State<CatalogView> {
                 if (!_collapsed.add(row.groupId)) {
                   _collapsed.remove(row.groupId);
                 }
-                if (browsing?.owns(_attachment!) == true) {
+                if (ownedBrowsing case final state?) {
                   // Folded rows change the index space before the next layout.
-                  browsing!.position = null;
-                  browsing.collapsed
+                  state.position = null;
+                  state.collapsed
                     ..clear()
                     ..addAll(_collapsed);
-                  final version = browsing.revision;
-                  _remember(browsing, version);
+                  rememberCatalog();
                 }
               }),
             ),
@@ -362,22 +318,18 @@ class _CatalogViewState extends State<CatalogView> {
         ? -1
         : rows.indexWhere((row) => row is Chapter && row.key == widget.current);
     var anchor = match < 0 ? 0 : match;
-    var reset = changed || _scroll == null;
+    var reset = changed || catalogScroll == null;
     if (!reset && browsing != null) {
       final old = rows.indexWhere((row) => _identity(row) == _origin);
       if (old < 0) {
         reset = true;
-        if (browsing.owns(_attachment!)) browsing.position = null;
+        ownedBrowsing?.position = null;
       } else {
         anchor = old;
       }
     }
     if (reset) {
-      _followingRows = GlobalKey();
-      _precedingRows = GlobalKey();
-      final restored = browsing?.owns(_attachment!) == true
-          ? browsing!.position
-          : null;
+      final restored = ownedBrowsing?.position;
       if (restored != null &&
           restored.center >= 0 &&
           restored.center < rows.length) {
@@ -385,19 +337,14 @@ class _CatalogViewState extends State<CatalogView> {
       }
       _origin = _identity(rows[anchor]);
       _endAnchor = restored != null && anchor > 0;
-      _scroll?.dispose();
-      final scroll = _scroll = ScrollController(
-        initialScrollOffset: restored?.offset ?? 0,
-        keepScrollOffset: browsing == null,
+      useCatalogScroll(
+        ScrollController(
+          initialScrollOffset: restored?.offset ?? 0,
+          keepScrollOffset: browsing == null,
+        ),
       );
-      final version = browsing?.revision;
-      scroll.addListener(() {
-        if (browsing != null) _remember(browsing, version!);
-      });
     }
-    _center = anchor;
-    return CustomScrollView(
-      controller: _scroll,
+    return catalogViewport(
       key: ValueKey((
         widget.catalog.novelKey,
         widget.current,
@@ -405,31 +352,11 @@ class _CatalogViewState extends State<CatalogView> {
         browsing?.revision,
         browsing == null ? null : _origin,
       )),
-      center: _followingRows,
-      anchor: _endAnchor ? 1 : 0,
-      semanticChildCount: rows.length,
-      slivers: [
-        if (anchor > 0)
-          SliverList(
-            key: _precedingRows,
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => buildRow(context, anchor - index - 1),
-              childCount: anchor,
-              semanticIndexCallback: (_, index) => anchor - index - 1,
-            ),
-          ),
-        SliverPadding(
-          key: _followingRows,
-          padding: const EdgeInsets.only(bottom: 4),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => buildRow(context, anchor + index),
-              childCount: rows.length - anchor,
-              semanticIndexOffset: anchor,
-            ),
-          ),
-        ),
-      ],
+      center: anchor,
+      endAnchor: _endAnchor,
+      count: rows.length,
+      row: buildRow,
+      padding: const EdgeInsets.only(bottom: 4),
     );
   }
 }

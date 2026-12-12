@@ -101,29 +101,14 @@ class LocalNavigationView extends StatefulWidget {
   State<LocalNavigationView> createState() => _LocalNavigationViewState();
 }
 
-class _LocalNavigationViewState extends State<LocalNavigationView> {
+class _LocalNavigationViewState extends State<LocalNavigationView>
+    with CatalogViewport<LocalNavigationView> {
   final _currentRow = GlobalKey();
-  var _followingRows = GlobalKey();
-  var _precedingRows = GlobalKey();
   (ChapterKey?, int, Size, TextScaler, Object?, int?)? _positionTarget;
   int _anchor = 0;
-  bool _positioning = false;
-  late int? _attachment = widget.browsing == null ? null : -1;
-  ScrollController? _scroll;
-  bool _rememberPending = false;
-  @override
-  void dispose() {
-    _scroll?.dispose();
-    super.dispose();
-  }
-
   @override
   void didUpdateWidget(LocalNavigationView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.browsing != widget.browsing) {
-      _attachment = widget.browsing == null ? null : -1;
-      _positionTarget = null;
-    }
     if (!identical(oldWidget.entries, widget.entries)) _positionTarget = null;
   }
 
@@ -345,17 +330,12 @@ class _LocalNavigationViewState extends State<LocalNavigationView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final browsing = widget.browsing;
-        if (ModalRoute.of(context)?.isCurrent != false &&
-            browsing != null &&
-            _attachment! < 0) {
-          _attachment = browsing.attach();
-        }
-        final changed =
-            browsing?.configure(_attachment!, (
-              widget.entries,
-              widget.readingOrder,
-            ), catalogBrowsingLayout(context, constraints.biggest)) ==
-            true;
+        final changed = configureCatalog(
+          context,
+          constraints.biggest,
+          browsing,
+          (widget.entries, widget.readingOrder),
+        );
         if (changed) _positionTarget = null;
         final target = (
           current,
@@ -367,42 +347,17 @@ class _LocalNavigationViewState extends State<LocalNavigationView> {
         );
         if (_positionTarget != target) {
           _positionTarget = target;
-          _followingRows = GlobalKey();
-          _precedingRows = GlobalKey();
-          final restored = browsing?.owns(_attachment!) == true
-              ? browsing!.position
-              : null;
+          final restored = ownedBrowsing?.position;
           _anchor = restored?.center ?? 0;
-          _positioning = restored == null && match > 0;
-          _scroll?.dispose();
-          final scroll = _scroll = _LocalCatalogScrollController(
-            initialScrollOffset: restored?.offset ?? 0,
-            keepScrollOffset: browsing == null,
-            precedingRows: () => _anchor > 0
-                ? _precedingRows.currentContext?.findRenderObject()
-                : null,
+          positioning = restored == null && match > 0;
+          useCatalogScroll(
+            _LocalCatalogScrollController(
+              initialScrollOffset: restored?.offset ?? 0,
+              keepScrollOffset: browsing == null,
+              precedingRows: () => _anchor > 0 ? precedingRows : null,
+            ),
           );
-          final version = browsing?.revision;
-          scroll.addListener(() {
-            if (_positioning || browsing == null || _rememberPending) return;
-            _rememberPending = true;
-            final attachment = _attachment!;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _rememberPending = false;
-              if (!mounted || _positioning || !scroll.hasClients) return;
-              final row = captureCatalogBrowsing(
-                scroll.position,
-                center: _anchor,
-                before: _precedingRows.currentContext?.findRenderObject(),
-                after: _followingRows.currentContext?.findRenderObject(),
-                endAnchor: true,
-              );
-              if (row != null) {
-                browsing.remember(attachment, version!, row.center, row.offset);
-              }
-            });
-          });
-          if (_positioning) {
+          if (positioning) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted || _positionTarget != target) return;
               final rowContext = _currentRow.currentContext;
@@ -417,20 +372,18 @@ class _LocalNavigationViewState extends State<LocalNavigationView> {
                 if (position.pixels > start || position.pixels < end) {
                   position.ensureVisible(row, alignment: 1 / 3);
                 }
-                _positioning = false;
+                positioning = false;
               } else {
                 // The target is beyond the lazily built first screen. Anchor
                 // directly there without laying out thousands of preceding rows.
                 setState(() {
                   _anchor = match;
-                  _followingRows = GlobalKey();
-                  _precedingRows = GlobalKey();
+                  resetRows();
                 });
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (!mounted || _positionTarget != target) return;
                   final row = _currentRow.currentContext?.findRenderObject();
-                  final following = _followingRows.currentContext
-                      ?.findRenderObject();
+                  final following = followingRows;
                   if (row is! RenderBox || following is! RenderSliver) return;
                   final height = constraints.maxHeight;
                   if (height <= 0) return;
@@ -444,7 +397,7 @@ class _LocalNavigationViewState extends State<LocalNavigationView> {
                   Scrollable.of(
                     _currentRow.currentContext!,
                   ).position.jumpTo(height - top);
-                  _positioning = false;
+                  positioning = false;
                 });
               }
             });
@@ -453,34 +406,13 @@ class _LocalNavigationViewState extends State<LocalNavigationView> {
         final anchor = _anchor;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
-          child: CustomScrollView(
-            controller: _scroll,
+          child: catalogViewport(
             key: ValueKey((target, anchor, browsing?.revision)),
-            center: _followingRows,
-            // Keep a positive end offset even when opening near the last row:
-            // Flutter's scrollbar only registers drag gestures when max > 0.
-            // The post-frame jump positions the row without moving this origin.
-            anchor: anchor > 0 ? 1 : 0,
-            semanticChildCount: rows.length,
-            slivers: [
-              if (anchor > 0)
-                SliverList(
-                  key: _precedingRows,
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) => buildRow(context, anchor - index - 1),
-                    childCount: anchor,
-                    semanticIndexCallback: (_, index) => anchor - index - 1,
-                  ),
-                ),
-              SliverList(
-                key: _followingRows,
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => buildRow(context, anchor + index),
-                  childCount: rows.length - anchor,
-                  semanticIndexOffset: anchor,
-                ),
-              ),
-            ],
+            // A positive end offset keeps scrollbar dragging near the last row.
+            center: anchor,
+            endAnchor: anchor > 0,
+            count: rows.length,
+            row: buildRow,
           ),
         );
       },
