@@ -56,11 +56,13 @@ ReaderLinkLayout? readerLinkLayout(
     1.0,
     decoration.onBlock ? width : width - padding.horizontal,
   );
+  final dimensions = <PlaceholderDimensions>[];
   final painter =
       TextPainter(
           text: TextSpan(
             style: style,
             children: readerInlineSpans(
+              dimensions: dimensions,
               text: block.text,
               offset: 0,
               images: const [],
@@ -79,21 +81,7 @@ ReaderLinkLayout? readerLinkLayout(
           locale: locale,
           textHeightBehavior: heightBehavior,
         )
-        ..setPlaceholderDimensions(
-          readerInlineDimensions(
-            offset: 0,
-            length: block.text.runes.length,
-            text: block.text,
-            images: const [],
-            styles: block.inlineStyles,
-            style: style,
-            readerFontSize: base.fontSize,
-            scaler: scaler,
-            direction: direction,
-            locale: locale,
-            maxWidth: textWidth,
-          ),
-        )
+        ..setPlaceholderDimensions(dimensions)
         ..layout(maxWidth: textWidth);
   try {
     final w = decoration.onBlock

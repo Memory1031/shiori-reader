@@ -164,6 +164,7 @@ ParagraphFlow readerParagraphFlow({
     List<(int, int)>? collapsed,
   }) {
     onMeasure?.call();
+    final dimensions = <PlaceholderDimensions>[];
     var source = slice(start, end);
     // Newline belongs to the source range but does not add an empty painted row.
     if (source.endsWith('\n')) source = source.substring(0, source.length - 1);
@@ -171,6 +172,7 @@ ParagraphFlow readerParagraphFlow({
         text: TextSpan(
           style: style,
           children: readerInlineSpans(
+            dimensions: dimensions,
             text: source,
             onCollapsed: (start, length) => collapsed?.add((start, length)),
             offset: offset + start,
@@ -190,22 +192,7 @@ ParagraphFlow readerParagraphFlow({
         locale: locale,
         textHeightBehavior: textHeightBehavior,
       )
-      ..setPlaceholderDimensions(
-        readerInlineDimensions(
-          offset: offset + start,
-          length: source.runes.length,
-          images: block.inlineImages,
-          ruby: block.inlineRuby,
-          stacks: stacks,
-          text: source,
-          styles: block.inlineStyles,
-          readerFontSize: readerFontSize,
-          style: style,
-          scaler: scaler,
-          maxWidth: available,
-          locale: locale,
-        ),
-      )
+      ..setPlaceholderDimensions(dimensions)
       ..layout(maxWidth: available);
   }
 
@@ -502,11 +489,13 @@ double readerTableLabelWidth(
 }) {
   final row = block.tableRow!;
   final label = String.fromCharCodes(block.text.runes.take(row.leftEnd));
+  final dimensions = <PlaceholderDimensions>[];
   final painter =
       TextPainter(
           text: TextSpan(
             style: style,
             children: readerInlineSpans(
+              dimensions: dimensions,
               text: label,
               offset: 0,
               images: const [],
@@ -522,19 +511,7 @@ double readerTableLabelWidth(
           textScaler: scaler,
           locale: locale,
         )
-        ..setPlaceholderDimensions(
-          readerInlineDimensions(
-            offset: 0,
-            length: label.runes.length,
-            text: label,
-            images: const [],
-            styles: block.inlineStyles,
-            style: style,
-            scaler: scaler,
-            maxWidth: double.infinity,
-            locale: locale,
-          ),
-        )
+        ..setPlaceholderDimensions(dimensions)
         ..layout();
   try {
     return painter.width + .01;

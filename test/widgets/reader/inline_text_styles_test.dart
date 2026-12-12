@@ -38,7 +38,9 @@ void main() {
       ];
       final ruby = [InlineRuby(start: 6, length: 2, annotation: 'reading')];
       final collapsed = <(int, int)>[];
+      final dimensions = <PlaceholderDimensions>[];
       final spans = readerInlineSpans(
+        dimensions: dimensions,
         text: text,
         offset: 0,
         images: const [],
@@ -49,6 +51,11 @@ void main() {
         onCollapsed: (s, l) => collapsed.add((s, l)),
       );
       expect(spans.whereType<WidgetSpan>(), hasLength(2));
+      expect(dimensions, hasLength(2));
+      expect(
+        dimensions.first.size.height,
+        lessThan(dimensions.last.size.height),
+      );
       final display = TextSpan(
         children: spans,
       ).toPlainText(includeSemanticsLabels: false);

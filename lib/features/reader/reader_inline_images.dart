@@ -10,6 +10,8 @@ import 'reader_inline_stack.dart';
 
 /// Shared replacement geometry for pagination and painted rich text. Offsets
 /// count Unicode code points; each image occupies one U+FFFC in the source.
+/// Pagination collects [dimensions] in WidgetSpan order during the same pass.
+/// Display-only callers leave it null to avoid forcing lazy text metrics.
 List<InlineSpan> readerInlineSpans({
   required String text,
   required int offset,
@@ -28,8 +30,13 @@ List<InlineSpan> readerInlineSpans({
   Color Function(Color)? resolveColor,
   ReaderGlyphHighlight? highlight,
   void Function(int, int)? onCollapsed,
+  List<PlaceholderDimensions>? dimensions,
   bool allowSuperscript = true,
 }) {
+  if (text.isEmpty) return [];
+  if (images.isEmpty && styles.isEmpty && ruby.isEmpty && stacks.isEmpty) {
+    return [TextSpan(text: text, style: style)];
+  }
   final runes = text.runes.toList();
   final end = offset + runes.length;
   final cuts = <int>{offset, end};
@@ -90,134 +97,140 @@ List<InlineSpan> readerInlineSpans({
   for (final r in pairs.values) {
     onCollapsed?.call(r.start, r.length);
   }
+  InlineSpan span(int start, int end) {
+    String source() =>
+        String.fromCharCodes(runes, start - offset, end - offset);
+    TextStyle authored() => readerAuthoredStyle(
+      style,
+      styles,
+      start,
+      readerFontSize: readerFontSize,
+    );
+    if (stacked[start] case final stack?) {
+      final layout = readerStackLayout(
+        text: source(),
+        stack: stack,
+        styles: styles,
+        style: style,
+        scaler: scaler,
+        direction: direction,
+        locale: locale,
+        readerFontSize: readerFontSize,
+        resolveColor: resolveColor,
+      );
+      dimensions?.add(
+        _baseline(layout.geometry.size, layout.geometry.baseline),
+      );
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        style: style,
+        child: ReaderInlineStack(
+          highlight: highlight,
+          sourceStart: start,
+          separator: stack.separator,
+          layout: layout,
+        ),
+      );
+    }
+    if (pairs[start] case final pair?) {
+      final base = source();
+      final layout = readerRubyLayout(
+        text: base,
+        ruby: pair,
+        styles: styles,
+        style: style,
+        scaler: scaler,
+        direction: direction,
+        locale: locale,
+        maxWidth: maxWidth,
+        resolveColor: resolveColor,
+        readerFontSize: readerFontSize,
+      );
+      dimensions?.add(_baseline(layout.metrics.size, layout.metrics.baseline));
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        style: authored(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onRubyTap,
+          child: ReaderRuby(
+            highlight: highlight,
+            sourceStart: start,
+            baseText: base,
+            layout: layout,
+          ),
+        ),
+      );
+    }
+    if (pictures[start] case final image?) {
+      final imageStyle = authored();
+      final size = readerInlineSize(
+        image,
+        imageStyle,
+        scaler,
+        maxWidth: maxWidth,
+      );
+      dimensions?.add(
+        PlaceholderDimensions(
+          size: size,
+          alignment: PlaceholderAlignment.middle,
+        ),
+      );
+      // Flutter scales the WidgetSpan child once using the authored font size.
+      final em = imageStyle.fontSize ?? 20;
+      final factor = scaler.scale(em) / em;
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        style: imageStyle,
+        child: SizedBox.fromSize(
+          size: size / factor,
+          child: imageBuilder?.call(image),
+        ),
+      );
+    }
+    if (raised[start] case final superscript?) {
+      final metrics = superscript.metrics;
+      dimensions?.add(_baseline(metrics.size, metrics.baseline));
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        style: superscript.style,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onRubyTap,
+          child: ReaderSuperscript(
+            layout: superscript,
+            sourceStart: start,
+            highlight: highlight,
+          ),
+        ),
+      );
+    }
+    return readerAuthoredSpan(
+      source(),
+      style,
+      styles,
+      start,
+      resolveColor: resolveColor,
+      readerFontSize: readerFontSize,
+    );
+  }
+
   return [
     for (var i = 0; i + 1 < ordered.length; i++)
-      if (stacked[ordered[i]] case final stack?)
-        WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          style: style,
-          child: ReaderInlineStack(
-            highlight: highlight,
-            sourceStart: stack.start,
-            separator: stack.separator,
-            layout: readerStackLayout(
-              text: String.fromCharCodes(
-                runes.sublist(stack.start - offset, stack.end - offset),
-              ),
-              stack: stack,
-              styles: styles,
-              style: style,
-              scaler: scaler,
-              direction: direction,
-              locale: locale,
-              readerFontSize: readerFontSize,
-              resolveColor: resolveColor,
-            ),
-          ),
-        )
-      else if (pairs[ordered[i]] case final pair?)
-        WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          style: readerAuthoredStyle(
-            style,
-            styles,
-            pair.start,
-            readerFontSize: readerFontSize,
-          ),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onRubyTap,
-            child: ReaderRuby(
-              highlight: highlight,
-              sourceStart: pair.start,
-              baseText: String.fromCharCodes(
-                runes.sublist(pair.start - offset, pair.end - offset),
-              ),
-              layout: readerRubyLayout(
-                text: String.fromCharCodes(
-                  runes.sublist(pair.start - offset, pair.end - offset),
-                ),
-                ruby: pair,
-                styles: styles,
-                style: style,
-                scaler: scaler,
-                direction: direction,
-                locale: locale,
-                maxWidth: maxWidth,
-                resolveColor: resolveColor,
-                readerFontSize: readerFontSize,
-              ),
-            ),
-          ),
-        )
-      else if (pictures[ordered[i]] case final image?)
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          // Flutter scales the child once using this authored font size.
-          style: readerAuthoredStyle(
-            style,
-            styles,
-            ordered[i],
-            readerFontSize: readerFontSize,
-          ),
-          child: SizedBox(
-            width: readerInlineSize(
-              image,
-              readerAuthoredStyle(
-                style,
-                styles,
-                ordered[i],
-                readerFontSize: readerFontSize,
-              ),
-              scaler,
-              maxWidth: maxWidth,
-              unscaled: true,
-            ).width,
-            height: readerInlineSize(
-              image,
-              readerAuthoredStyle(
-                style,
-                styles,
-                ordered[i],
-                readerFontSize: readerFontSize,
-              ),
-              scaler,
-              maxWidth: maxWidth,
-              unscaled: true,
-            ).height,
-            child: imageBuilder?.call(image),
-          ),
-        )
-      else if (raised[ordered[i]] case final raised?)
-        WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          style: raised.style,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onRubyTap,
-            child: ReaderSuperscript(
-              layout: raised,
-              sourceStart: ordered[i],
-              highlight: highlight,
-            ),
-          ),
-        )
-      else
-        readerAuthoredSpan(
-          String.fromCharCodes(
-            runes.sublist(ordered[i] - offset, ordered[i + 1] - offset),
-          ),
-          style,
-          styles,
-          ordered[i],
-          resolveColor: resolveColor,
-          readerFontSize: readerFontSize,
-        ),
+      span(ordered[i], ordered[i + 1]),
   ];
 }
+
+PlaceholderDimensions _baseline(Size size, double baseline) =>
+    PlaceholderDimensions(
+      size: size,
+      baseline: TextBaseline.alphabetic,
+      baselineOffset: baseline,
+      alignment: PlaceholderAlignment.baseline,
+    );
 
 Map<int, ReaderSuperscriptLayout> _readerSuperscripts({
   required String text,
@@ -408,101 +421,50 @@ List<PlaceholderDimensions> readerInlineDimensions({
   required TextScaler scaler,
   required double maxWidth,
 }) {
-  final dimensions = <(int, PlaceholderDimensions)>[
-    for (final entry in _readerSuperscripts(
-      text: text,
-      offset: offset,
-      styles: styles,
-      style: style,
-      readerFontSize: readerFontSize,
-      scaler: scaler,
-      direction: direction,
-      locale: locale,
-      maxWidth: maxWidth,
-      ruby: ruby,
-      stacks: stacks,
-    ).entries)
-      (
-        entry.key,
+  // Image-only measurements also support a range without the source string.
+  if (text.isEmpty) {
+    final visible =
+        images
+            .where((i) => i.offset >= offset && i.offset < offset + length)
+            .toList()
+          ..sort((a, b) => a.offset.compareTo(b.offset));
+    return [
+      for (final image in visible)
         PlaceholderDimensions(
-          size: entry.value.metrics.size,
-          baseline: TextBaseline.alphabetic,
-          baselineOffset: entry.value.metrics.baseline,
-          alignment: PlaceholderAlignment.baseline,
-        ),
-      ),
-    for (final image in images)
-      if (image.offset >= offset && image.offset < offset + length)
-        (
-          image.offset,
-          PlaceholderDimensions(
-            size: readerInlineSize(
-              image,
-              readerAuthoredStyle(
-                style,
-                styles,
-                image.offset,
-                readerFontSize: readerFontSize,
-              ),
-              scaler,
-              maxWidth: maxWidth,
+          size: readerInlineSize(
+            image,
+            readerAuthoredStyle(
+              style,
+              styles,
+              image.offset,
+              readerFontSize: readerFontSize,
             ),
-            alignment: PlaceholderAlignment.middle,
+            scaler,
+            maxWidth: maxWidth,
           ),
+          alignment: PlaceholderAlignment.middle,
         ),
-    for (final pair in ruby)
-      if (pair.start >= offset && pair.end <= offset + length)
-        (
-          pair.start,
-          (() {
-            final layout = readerRubyLayout(
-              text: String.fromCharCodes(
-                text.runes.skip(pair.start - offset).take(pair.length),
-              ),
-              ruby: pair,
-              styles: styles,
-              style: style,
-              scaler: scaler,
-              direction: direction,
-              locale: locale,
-              maxWidth: maxWidth,
-              readerFontSize: readerFontSize,
-            );
-            return PlaceholderDimensions(
-              size: layout.metrics.size,
-              baseline: TextBaseline.alphabetic,
-              baselineOffset: layout.metrics.baseline,
-              alignment: PlaceholderAlignment.baseline,
-            );
-          })(),
-        ),
-    for (final stack in stacks)
-      if (stack.start >= offset && stack.end <= offset + length)
-        (
-          stack.start,
-          (() {
-            final l = readerStackLayout(
-              text: String.fromCharCodes(
-                text.runes.skip(stack.start - offset).take(stack.length),
-              ),
-              stack: stack,
-              styles: styles,
-              style: style,
-              scaler: scaler,
-              direction: direction,
-              locale: locale,
-              readerFontSize: readerFontSize,
-            );
-            return PlaceholderDimensions(
-              size: l.geometry.size,
-              baseline: TextBaseline.alphabetic,
-              baselineOffset: l.geometry.baseline,
-              alignment: PlaceholderAlignment.baseline,
-            );
-          })(),
-        ),
-  ]..sort((a, b) => a.$1.compareTo(b.$1));
-  return dimensions.map((d) => d.$2).toList();
+    ];
+  }
+  final dimensions = <PlaceholderDimensions>[];
+  readerInlineSpans(
+    text: length < text.runes.length
+        ? String.fromCharCodes(text.runes.take(length))
+        : text,
+    offset: offset,
+    images: images,
+    ruby: ruby,
+    stacks: stacks,
+    styles: styles,
+    style: style,
+    readerFontSize: readerFontSize,
+    scaler: scaler,
+    direction: direction,
+    locale: locale,
+    maxWidth: maxWidth,
+    dimensions: dimensions,
+  );
+  return dimensions;
 }
 
 /// TextPainter counts each placeholder as one UTF-16 unit. Positions outside
@@ -538,7 +500,9 @@ int readerInlineSourceBoundary(
         ? 1
         : (runes[source] > 0xffff ? 2 : 1);
     if (rendered + units > display) break;
-    utf16 += String.fromCharCodes(runes.skip(source).take(count)).length;
+    for (var i = source; i < source + count; i++) {
+      utf16 += runes[i] > 0xffff ? 2 : 1;
+    }
     source += count;
     rendered += units;
   }

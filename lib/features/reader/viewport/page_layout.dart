@@ -324,6 +324,7 @@ final class PageLayout {
           continue;
         }
         final collapsed = <(int, int)>[];
+        final dimensions = <PlaceholderDimensions>[];
         final p =
             TextPainter(
                 text: TextSpan(
@@ -331,6 +332,7 @@ final class PageLayout {
                   children: [
                     const TextSpan(text: '口'),
                     ...readerInlineSpans(
+                      dimensions: dimensions,
                       text: text,
                       onCollapsed: (start, length) =>
                           collapsed.add((start, length)),
@@ -353,23 +355,7 @@ final class PageLayout {
                 locale: locale,
                 textHeightBehavior: textHeightBehavior,
               )
-              ..setPlaceholderDimensions(
-                readerInlineDimensions(
-                  offset: chunk.start,
-                  length: text.runes.length,
-                  text: text,
-                  images: block.inlineImages,
-                  ruby: block.inlineRuby,
-                  stacks: accepted,
-                  styles: block.inlineStyles,
-                  style: blockStyle,
-                  readerFontSize: style.fontSize,
-                  scaler: scaler,
-                  direction: direction,
-                  locale: locale,
-                  maxWidth: textWidth,
-                ),
-              )
+              ..setPlaceholderDimensions(dimensions)
               ..layout();
         try {
           final lines = p.computeLineMetrics();
@@ -805,12 +791,14 @@ final class PageLayout {
       chapter: index.content.key,
     );
     final collapsed = <(int, int)>[];
+    final dimensions = <PlaceholderDimensions>[];
     final painter =
         TextPainter(
             text: TextSpan(
               children: [
                 TextSpan(text: prefix),
                 ...readerInlineSpans(
+                  dimensions: dimensions,
                   text: text,
                   onCollapsed: (start, length) =>
                       collapsed.add((start, length)),
@@ -835,23 +823,7 @@ final class PageLayout {
             textScaler: scaler,
             textAlign: readerBlockAlign(block, chapter: index.content.key),
           )
-          ..setPlaceholderDimensions(
-            readerInlineDimensions(
-              offset: blockOffset,
-              length: text.runes.length,
-              images: block.inlineImages,
-              ruby: block.inlineRuby,
-              stacks: inlineStacks(block),
-              text: text,
-              direction: direction,
-              locale: locale,
-              styles: block.inlineStyles,
-              style: blockStyle,
-              readerFontSize: style.fontSize,
-              scaler: scaler,
-              maxWidth: textWidth,
-            ),
-          )
+          ..setPlaceholderDimensions(dimensions)
           ..layout(maxWidth: textWidth);
     try {
       final lines = painter.computeLineMetrics();
