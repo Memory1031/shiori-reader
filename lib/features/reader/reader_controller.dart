@@ -98,10 +98,9 @@ class ReaderController extends ScopedController {
     );
   }
 
-  int? get _catalogOrdinal => _catalogObservation?.value.flatChapters
-      .where((entry) => entry.key == chapter)
-      .firstOrNull
-      ?.ordinal;
+  // Local progress weights follow readingOrder, not physical catalog ordinals.
+  int? get _catalogOrdinal =>
+      _catalogObservation == null ? null : bookMetrics?.ordinal(chapter);
 
   void enterBookEnd(BookTerminalState state) {
     _pendingTerminal = state;
@@ -288,16 +287,19 @@ class ReaderController extends ScopedController {
     }
     if (detail is Success<LoadResult<NovelDetail>> &&
         catalog is Success<LoadResult<Catalog>>) {
-      final chapters = catalog.value.value.flatChapters.where(
-        (c) => c.key == chapter,
-      );
+      final ordinal = identical(catalog.value, _catalogObservation)
+          ? _catalogOrdinal
+          : catalog.value.value.flatChapters
+                .where((c) => c.key == chapter)
+                .firstOrNull
+                ?.ordinal;
       if (detail.value.value.summary.key == chapter.novelKey &&
-          chapters.isNotEmpty) {
+          ordinal != null) {
         final tracker = progress = ProgressTracker(
           library: library!,
           content: content!,
           snapshot: detail.value.value.summary,
-          ordinal: _catalogOrdinal ?? chapters.first.ordinal,
+          ordinal: _catalogOrdinal ?? ordinal,
           catalogRevision:
               bookMetrics?.revision ?? catalog.value.value.revision,
           metrics: bookMetrics,

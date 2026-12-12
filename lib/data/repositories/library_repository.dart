@@ -51,11 +51,11 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
               .get())
           .isNotEmpty;
 
-  ReadingProgress _reconcile(
-    ReadingProgress progress,
-    BookProgressMetrics metrics,
-  ) {
-    if (progress.catalogRevision == metrics.revision) return progress;
+  ReadingProgress _reconcile(ReadingProgress progress, Catalog? catalog) {
+    if (catalog == null || progress.catalogRevision == catalog.revision) {
+      return progress;
+    }
+    final metrics = BookProgressMetrics.online(catalog);
     final ordinal = metrics.ordinal(progress.chapterKey);
     return progress.withBookProgress(
       ordinal == null
@@ -170,11 +170,12 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
         throw const LocalCancelled();
       }
       if (!await _owned(key)) return observation;
-      return _acceptCatalog(observation);
+      return await _acceptCatalog(observation) ?? observation;
     },
   );
 
-  Future<LoadResult<Catalog>> _acceptCatalog(
+  /// Null means the observation is readable but not a durable progress basis.
+  Future<LoadResult<Catalog>?> _acceptCatalog(
     LoadResult<Catalog> observation,
   ) async {
     final catalog = observation.value;
@@ -205,7 +206,7 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
         before!.catalogRevision != catalog.revision) {
       // The old snapshot has no catalog payload; keep reading cache content
       // while progress writes wait for a trustworthy basis.
-      return observation;
+      return null;
     }
     await db.customUpdate(
       'INSERT INTO progress_catalogs(source_id,novel_id,catalog_json,fetched_at,origin) VALUES(?,?,?,?,?) '
@@ -219,7 +220,7 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
       updates: {db.progressCatalogs},
     );
     if (before != null) {
-      final after = _reconcile(before, BookProgressMetrics.online(catalog));
+      final after = _reconcile(before, catalog);
       if (before != after) await writeProgressRow(db, after, now());
     }
     return observation;
@@ -487,6 +488,7 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
         stamp.sequence <= session.read<int>('sequence')) {
       return false;
     }
+    LoadResult<Catalog>? basis;
     if (key.sourceId != LocalBookIdentity.sourceId) {
       final time = now().millisecondsSinceEpoch;
       await db.customUpdate(
@@ -499,37 +501,27 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
         ],
         updates: {db.bookshelf},
       );
-      if (catalog != null) {
-        if (catalog.value.novelKey != key) {
-          throw const FormatException('Catalog identity mismatch');
+      if (catalog != null && catalog.value.novelKey != key) {
+        throw const FormatException('Catalog identity mismatch');
+      }
+      basis = catalog == null
+          ? await _catalogBasis(key)
+          : await _acceptCatalog(catalog);
+      if (basis == null) {
+        final previous = await db
+            .customSelect(
+              'SELECT catalog_revision,book_progress FROM reading_progress WHERE $_where',
+              variables: _key(key),
+            )
+            .getSingleOrNull();
+        if (previous?.readNullable<String>('book_progress') != null &&
+            previous!.read<String>('catalog_revision') !=
+                progress.catalogRevision) {
+          throw const LocalCatalogBasisUnavailable();
         }
-        await _acceptCatalog(catalog);
       }
     }
-    final basis = key.sourceId == LocalBookIdentity.sourceId
-        ? null
-        : await _catalogBasis(key);
-    if (basis == null && key.sourceId != LocalBookIdentity.sourceId) {
-      final previous = await db
-          .customSelect(
-            'SELECT catalog_revision,book_progress FROM reading_progress WHERE $_where',
-            variables: _key(key),
-          )
-          .getSingleOrNull();
-      if (previous?.readNullable<String>('book_progress') != null &&
-          previous!.read<String>('catalog_revision') !=
-              progress.catalogRevision) {
-        throw const LocalCatalogBasisUnavailable();
-      }
-    }
-    final known = basis == null
-        ? null
-        : BookProgressMetrics.online(basis.value);
-    await writeProgressRow(
-      db,
-      known == null ? progress : _reconcile(progress, known),
-      now(),
-    );
+    await writeProgressRow(db, _reconcile(progress, basis?.value), now());
     await db.customUpdate(
       'UPDATE progress_sessions SET sequence=? WHERE $_where',
       variables: [Variable(stamp.sequence), ..._key(key)],

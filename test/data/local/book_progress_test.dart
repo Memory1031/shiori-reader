@@ -143,6 +143,16 @@ void main() {
             FailureContext.catalogBasisUnavailable,
           );
           expect(blocked.failure.retryPolicy, RetryPolicy.manual);
+          final conflicting = await repo.saveProgress(
+            progress,
+            catalog: observation(2, 1, origin: LoadOrigin.local),
+            stamp: ProgressWriteStamp(generation: gen, sequence: 1),
+            cancellation: token,
+          );
+          expect(
+            (conflicting as Failure<bool>).failure.context,
+            FailureContext.catalogBasisUnavailable,
+          );
         }
         final newer = observation(3, 3);
         if (scenario == 'retry') {
@@ -248,17 +258,24 @@ void main() {
         expect(updated.bookProgress!.fraction, 2 / 3);
         expect(updated.bookProgress!.terminal, BookTerminalState.reading);
         expect(updated.catalogRevision, catalog(3).revision);
-        await repo.saveProgress(
-          progress,
-          stamp: ProgressWriteStamp(generation: gen, sequence: 1),
-          cancellation: token,
-        );
-        updated =
-            (await repo.getProgress(key, cancellation: token)
-                    as Success<ReadingProgress?>)
-                .value!;
-        expect(updated.bookProgress!.fraction, 2 / 3);
-        expect(updated.bookProgress!.terminal, BookTerminalState.reading);
+        for (final (i, basis) in <LoadResult<Catalog>?>[
+          null,
+          online.observation,
+        ].indexed) {
+          final saved = await repo.saveProgress(
+            progress,
+            catalog: basis,
+            stamp: ProgressWriteStamp(generation: gen, sequence: i + 1),
+            cancellation: token,
+          );
+          expect((saved as Success<bool>).value, isTrue);
+          updated =
+              (await repo.getProgress(key, cancellation: token)
+                      as Success<ReadingProgress?>)
+                  .value!;
+          expect(updated.bookProgress!.fraction, 2 / 3);
+          expect(updated.bookProgress!.terminal, BookTerminalState.reading);
+        }
         // A genuinely newer deletion must still be accepted (not max chapter count).
         online.observation = observation(2, 4);
         final deletion =
