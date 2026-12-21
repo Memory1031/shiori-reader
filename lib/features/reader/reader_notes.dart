@@ -17,6 +17,7 @@ Future<LocalContentLink?> showReaderNotes(
   required String? Function(ChapterKey target) titleOf,
 }) => showReaderPanel<LocalContentLink>(
   readerContext,
+  size: readerNoteSheetSize(readerContext),
   builder: (sheet) => ReaderNotesPanel(
     links: links,
     current: current,
@@ -86,81 +87,88 @@ class ReaderNotesPanel extends StatelessWidget {
     }
 
     final title = Text(l.readerLinks, style: theme.textTheme.titleLarge);
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: onClose == null
-            ? MediaQuery.sizeOf(context).height * .75
-            : double.infinity,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (onClose case final close?)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                ShioriSpace.page,
-                ShioriSpace.small,
-                ShioriSpace.small,
-                0,
-              ),
-              child: Row(
-                children: [
-                  Expanded(child: title),
-                  IconButton(
-                    tooltip: MaterialLocalizations.of(
-                      context,
-                    ).closeButtonTooltip,
-                    onPressed: close,
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.page),
-              child: title,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (onClose case final close?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ShioriSpace.page,
+              ShioriSpace.small,
+              ShioriSpace.small,
+              0,
             ),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: ShioriSpace.item),
+            child: Row(
               children: [
-                if (notes.isNotEmpty) ...[
-                  section(l.readerNotesFootnotes, notes.length),
-                  for (final note in notes)
-                    _Footnote(key: ObjectKey(note), note: note),
-                ],
-                if (references.isNotEmpty) ...[
-                  section(l.readerNotesLinks, references.length),
-                  for (final link in references)
-                    ListTile(
-                      key: ObjectKey(link),
-                      enabled: link.unavailable == null,
-                      title: Text(
-                        link.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        destination(link),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Icon(
-                        link.unavailable == null
-                            ? Icons.chevron_right
-                            : Icons.link_off,
-                      ),
-                      onTap: () => onFollow(link),
-                    ),
-                ],
+                Expanded(child: title),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: close,
+                  icon: const Icon(Icons.close),
+                ),
               ],
             ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.page),
+            child: title,
           ),
-        ],
-      ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: ShioriSpace.item),
+            children: [
+              if (notes.isNotEmpty) ...[
+                section(l.readerNotesFootnotes, notes.length),
+                for (final note in notes)
+                  _Footnote(key: ObjectKey(note), note: note),
+              ],
+              if (references.isNotEmpty) ...[
+                section(l.readerNotesLinks, references.length),
+                for (final link in references)
+                  ListTile(
+                    key: ObjectKey(link),
+                    enabled: link.unavailable == null,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: ShioriSpace.page,
+                    ),
+                    minTileHeight: kMinInteractiveDimension,
+                    minVerticalPadding: ShioriSpace.small,
+                    horizontalTitleGap: ShioriSpace.tight,
+                    titleTextStyle: theme.textTheme.bodyMedium,
+                    title: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: ShioriSpace.medium,
+                      children: [
+                        Text(
+                          link.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          destination(link),
+                          style: theme.textTheme.bodySmall,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                    trailing: Icon(
+                      link.unavailable == null
+                          ? Icons.chevron_right
+                          : Icons.link_off,
+                      size: 18,
+                    ),
+                    onTap: () => onFollow(link),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -128,7 +128,7 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
     final route = _bookmarkRoute = shioriPanelRoute<void>(
       source,
       side: ShioriPanelSide.start,
-      size: ShioriSheetSize.tall,
+      size: ShioriSheetSize.fitUpToTall,
       semanticLabel: AppLocalizations.of(source).readerBookmarks,
       themeChanges: _preferences,
       theme: (context) => readerTheme(

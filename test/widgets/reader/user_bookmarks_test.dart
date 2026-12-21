@@ -414,11 +414,18 @@ void main() {
       expect((await h.snapshot(t)).bookmarks, isEmpty);
       await h.menu(t, 'Add bookmark');
       await h.menu(t, 'My bookmarks');
+      final sheet = find.byType(BottomSheet);
+      expect(t.getSize(sheet).height, lessThan(t.view.physicalSize.height / 2));
       await feedbackScreenshot(t, h.boundary, 'bookmarks-warm');
       await t.tap(find.byTooltip('Delete bookmark'));
       await t.pumpAndSettle();
       expect((await h.snapshot(t)).bookmarks, isEmpty);
       expect(find.byType(ReaderBookmarksPanel), findsOneWidget);
+      expect(
+        find.text('No bookmarks yet. Add one from the reader menu.'),
+        findsOneWidget,
+      );
+      expect(t.getSize(sheet).height, lessThan(t.view.physicalSize.height / 2));
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       await t.pumpAndSettle();

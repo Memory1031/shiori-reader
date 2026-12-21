@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/contracts/contracts.dart';
+import '../../shared/capabilities.dart';
 import '../../shared/widgets/shiori_panel.dart';
 
 export '../../shared/widgets/shiori_panel.dart'
@@ -8,6 +9,11 @@ export '../../shared/widgets/shiori_panel.dart'
 
 typedef ReaderPanelPlacement = ShioriPanelSide;
 typedef ReaderPanelRoute<T> = ShioriSidePanelRoute<T>;
+
+ShioriSheetSize readerNoteSheetSize(BuildContext context) =>
+    ShioriCapabilities.of(context).touchFirst
+    ? ShioriSheetSize.fitUpToTall
+    : ShioriSheetSize.tall;
 
 Future<T?> showReaderPanel<T>(
   BuildContext context, {
@@ -155,6 +161,7 @@ abstract interface class ReaderPanels {
   /// when the slot is taken or the page is not [live].
   ReaderPanelHandle<T>? open<T>(
     ReaderPanelPlacement placement, {
+    ShioriSheetSize size = ShioriSheetSize.tall,
     required String semanticLabel,
     required Widget Function(BuildContext context, ReaderPanelHandle<T> panel)
     builder,

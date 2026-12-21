@@ -1968,6 +1968,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         : null;
     final panel = panels.open<LocalContentLink>(
       ReaderPanelPlacement.end,
+      size: readerNoteSheetSize(panels.context),
       semanticLabel: AppLocalizations.of(context).readerLinks,
       builder: (context, panel) => ReaderNotesPanel(
         links: source.contentLinks,

@@ -116,6 +116,7 @@ class _ReaderBookmarksPanelState extends State<ReaderBookmarksPanel> {
         rows = _snapshot?.bookmarks;
     final localizations = MaterialLocalizations.of(context);
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -123,7 +124,7 @@ class _ReaderBookmarksPanelState extends State<ReaderBookmarksPanel> {
             ShioriSpace.page,
             widget.closeButton ? ShioriSpace.small : 0,
             widget.closeButton ? ShioriSpace.small : ShioriSpace.page,
-            ShioriSpace.medium,
+            ShioriSpace.tight,
           ),
           child: Row(
             children: [
@@ -156,66 +157,125 @@ class _ReaderBookmarksPanelState extends State<ReaderBookmarksPanel> {
               ),
             ),
           ),
-        Expanded(
-          child: rows == null
-              ? (_error == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : const SizedBox.shrink())
-              : rows.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(ShioriSpace.page),
-                    child: Text(
-                      l.bookmarkEmpty,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  itemCount: rows.length,
-                  itemBuilder: (context, index) {
-                    final b = rows[index], date = b.createdAt.toLocal();
-                    return ListTile(
-                      key: ValueKey('bookmark-${b.id}'),
-                      enabled: !_working,
-                      title: Text(
-                        b.chapterTitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (b.anchor.quote.isNotEmpty)
-                            Text(
-                              b.anchor.quote,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          Text(
-                            '${localizations.formatMediumDate(date)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          if (!b.located)
-                            Text(
-                              l.bookmarkPositionUnavailable,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.error,
-                              ),
-                            ),
-                        ],
-                      ),
-                      onTap: () => _open(b),
-                      trailing: IconButton(
-                        tooltip: l.bookmarkDelete,
-                        onPressed: _working ? null : () => _delete(b),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                    );
-                  },
+        if (rows == null && _error == null)
+          const Flexible(
+            child: Padding(
+              padding: EdgeInsets.all(ShioriSpace.section),
+              child: Center(
+                heightFactor: 1,
+                child: CircularProgressIndicator(),
+              ),
+            ),
+          ),
+        if (rows != null && rows.isEmpty)
+          Flexible(
+            child: Center(
+              heightFactor: widget.closeButton ? null : 1,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ShioriSpace.page,
+                  vertical: ShioriSpace.section,
                 ),
-        ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.bookmark_border_rounded,
+                      color: theme.colorScheme.primary,
+                      size: 32,
+                    ),
+                    const SizedBox(height: ShioriSpace.medium),
+                    Text(
+                      l.bookmarkEmpty,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (rows != null && rows.isNotEmpty)
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: !widget.closeButton,
+              padding: const EdgeInsets.only(bottom: ShioriSpace.medium),
+              itemCount: rows.length,
+              separatorBuilder: (_, _) => Divider(
+                height: 1,
+                indent: ShioriSpace.page,
+                endIndent: ShioriSpace.page,
+                color: theme.colorScheme.outlineVariant.withValues(alpha: .45),
+              ),
+              itemBuilder: (context, index) =>
+                  _bookmarkTile(context, rows[index]),
+            ),
+          ),
       ],
+    );
+  }
+
+  Widget _bookmarkTile(BuildContext context, UserBookmark b) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final date = b.createdAt.toLocal();
+    final time = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    final quote = b.anchor.quote.trim();
+    return ListTile(
+      key: ValueKey('bookmark-${b.id}'),
+      enabled: !_working,
+      contentPadding: const EdgeInsetsDirectional.only(
+        start: ShioriSpace.page,
+        end: ShioriSpace.small,
+      ),
+      minVerticalPadding: ShioriSpace.item,
+      horizontalTitleGap: ShioriSpace.small,
+      minLeadingWidth: 0,
+      titleAlignment: ListTileTitleAlignment.top,
+      leading: Icon(
+        Icons.bookmark_rounded,
+        size: 20,
+        color: _working ? theme.disabledColor : theme.colorScheme.primary,
+      ),
+      titleTextStyle: theme.textTheme.titleSmall,
+      title: Text(b.chapterTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitleTextStyle: theme.textTheme.bodyMedium,
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (quote.isNotEmpty) ...[
+            const SizedBox(height: ShioriSpace.tight),
+            Text(quote, maxLines: 2, overflow: TextOverflow.ellipsis),
+          ],
+          const SizedBox(height: ShioriSpace.small),
+          Text(
+            '${localizations.formatMediumDate(date)} · $time',
+            style: theme.textTheme.bodySmall,
+          ),
+          if (!b.located) ...[
+            const SizedBox(height: ShioriSpace.tight),
+            Text(
+              l.bookmarkPositionUnavailable,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+        ],
+      ),
+      onTap: () => _open(b),
+      trailing: IconButton(
+        iconSize: 20,
+        tooltip: l.bookmarkDelete,
+        onPressed: _working ? null : () => _delete(b),
+        icon: const Icon(Icons.delete_outline),
+      ),
     );
   }
 }

@@ -1026,33 +1026,57 @@ void main() {
   });
 
   group('phones and tablets keep their sheets', () {
-    testWidgets('chapter notes and a footnote open as sheets', (tester) async {
-      final book = Epub(tester);
-      await book.pump(size: const Size(420, 800));
-      await tester.tapAt(book.marker);
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(panel, findsNothing);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
+    testWidgets(
+      'chapter notes fit content up to the single footnote limit',
+      (tester) async {
+        final book = Epub(tester);
+        addTearDown(book.close);
+        await book.pump(size: const Size(420, 800));
+        await tester.tapAt(book.marker);
+        await tester.pumpAndSettle();
+        final sheet = find.byType(BottomSheet);
+        final limit = tester.getSize(sheet).height;
+        expect(panel, findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsNothing);
 
-      await tester.tapAt(const Offset(210, 400));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('More'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Chapter notes'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(find.byType(ReaderNotesPanel), findsOneWidget);
-      expect(panel, findsNothing);
-      await tester.tap(find.widgetWithText(ListTile, 'final'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(book.showing, book.content.chapters.last.key);
-      expect(tester.takeException(), isNull);
-      await book.close();
-    }, variant: android);
+        await tester.tapAt(const Offset(210, 400));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('More'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Chapter notes'));
+        await tester.pumpAndSettle();
+        final notes = find.byType(ReaderNotesPanel);
+        expect(notes, findsOneWidget);
+        expect(panel, findsNothing);
+        final collapsed = tester.getSize(sheet).height;
+        expect(collapsed, lessThan(limit));
+        final scroll = tester
+            .state<ScrollableState>(
+              find.descendant(of: notes, matching: find.byType(Scrollable)),
+            )
+            .position;
+        expect(scroll.maxScrollExtent, 0);
+
+        final note = find.textContaining('Footnote line 0');
+        await tester.tap(note);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sheet).height, closeTo(limit, 1));
+        expect(scroll.maxScrollExtent, greaterThan(0));
+        await tester.tapAt(tester.getTopLeft(note) + const Offset(8, 8));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(sheet).height, closeTo(collapsed, 1));
+        expect(scroll.maxScrollExtent, 0);
+
+        await tester.tap(find.widgetWithText(ListTile, 'final'));
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(book.showing, book.content.chapters.last.key);
+        expect(tester.takeException(), isNull);
+      },
+      variant: android,
+    );
   });
 
   group('prefetch on desktop', () {

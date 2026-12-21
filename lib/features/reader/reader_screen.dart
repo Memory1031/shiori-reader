@@ -558,7 +558,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     if (!_interactive) return;
     final panel = _openPanel<void>(
       ReaderPanelPlacement.end,
-      size: readerFootnoteSheetSize(context),
+      size: readerNoteSheetSize(context),
       semanticLabel: AppLocalizations.of(context).readerFootnote(note.label),
       builder: (context, panel) => ReadingActivity(
         book: widget.content.key.novelKey,
@@ -2212,13 +2212,14 @@ class _PagePanels implements ReaderPanels {
   @override
   ReaderPanelHandle<T>? open<T>(
     ReaderPanelPlacement placement, {
+    ShioriSheetSize size = ShioriSheetSize.tall,
     required String semanticLabel,
     required Widget Function(BuildContext context, ReaderPanelHandle<T> panel)
     builder,
   }) => live
       ? _page._openPanel<T>(
           placement,
-          size: ShioriSheetSize.tall,
+          size: size,
           semanticLabel: semanticLabel,
           builder: builder,
         )
