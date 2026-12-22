@@ -1445,25 +1445,25 @@ abstract class AppLocalizations {
   /// No description provided for @cacheOfflineHint.
   ///
   /// In en, this message translates to:
-  /// **'Read cached online chapters offline. Cached content may be cleared to free up space.'**
+  /// **'Cached chapters are available offline. You need an internet connection to load missing illustrations. The app may clear cached content to free up space.'**
   String get cacheOfflineHint;
 
   /// No description provided for @cacheChapterStatus.
   ///
   /// In en, this message translates to:
-  /// **'Text cached · Images {saved}/{total}'**
+  /// **'Illustrations cached: {saved}/{total}'**
   String cacheChapterStatus(int saved, int total);
 
   /// No description provided for @cacheStored.
   ///
   /// In en, this message translates to:
-  /// **'Cached storage'**
+  /// **'Storage used'**
   String get cacheStored;
 
   /// No description provided for @cacheBooks.
   ///
   /// In en, this message translates to:
-  /// **'Cached books'**
+  /// **'Available offline'**
   String get cacheBooks;
 
   /// No description provided for @cacheCounts.
@@ -1472,17 +1472,35 @@ abstract class AppLocalizations {
   /// **'{books, plural, =1{1 book} other{{books} books}} · {chapters, plural, =1{1 chapter} other{{chapters} chapters}}'**
   String cacheCounts(int books, int chapters);
 
-  /// No description provided for @cacheBookImages.
+  /// No description provided for @cacheAbout.
   ///
   /// In en, this message translates to:
-  /// **'{chapters, plural, =1{1 chapter} other{{chapters} chapters}} · Images {saved}/{total}'**
-  String cacheBookImages(int chapters, int saved, int total);
+  /// **'About offline reading'**
+  String get cacheAbout;
 
-  /// No description provided for @cacheBookNoImages.
+  /// No description provided for @cacheTextOnly.
   ///
   /// In en, this message translates to:
-  /// **'{chapters, plural, =1{1 chapter} other{{chapters} chapters}} · No illustrations'**
-  String cacheBookNoImages(int chapters);
+  /// **'Text only'**
+  String get cacheTextOnly;
+
+  /// No description provided for @cacheAllImages.
+  ///
+  /// In en, this message translates to:
+  /// **'All illustrations cached'**
+  String get cacheAllImages;
+
+  /// No description provided for @cacheNoImages.
+  ///
+  /// In en, this message translates to:
+  /// **'No illustrations'**
+  String get cacheNoImages;
+
+  /// No description provided for @cacheChapterCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{chapters, plural, =1{1 chapter} other{{chapters} chapters}}'**
+  String cacheChapterCount(int chapters);
 
   /// No description provided for @cacheNoChapters.
   ///

@@ -4,7 +4,9 @@ import 'dart:async';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
-import '../../shared/widgets/book_cover.dart';
+import '../../shared/source_image.dart';
+import '../../shared/widgets/book_list_tile.dart';
+import '../local_books/local_book_plate.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import 'desktop_cache.dart';
@@ -19,13 +21,14 @@ class CacheScreen extends StatefulWidget {
     this.openingChapter,
     this.novel,
     this.summaryOf,
+    this.currentChapterOf,
     this.images,
   });
   final CacheManagement cache;
 
-  /// Shelf snapshot of a cached book, for its cover; books without one get
-  /// a placeholder.
+  /// Already available shelf or progress snapshot; never fetch book details.
   final NovelSummary? Function(NovelKey key)? summaryOf;
+  final ChapterKey? Function(NovelKey key)? currentChapterOf;
   final ImageRepository? images;
   final ValueChanged<ChapterKey>? onRead;
   final ChapterKey? openingChapter;
@@ -100,7 +103,9 @@ class _CacheScreenState extends State<CacheScreen> {
       ...?overview?.books.keys,
       for (final chapter in chapters) chapter.key.novelKey,
     };
-    final bookTitle = overview?.books[key]?.trim();
+    final bookTitle = key == null
+        ? null
+        : widget.summaryOf?.call(key)?.title ?? overview?.books[key]?.trim();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -220,13 +225,6 @@ class _CacheScreenState extends State<CacheScreen> {
               ),
             ],
           ),
-          const SizedBox(height: ShioriSpace.tight),
-          Text(
-            l.cacheOfflineHint,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
           const SizedBox(height: ShioriSpace.medium),
           if (groups.isEmpty)
             Padding(
@@ -271,7 +269,7 @@ class _CacheScreenState extends State<CacheScreen> {
                           gutter: ShioriLayout.gutter(
                             DesktopLayoutScope.widthOf(context),
                           ),
-                          maxWidth: ShioriLayout.list,
+                          maxWidth: 920,
                         );
                         return content(
                           EdgeInsets.fromLTRB(
@@ -360,47 +358,82 @@ class _CacheScreenState extends State<CacheScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: ShioriSpace.medium,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l.cacheStored, style: muted),
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: value,
-                            style: theme.textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(l.cacheStored, style: muted),
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: value,
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                          TextSpan(
-                            text: ' $unit',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: colors.onSurfaceVariant,
+                            TextSpan(
+                              text: ' $unit',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                    ],
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  key: const ValueKey('cache-storage-actions'),
+                  tooltip: l.moreActions,
+                  enabled: !_locked,
+                  icon: const Icon(Icons.more_horiz),
+                  onSelected: (value) {
+                    if (value == 'clear') {
+                      _clear(widget.novel);
+                    } else {
+                      showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          scrollable: true,
+                          title: Text(l.cacheAbout),
+                          content: Text(l.cacheOfflineHint),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(
+                                MaterialLocalizations.of(
+                                  context,
+                                ).closeButtonLabel,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    ShioriMenuItem(
+                      value: 'info',
+                      label: l.cacheAbout,
+                      icon: Icons.info_outline,
+                    ),
+                    const PopupMenuDivider(),
+                    ShioriMenuItem(
+                      key: const ValueKey('cache-clear-all'),
+                      value: 'clear',
+                      enabled: books > 0 || total > 0,
+                      icon: Icons.cleaning_services_outlined,
+                      label: widget.novel == null
+                          ? l.cacheClearAll
+                          : l.cacheClearBook,
                     ),
                   ],
                 ),
-                if (books > 0 || total > 0)
-                  TextButton.icon(
-                    key: const ValueKey('cache-clear-all'),
-                    onPressed: _locked ? null : () => _clear(widget.novel),
-                    icon: const Icon(
-                      Icons.cleaning_services_outlined,
-                      size: 18,
-                    ),
-                    label: Text(
-                      widget.novel == null ? l.cacheClearAll : l.cacheClearBook,
-                    ),
-                  ),
               ],
             ),
             const SizedBox(height: ShioriSpace.medium),
@@ -460,33 +493,29 @@ class _CacheScreenState extends State<CacheScreen> {
     final total = chapters.fold(0, (sum, chapter) => sum + chapter.imageCount);
     final summary = widget.summaryOf?.call(key);
     final storedTitle = _overview?.books[key]?.trim();
-    final titleText = storedTitle != null && storedTitle.isNotEmpty
-        ? storedTitle
-        : summary?.title;
-    final title = Text(
-      titleText ?? chapters.first.title,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.titleSmall,
-    );
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
-    final subtitle = Text(
-      total == 0
-          ? l.cacheBookNoImages(chapters.length)
-          : l.cacheBookImages(chapters.length, saved, total),
-      style: muted,
-    );
+    final title =
+        summary?.title ??
+        (storedTitle != null && storedTitle.isNotEmpty
+            ? storedTitle
+            : chapters.first.title);
+    final current = widget.currentChapterOf?.call(key);
+    final media = summary?.cover ?? _overview?.covers[key];
+    final fallback = FileBookplate(title: title);
     final cover = SizedBox(
-      width: 44,
-      height: 44 / ShioriShape.coverRatio,
-      child: summary == null
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(ShioriShape.cover),
-              child: const CoverPlaceholder(),
-            )
-          : BookCover(book: summary, images: widget.images),
+      width: 48,
+      height: 48 / ShioriShape.coverRatio,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(ShioriShape.cover),
+        child: media == null || widget.images == null
+            ? fallback
+            : SourceImage(
+                media: media,
+                repository: widget.images!,
+                readMode: ReadMode.cacheOnly,
+                semanticLabel: l.detailCover,
+                placeholder: fallback,
+              ),
+      ),
     );
     final mobileMenu = PopupMenuButton<String>(
       key: ValueKey(('cache-book-actions', key)),
@@ -495,38 +524,12 @@ class _CacheScreenState extends State<CacheScreen> {
       icon: const Icon(Icons.more_horiz, size: 20),
       onSelected: (_) => _clear(key),
       itemBuilder: (_) => [
-        ShioriMenuItem(value: 'clear', label: l.cacheClearBook),
+        ShioriMenuItem(
+          value: 'clear',
+          label: l.cacheClearBook,
+          icon: Icons.cleaning_services_outlined,
+        ),
       ],
-    );
-    final heading = LayoutBuilder(
-      builder: (context, bounds) => Row(
-        children: [
-          if (bounds.maxWidth >=
-              MediaQuery.textScalerOf(context).scale(14) * 10) ...[
-            cover,
-            const SizedBox(width: ShioriSpace.medium),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                title,
-                const SizedBox(height: ShioriSpace.tight),
-                subtitle,
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    final rule = Border(
-      bottom: BorderSide(color: colors.outlineVariant.withValues(alpha: .6)),
-    );
-    const tilePadding = EdgeInsetsDirectional.fromSTEB(
-      ShioriSpace.item,
-      ShioriSpace.small,
-      ShioriSpace.tight,
-      ShioriSpace.small,
     );
     return CacheBookMenu(
       desktop: DesktopLayoutScope.useDesktopPage(context),
@@ -534,86 +537,182 @@ class _CacheScreenState extends State<CacheScreen> {
       onClear: () => _clear(key),
       mobileMenu: mobileMenu,
       builder: (menu) => DecoratedBox(
-        decoration: BoxDecoration(border: rule),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: colors.outlineVariant.withValues(alpha: .5),
+            ),
+          ),
+        ),
         child: Material(
           type: MaterialType.transparency,
-
           child: ExpansionTile(
             key: PageStorageKey(key),
-            tilePadding: tilePadding,
-            childrenPadding: const EdgeInsets.fromLTRB(
-              ShioriSpace.small,
-              0,
-              ShioriSpace.small,
-              ShioriSpace.small,
+            tilePadding: const EdgeInsets.symmetric(
+              vertical: ShioriSpace.small,
+            ),
+            childrenPadding: const EdgeInsetsDirectional.only(
+              start: ShioriSpace.page + ShioriSpace.tight,
+              bottom: ShioriSpace.small,
             ),
             shape: const Border(),
             collapsedShape: const Border(),
-            backgroundColor: colors.surface,
-            textColor: colors.onSurface,
-            iconColor: colors.onSurfaceVariant,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: heading,
-            trailing: menu,
+            showTrailingIcon: false,
+            title: Row(
+              children: [
+                cover,
+                const SizedBox(width: ShioriSpace.item),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: ShioriSpace.small),
+                      Wrap(
+                        spacing: ShioriSpace.small,
+                        runSpacing: ShioriSpace.tight,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _ChapterCount(chapters.length),
+                          Text(
+                            _imageStatus(l, saved, total),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: kMinInteractiveDimension,
+                  child: Center(child: menu),
+                ),
+              ],
+            ),
             children: [
-              Divider(
-                height: 1,
-                color: colors.outlineVariant.withValues(alpha: .5),
-              ),
-              // Chapter rows highlight as rounded blocks; keep them off the
-              // divider so a hovered row does not butt against it.
-              const SizedBox(height: ShioriSpace.small),
-              for (final chapter in chapters)
-                ListTile(
-                  key: ValueKey(('cache-chapter', chapter.key)),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: ShioriSpace.small,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(ShioriShape.control),
-                  ),
-                  leading: Icon(
-                    chapter.savedImages < chapter.imageCount
-                        ? Icons.image_not_supported_outlined
-                        : Icons.offline_pin_outlined,
-                    size: 20,
-                    color: chapter.savedImages < chapter.imageCount
-                        ? colors.onSurfaceVariant
-                        : colors.primary,
-                  ),
-                  minLeadingWidth: 20,
-                  title: Text(
-                    chapter.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  subtitle: chapter.imageCount == 0
-                      ? null
-                      : Text(
-                          l.cacheChapterStatus(
-                            chapter.savedImages,
-                            chapter.imageCount,
-                          ),
-                          style: muted,
-                        ),
-                  trailing: widget.openingChapter == chapter.key
-                      ? SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            semanticsLabel: l.loading,
-                          ),
-                        )
-                      : widget.onRead == null
-                      ? null
-                      : const Icon(Icons.chevron_right, size: 18),
-                  onTap: _locked || widget.onRead == null
-                      ? null
-                      : () => widget.onRead!(chapter.key),
+              for (var i = 0; i < chapters.length; i++)
+                _chapter(
+                  context,
+                  chapters[i],
+                  current: chapters[i].key == current,
+                  showDivider:
+                      i + 1 < chapters.length && chapters[i + 1].key != current,
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  String _imageStatus(AppLocalizations l, int saved, int total) {
+    if (total == 0) return l.cacheNoImages;
+    if (saved == 0) return l.cacheTextOnly;
+    if (saved == total) return l.cacheAllImages;
+    return l.cacheChapterStatus(saved, total);
+  }
+
+  Widget _chapter(
+    BuildContext context,
+    CachedChapter chapter, {
+    required bool current,
+    required bool showDivider,
+  }) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context);
+    final primary = theme.colorScheme.primary;
+    return BookListItem(
+      key: ValueKey(('cache-chapter', chapter.key)),
+      minHeight: kMinInteractiveDimension,
+      showDivider: showDivider,
+      selected: current ? true : null,
+      onTap: _locked || widget.onRead == null
+          ? null
+          : () => widget.onRead!(chapter.key),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 20,
+            child: current
+                ? Icon(Icons.menu_book_rounded, size: 18, color: primary)
+                : null,
+          ),
+          const SizedBox(width: ShioriSpace.small),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Builder(
+                  builder: (context) => Text(
+                    chapter.title,
+                    semanticsLabel: current
+                        ? l.detailCurrentChapter(chapter.title)
+                        : null,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: current || BookListItem.activeOf(context)
+                          ? primary
+                          : null,
+                      fontWeight: current ? FontWeight.w600 : null,
+                    ),
+                  ),
+                ),
+                if (chapter.imageCount > 0) ...[
+                  const SizedBox(height: ShioriSpace.tight),
+                  Text(
+                    _imageStatus(l, chapter.savedImages, chapter.imageCount),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (widget.openingChapter == chapter.key)
+            SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                semanticsLabel: l.loading,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChapterCount extends StatelessWidget {
+  const _ChapterCount(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final controller = ExpansibleController.of(context);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, child) => AnimatedContainer(
+        duration: ShioriMotion.of(context, ShioriMotion.feedback),
+        decoration: BoxDecoration(
+          color: primary.withValues(alpha: controller.isExpanded ? .15 : .08),
+          borderRadius: BorderRadius.circular(ShioriShape.tag),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: child,
+      ),
+      child: Text(
+        AppLocalizations.of(context).cacheChapterCount(count),
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: primary,
         ),
       ),
     );

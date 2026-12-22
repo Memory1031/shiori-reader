@@ -181,6 +181,7 @@ class LocalCacheManagement
       final chapters = <CachedChapter>[];
       final persisted = <MediaRef, bool>{};
       final books = <NovelKey, String>{};
+      final covers = <NovelKey, MediaRef>{};
       final details = await db
           .customSelect(
             'SELECT payload FROM novel_cache$readableFilter',
@@ -191,6 +192,9 @@ class LocalCacheManagement
         try {
           final detail = RecordCodec.readDetail(row.read<String>('payload'));
           books[detail.summary.key] = detail.summary.title;
+          if (detail.summary.cover case final cover?) {
+            covers[detail.summary.key] = cover;
+          }
         } catch (_) {
           /* Invalid metadata is not a readable book. */
         }
@@ -233,6 +237,20 @@ class LocalCacheManagement
         );
         books.putIfAbsent(content.key.novelKey, () => content.title);
       }
+      if (chapters.length > 1) {
+        // Skip catalog payloads for books with fewer than two cached chapters.
+        final catalogs = await db
+            .customSelect(
+              'SELECT source_id, novel_id, payload FROM catalog_cache$readableFilter '
+              'AND EXISTS (SELECT 1 FROM chapter_cache c '
+              'WHERE c.source_id=catalog_cache.source_id '
+              'AND c.novel_id=catalog_cache.novel_id AND c.codec_version=1 '
+              'LIMIT 1 OFFSET 1)',
+              variables: vars,
+            )
+            .get();
+        _orderChapters(chapters, catalogs);
+      }
       final imageRows = await db
           .customSelect(
             novel == null
@@ -250,12 +268,47 @@ class LocalCacheManagement
           imageBytes: imageRows.read<int>('total'),
           chapters: chapters,
           books: books,
+          covers: covers,
         ),
       );
     } catch (_) {
       return Failure(
         AppFailure(kind: FailureKind.cache, operation: Operation.libraryRead),
       );
+    }
+  }
+
+  // Reorder only each book's original slots. Entries absent from a stale
+  // catalog follow known chapters in their original order.
+  void _orderChapters(List<CachedChapter> chapters, List<QueryRow> catalogs) {
+    final slots = <NovelKey, List<int>>{};
+    for (var i = 0; i < chapters.length; i++) {
+      (slots[chapters[i].key.novelKey] ??= []).add(i);
+    }
+    for (final row in catalogs) {
+      final Catalog catalog;
+      try {
+        catalog = RecordCodec.readCatalog(row.read<String>('payload'));
+      } catch (_) {
+        // A damaged catalog must not hide readable chapters.
+        continue;
+      }
+      final key = catalog.novelKey;
+      if (key.sourceId.value != row.read<String>('source_id') ||
+          key.novelId != row.read<String>('novel_id')) {
+        continue;
+      }
+      final indices = slots[key];
+      if (indices == null || indices.length < 2) continue;
+      final remaining = {for (final i in indices) chapters[i].key: chapters[i]};
+      var next = 0;
+      for (final entry in catalog.flatChapters) {
+        final chapter = remaining.remove(entry.key);
+        if (chapter != null) chapters[indices[next++]] = chapter;
+      }
+      for (final chapter in remaining.values) {
+        chapters[indices[next++]] = chapter;
+      }
     }
   }
 

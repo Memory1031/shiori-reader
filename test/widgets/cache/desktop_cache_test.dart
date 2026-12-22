@@ -46,7 +46,7 @@ void main() {
       expect(viewport.width, width - (width < 1200 ? 72 : 232));
       expect(toolbar.width, (viewport.width - 2 * ShioriLayout.gutter(width)));
       expect(toolbar.center.dx, viewport.center.dx);
-      expect(card.width, toolbar.width.clamp(0, 760));
+      expect(card.width, toolbar.width.clamp(0, 920));
       expect(card.center.dx, viewport.center.dx);
       expect(tester.getRect(h.book(0)).left, card.left);
       expect(tester.getRect(h.book(0)).right, card.right);
@@ -170,10 +170,12 @@ void main() {
       );
       expect(refresh.right, lessThanOrEqualTo(toolbar.right));
       expect(refresh.bottom, lessThan(500));
-      await tester.ensureVisible(find.byKey(const ValueKey('cache-clear-all')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('cache-storage-actions')),
+      );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('cache-clear-all')).hitTestable(),
+        find.byKey(const ValueKey('cache-storage-actions')).hitTestable(),
         findsOneWidget,
       );
       await h.expand(0);
@@ -337,7 +339,9 @@ void main() {
       expect(h.cache.inspections, 2);
       h.scroll.position.jumpTo(0);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('cache-clear-all')));
+      await tester.tap(find.byKey(const ValueKey('cache-storage-actions')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(h.l.cacheClearAll));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, h.l.cacheClear));
       await tester.pumpAndSettle();

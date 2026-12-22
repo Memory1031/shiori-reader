@@ -183,7 +183,7 @@ void main() {
           expect(gridWidth, 1600);
           expect(local.width, 1200);
           expect(result.width, 1200);
-          expect(cache.width, 760);
+          expect(cache.width, 920);
           expect(info.right - cover.left, 1040);
           expect(cache.center.dx, local.center.dx);
           expect(cache.left, greaterThan(local.left));

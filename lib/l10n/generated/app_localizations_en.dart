@@ -765,18 +765,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cacheOfflineHint =>
-      'Read cached online chapters offline. Cached content may be cleared to free up space.';
+      'Cached chapters are available offline. You need an internet connection to load missing illustrations. The app may clear cached content to free up space.';
 
   @override
   String cacheChapterStatus(int saved, int total) {
-    return 'Text cached · Images $saved/$total';
+    return 'Illustrations cached: $saved/$total';
   }
 
   @override
-  String get cacheStored => 'Cached storage';
+  String get cacheStored => 'Storage used';
 
   @override
-  String get cacheBooks => 'Cached books';
+  String get cacheBooks => 'Available offline';
 
   @override
   String cacheCounts(int books, int chapters) {
@@ -796,25 +796,26 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String cacheBookImages(int chapters, int saved, int total) {
-    String _temp0 = intl.Intl.pluralLogic(
-      chapters,
-      locale: localeName,
-      other: '$chapters chapters',
-      one: '1 chapter',
-    );
-    return '$_temp0 · Images $saved/$total';
-  }
+  String get cacheAbout => 'About offline reading';
 
   @override
-  String cacheBookNoImages(int chapters) {
+  String get cacheTextOnly => 'Text only';
+
+  @override
+  String get cacheAllImages => 'All illustrations cached';
+
+  @override
+  String get cacheNoImages => 'No illustrations';
+
+  @override
+  String cacheChapterCount(int chapters) {
     String _temp0 = intl.Intl.pluralLogic(
       chapters,
       locale: localeName,
       other: '$chapters chapters',
       one: '1 chapter',
     );
-    return '$_temp0 · No illustrations';
+    return '$_temp0';
   }
 
   @override

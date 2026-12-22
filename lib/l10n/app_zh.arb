@@ -309,8 +309,8 @@
     "placeholders": {"size": {"type": "String"}}
   },
   "cacheUntitled": "未命名书籍",
-  "cacheOfflineHint": "已缓存的在线章节可离线阅读。缓存可能被自动清理以释放空间。",
-  "cacheChapterStatus": "正文已缓存 · 插图 {saved}/{total}",
+  "cacheOfflineHint": "已缓存的章节可以离线阅读。未缓存的插图需要联网才能加载。为释放空间，应用可能会自动清理缓存。",
+  "cacheChapterStatus": "插图已缓存 {saved}/{total}",
   "@cacheChapterStatus": {
     "placeholders": {
       "saved": {
@@ -321,9 +321,9 @@
       }
     }
   },
-  "cacheStored": "已缓存",
-  "cacheBooks": "已缓存书籍",
-  "cacheCounts": "{books} 本书 · {chapters} 个章节",
+  "cacheStored": "缓存占用",
+  "cacheBooks": "可离线阅读",
+  "cacheCounts": "{books} 本 · {chapters} 章",
   "@cacheCounts": {
     "placeholders": {
       "books": {
@@ -334,27 +334,13 @@
       }
     }
   },
-  "cacheBookImages": "{chapters} 章 · 插图 {saved}/{total}",
-  "@cacheBookImages": {
-    "placeholders": {
-      "chapters": {
-        "type": "int"
-      },
-      "saved": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "cacheBookNoImages": "{chapters} 章 · 无插图",
-  "@cacheBookNoImages": {
-    "placeholders": {
-      "chapters": {
-        "type": "int"
-      }
-    }
+  "cacheAbout": "缓存说明",
+  "cacheTextOnly": "仅缓存正文",
+  "cacheAllImages": "插图已全部缓存",
+  "cacheNoImages": "无插图",
+  "cacheChapterCount": "{chapters} 章",
+  "@cacheChapterCount": {
+    "placeholders": {"chapters": {"type": "int"}}
   },
   "cacheNoChapters": "仅缓存资料，暂无离线正文",
   "cacheClearAll": "清除全部缓存",

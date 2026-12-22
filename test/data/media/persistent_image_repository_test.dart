@@ -260,6 +260,83 @@ void main() {
     },
   );
   test(
+    'offline order follows cached catalog and preserves unlisted chapters',
+    () async {
+      final records = NovelRecordStore(db);
+      final cache = LocalCacheManagement(db, owner, repo);
+      final key = NovelKey(sourceId: ref.sourceId, novelId: 'book');
+      ChapterKey chapter(String id) => ChapterKey(novelKey: key, chapterId: id);
+      final token = CancellationSource().token;
+      await records.writeDetail(
+        NovelDetail(
+          summary: NovelSummary(key: key, title: 'Book', cover: ref),
+        ),
+        fetchedAt: now,
+        parserVersion: 1,
+        cancellation: token,
+      );
+      for (final id in ['x', 'b', 'a', 'y']) {
+        await records.writeChapter(
+          ChapterContent(
+            key: chapter(id),
+            title: id,
+            blocks: [ParagraphBlock(text: id)],
+          ),
+          fetchedAt: now,
+          parserVersion: 1,
+          cancellation: token,
+        );
+      }
+      Future<CacheOverview> inspect({NovelKey? novel}) async =>
+          (await cache.inspect(novel: novel) as Success<CacheOverview>).value;
+      final original = await inspect();
+      expect(original.covers[key], ref);
+      final before = original.chapters.map((c) => c.key).toList();
+      expect(before, hasLength(4));
+      // A scoped inspection may use a different SQLite index. Each keeps
+      // its own prior ordering for chapters missing from the catalog.
+      final scoped = (await inspect(
+        novel: key,
+      )).chapters.map((c) => c.key).toList();
+      final order = [before.last, chapter('not-cached'), before.first];
+      await records.writeCatalog(
+        Catalog(
+          novelKey: key,
+          volumes: [
+            Volume(
+              groupId: 'v',
+              chapters: [
+                for (final (i, k) in order.indexed)
+                  Chapter(
+                    key: k,
+                    title: 'Chapter $i',
+                    ordinal: i,
+                    volumeGroupId: 'v',
+                  ),
+              ],
+            ),
+          ],
+        ),
+        fetchedAt: now,
+        parserVersion: 1,
+        cancellation: token,
+      );
+      for (final (novel, previous) in [(null, before), (key, scoped)]) {
+        final sorted = await inspect(novel: novel);
+        expect(sorted.chapters.map((c) => c.key.chapterId), [
+          order.first.chapterId,
+          order.last.chapterId,
+          for (final k in previous)
+            if (!order.contains(k)) k.chapterId,
+        ]);
+      }
+      await db.customStatement("UPDATE catalog_cache SET payload='broken'");
+      expect((await inspect()).chapters.map((c) => c.key), before);
+      expect(source.calls, 0);
+    },
+  );
+
+  test(
     'overview verifies each shared image once and rechecks the next inspection',
     () async {
       final active = lease(await get());

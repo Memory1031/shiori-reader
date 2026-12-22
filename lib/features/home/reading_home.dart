@@ -267,10 +267,13 @@ class _ReadingHomeState extends State<ReadingHome> {
             builder: (context, library) => CacheScreen(
               cache: widget.cache!,
               images: widget.images,
-              summaryOf: (key) => library.books
-                  .where((entry) => entry.snapshot.key == key)
-                  .firstOrNull
-                  ?.snapshot,
+              currentChapterOf: (key) => library.progressFor(key)?.chapterKey,
+              summaryOf: (key) =>
+                  library.books
+                      .where((entry) => entry.snapshot.key == key)
+                      .firstOrNull
+                      ?.snapshot ??
+                  library.progressFor(key)?.snapshot,
               onRead: (key) =>
                   _routes.open(context, OfflineReaderDestination(key)),
             ),

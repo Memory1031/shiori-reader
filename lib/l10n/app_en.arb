@@ -310,8 +310,8 @@
     "placeholders": {"size": {"type": "String"}}
   },
   "cacheUntitled": "Untitled book",
-  "cacheOfflineHint": "Read cached online chapters offline. Cached content may be cleared to free up space.",
-  "cacheChapterStatus": "Text cached · Images {saved}/{total}",
+  "cacheOfflineHint": "Cached chapters are available offline. You need an internet connection to load missing illustrations. The app may clear cached content to free up space.",
+  "cacheChapterStatus": "Illustrations cached: {saved}/{total}",
   "@cacheChapterStatus": {
     "placeholders": {
       "saved": {
@@ -322,8 +322,8 @@
       }
     }
   },
-  "cacheStored": "Cached storage",
-  "cacheBooks": "Cached books",
+  "cacheStored": "Storage used",
+  "cacheBooks": "Available offline",
   "cacheCounts": "{books, plural, =1{1 book} other{{books} books}} · {chapters, plural, =1{1 chapter} other{{chapters} chapters}}",
   "@cacheCounts": {
     "placeholders": {
@@ -335,27 +335,13 @@
       }
     }
   },
-  "cacheBookImages": "{chapters, plural, =1{1 chapter} other{{chapters} chapters}} · Images {saved}/{total}",
-  "@cacheBookImages": {
-    "placeholders": {
-      "chapters": {
-        "type": "int"
-      },
-      "saved": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "cacheBookNoImages": "{chapters, plural, =1{1 chapter} other{{chapters} chapters}} · No illustrations",
-  "@cacheBookNoImages": {
-    "placeholders": {
-      "chapters": {
-        "type": "int"
-      }
-    }
+  "cacheAbout": "About offline reading",
+  "cacheTextOnly": "Text only",
+  "cacheAllImages": "All illustrations cached",
+  "cacheNoImages": "No illustrations",
+  "cacheChapterCount": "{chapters, plural, =1{1 chapter} other{{chapters} chapters}}",
+  "@cacheChapterCount": {
+    "placeholders": {"chapters": {"type": "int"}}
   },
   "cacheNoChapters": "Metadata only · No offline chapters",
   "cacheClearAll": "Clear all cache",

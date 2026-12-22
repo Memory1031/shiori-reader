@@ -6,7 +6,7 @@ import '../../shared/widgets/desktop_menu.dart';
 import '../../shared/widgets/shiori_menu.dart';
 
 /// Keeps the book subtree stable while desktop menu input is enabled/disabled.
-/// The ExpansionTile and chapter ListTiles retain their own keyboard focus.
+/// The ExpansionTile and chapter rows retain their own keyboard focus.
 class CacheBookMenu extends StatefulWidget {
   const CacheBookMenu({
     super.key,
@@ -56,6 +56,7 @@ class _CacheBookMenuState extends State<CacheBookMenu> {
         items: [
           ShioriMenuItem(
             value: 'clear',
+            icon: Icons.cleaning_services_outlined,
             label: AppLocalizations.of(context).cacheClearBook,
           ),
         ],

@@ -20,8 +20,11 @@ class CacheOverview {
     required this.imageBytes,
     required Iterable<CachedChapter> chapters,
     Map<NovelKey, String> books = const {},
+    Map<NovelKey, MediaRef> covers = const {},
   }) : chapters = List.unmodifiable(chapters),
-       books = Map.unmodifiable(books);
+       books = Map.unmodifiable(books),
+       covers = Map.unmodifiable(covers);
+  final Map<NovelKey, MediaRef> covers;
   final Map<NovelKey, String> books;
   final int textBytes, imageBytes;
   final List<CachedChapter> chapters;

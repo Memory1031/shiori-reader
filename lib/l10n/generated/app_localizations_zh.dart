@@ -713,32 +713,40 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cacheUntitled => '未命名书籍';
 
   @override
-  String get cacheOfflineHint => '已缓存的在线章节可离线阅读。缓存可能被自动清理以释放空间。';
+  String get cacheOfflineHint =>
+      '已缓存的章节可以离线阅读。未缓存的插图需要联网才能加载。为释放空间，应用可能会自动清理缓存。';
 
   @override
   String cacheChapterStatus(int saved, int total) {
-    return '正文已缓存 · 插图 $saved/$total';
+    return '插图已缓存 $saved/$total';
   }
 
   @override
-  String get cacheStored => '已缓存';
+  String get cacheStored => '缓存占用';
 
   @override
-  String get cacheBooks => '已缓存书籍';
+  String get cacheBooks => '可离线阅读';
 
   @override
   String cacheCounts(int books, int chapters) {
-    return '$books 本书 · $chapters 个章节';
+    return '$books 本 · $chapters 章';
   }
 
   @override
-  String cacheBookImages(int chapters, int saved, int total) {
-    return '$chapters 章 · 插图 $saved/$total';
-  }
+  String get cacheAbout => '缓存说明';
 
   @override
-  String cacheBookNoImages(int chapters) {
-    return '$chapters 章 · 无插图';
+  String get cacheTextOnly => '仅缓存正文';
+
+  @override
+  String get cacheAllImages => '插图已全部缓存';
+
+  @override
+  String get cacheNoImages => '无插图';
+
+  @override
+  String cacheChapterCount(int chapters) {
+    return '$chapters 章';
   }
 
   @override

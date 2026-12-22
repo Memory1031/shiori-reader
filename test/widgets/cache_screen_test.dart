@@ -8,6 +8,8 @@ import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/cache/cache_screen.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
 import 'package:shiori/shared/widgets/state_views.dart';
+import 'package:shiori/features/local_books/local_book_plate.dart';
+import 'statistics_test.dart' show CacheImages;
 
 class Cache implements CacheManagement {
   final novel = NovelKey(sourceId: SourceId('fixture'), novelId: 'book');
@@ -65,7 +67,113 @@ class MaintenanceCache extends Cache implements CacheMaintenanceUpdates {
   Stream<void> get maintenanceChanges => changes.stream;
 }
 
+Future<void> openStorageClear(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('cache-storage-actions')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('cache-clear-all')));
+}
+
 void main() {
+  testWidgets(
+    'empty storage still explains offline reading but cannot be cleared',
+    (tester) async {
+      final cache = Cache()
+        ..data = CacheOverview(textBytes: 0, imageBytes: 0, chapters: []);
+      await tester.pumpWidget(
+        ShioriApp(
+          locale: const Locale('en'),
+          routes: AppRoutes(home: (_) => CacheScreen(cache: cache)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
+      expect(find.text(l.cacheClearAll), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('cache-storage-actions')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.cacheClearAll));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.tap(find.text(l.cacheAbout));
+      await tester.pumpAndSettle();
+      expect(find.text(l.cacheOfflineHint), findsOneWidget);
+      expect(cache.clears, 0);
+    },
+  );
+
+  testWidgets(
+    'offline chapter states and reading marker use chapter identity',
+    (tester) async {
+      final cache = Cache();
+      final images = CacheImages();
+      final chapters = [
+        for (final (i, saved) in [0, 0, 2, 6].indexed)
+          CachedChapter(
+            key: ChapterKey(novelKey: cache.novel, chapterId: '$i'),
+            title: 'Chapter $i',
+            imageCount: i == 0 ? 0 : 6,
+            savedImages: saved,
+          ),
+      ];
+      cache.data = CacheOverview(
+        textBytes: 100,
+        imageBytes: 10,
+        books: {cache.novel: 'Book'},
+        covers: {
+          cache.novel: MediaRef(
+            sourceId: cache.novel.sourceId,
+            mediaId: 'cover',
+          ),
+        },
+        chapters: chapters,
+      );
+      await tester.pumpWidget(
+        ShioriApp(
+          locale: const Locale('zh'),
+          routes: AppRoutes(
+            home: (_) => CacheScreen(
+              cache: cache,
+              images: images,
+              currentChapterOf: (key) => chapters[2].key,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(images.modes, [ReadMode.cacheOnly]);
+      expect(find.byType(FileBookplate), findsOneWidget);
+      expect(find.byIcon(Icons.expand_more), findsNothing);
+      expect(find.text('插图已缓存 8/18'), findsOneWidget);
+      await tester.tap(find.text('4 章'));
+      await tester.pumpAndSettle();
+      Finder row(int i) =>
+          find.byKey(ValueKey(('cache-chapter', chapters[i].key)));
+      expect(
+        find.descendant(of: row(0), matching: find.byType(Text)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(1), matching: find.text('仅缓存正文')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(2), matching: find.text('插图已缓存 2/6')),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.menu_book_rounded), findsOneWidget);
+      expect(
+        find.descendant(
+          of: row(2),
+          matching: find.byIcon(Icons.menu_book_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(3), matching: find.text('插图已全部缓存')),
+        findsOneWidget,
+      );
+    },
+  );
+
   {
     const lang = 'en';
     const width = 320.0;
@@ -163,7 +271,7 @@ void main() {
         expect(find.text(l.cacheClearBookCount(1)), findsOneWidget);
         await tester.tap(find.text(l.cacheCancel));
         await tester.pumpAndSettle();
-        final all = find.byKey(const ValueKey('cache-clear-all'));
+        final all = find.byKey(const ValueKey('cache-storage-actions'));
         await tester.scrollUntilVisible(
           all,
           -200,
@@ -172,7 +280,7 @@ void main() {
         );
         await tester.ensureVisible(all);
         await tester.pumpAndSettle();
-        await tester.tap(all);
+        await openStorageClear(tester);
         await tester.pumpAndSettle();
         expect(find.text(l.cacheClearTitle), findsOneWidget);
         expect(find.text(l.cacheClearAllCount(4, 4)), findsOneWidget);
@@ -210,7 +318,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
-      await tester.tap(find.byKey(const ValueKey('cache-clear-all')));
+      await openStorageClear(tester);
       await tester.pumpAndSettle();
       expect(find.text(l.cacheClearAllCount(1, 1)), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -266,7 +374,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Browsing only'), findsNothing);
       expect(find.text('30 B', findRichText: true), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('cache-clear-all')));
+      await openStorageClear(tester);
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
       expect(find.text(l.cacheClearAllCount(1, 0)), findsOneWidget);
@@ -325,7 +433,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('cache-clear-all')));
+    await openStorageClear(tester);
     await tester.pumpAndSettle();
     final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
     expect(find.text(l.cacheClearBookTitle), findsOneWidget);
@@ -334,9 +442,11 @@ void main() {
     expect(cache.clearedNovel, cache.novel);
     expect(
       tester
-          .widget<TextButton>(find.byKey(const ValueKey('cache-clear-all')))
-          .onPressed,
-      isNull,
+          .widget<PopupMenuButton<String>>(
+            find.byKey(const ValueKey('cache-storage-actions')),
+          )
+          .enabled,
+      isFalse,
     );
     expect(
       tester
@@ -360,9 +470,11 @@ void main() {
     expect(find.byType(FailureView), findsOneWidget);
     expect(
       tester
-          .widget<TextButton>(find.byKey(const ValueKey('cache-clear-all')))
-          .onPressed,
-      isNotNull,
+          .widget<PopupMenuButton<String>>(
+            find.byKey(const ValueKey('cache-storage-actions')),
+          )
+          .enabled,
+      isTrue,
     );
     expect(tester.takeException(), isNull);
   });
@@ -468,11 +580,12 @@ void main() {
       expect(find.text('1 book · 1 chapter'), findsOneWidget);
       // The storage card fills a narrow, large-text screen; scroll to books.
       await tester.scrollUntilVisible(
-        find.text('1 chapter · No illustrations'),
+        find.text('No illustrations'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('1 chapter · No illustrations'), findsOneWidget);
+      expect(find.text('1 chapter'), findsOneWidget);
+      expect(find.text('No illustrations'), findsOneWidget);
       expect(find.text('Text only chapter'), findsNothing);
       expect(find.text('Metadata'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -503,10 +616,10 @@ void main() {
         await tester.tap(find.text('Volume 1'));
         expect(selected?.chapterId, 'c');
         await tester.ensureVisible(
-          find.byKey(const ValueKey('cache-clear-all')),
+          find.byKey(const ValueKey('cache-storage-actions')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('cache-clear-all')));
+        await openStorageClear(tester);
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(cache.clears, 0);
