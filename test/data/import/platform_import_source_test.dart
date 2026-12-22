@@ -51,6 +51,33 @@ void main() {
       isA<ImportSourceException>().having((e) => e.problem, 'problem', value);
 
   test(
+    'only completed mobile receipts report new and skipped counts',
+    () async {
+      const events = EventChannel('test/import-events');
+      messenger.setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(
+          onListen: (_, sink) {
+            sink.success({'done': true, 'added': 0, 'skipped': 1});
+            sink.success({'done': true, 'added': 2, 'skipped': 3});
+            sink.success({'done': true});
+            sink.endOfStream();
+          },
+        ),
+      );
+      final reports = await PlatformImportSource(
+        channel: channel,
+        events: events,
+      ).changes.toList();
+      expect(reports.map((event) => event.duplicates), [
+        (added: 0, skipped: 1),
+        (added: 2, skipped: 3),
+        null,
+      ]);
+    },
+  );
+
+  test(
     'delivery hints map to the specific receipts and legacy files stay silent',
     () async {
       response = [

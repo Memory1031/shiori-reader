@@ -47,9 +47,9 @@ final class ImportProviderBatchTests: XCTestCase {
     inbox = try ImportInbox(directory: directory.appendingPathComponent("inbox"), limits: limits)
   }
   override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
-  private func provider(_ name: String, text: String = "offline") throws -> FileProviderDouble {
+  private func provider(_ name: String, text: String? = nil) throws -> FileProviderDouble {
     let url = directory.appendingPathComponent(name)
-    try Data(text.utf8).write(to: url)
+    try Data((text ?? name).utf8).write(to: url)
     return FileProviderDouble(url)
   }
   private func run(_ providers: [ImportFileProvider]) -> Result<ImportReceiptSummary, ImportIssue> {
@@ -79,7 +79,7 @@ final class ImportProviderBatchTests: XCTestCase {
     XCTAssertEqual(summary.pendingCount, 2)
     let done = expectation(description: "published")
     let receiver = ImportProviderBatch(limits: limits, makeInbox: { self.inbox })
-    receiver.start([p], progress: { _, _ in }, completion: { outcome in
+    receiver.start([try provider("third.txt")], progress: { _, _ in }, completion: { outcome in
       XCTAssertEqual(try? outcome.get().pendingCount, 3)
       done.fulfill()
     })
@@ -144,13 +144,20 @@ final class ImportProviderBatchTests: XCTestCase {
     wait(for: [done], timeout: 5)
     XCTAssertEqual(p.loadCount, 0)
   }
-  func testOrderAndDuplicatesArePreserved() throws {
+  func testFirstOccurrenceWinsAndOnlyNewNamesAppearInShareSummary() throws {
     let first = try provider("z.txt")
     let next = try provider("a.txt")
-    XCTAssertEqual(try run([first, next, first]).get().names.count, 3)
-    XCTAssertEqual(try inbox.pending().map { $0["name"] as! String }, ["z.txt", "a.txt", "z.txt"])
+    let summary = try run([first, next, first]).get()
+    XCTAssertEqual(summary.names, ["z.txt", "a.txt"])
+    XCTAssertEqual(summary.skipped, 1)
+    XCTAssertEqual(summary.pendingCount, 2)
+    XCTAssertEqual(try inbox.pending().map { $0["name"] as! String }, ["z.txt", "a.txt"])
     XCTAssertEqual(first.loadCount, 2)
-    XCTAssertEqual(Set(try inbox.pending().map { $0["id"] as! String }).count, 3)
+    XCTAssertEqual(Set(try inbox.pending().map { $0["id"] as! String }).count, 2)
+    let duplicate = try run([provider("renamed.txt", text: "z.txt")]).get()
+    XCTAssertTrue(duplicate.names.isEmpty)
+    XCTAssertEqual(duplicate.skipped, 1)
+    XCTAssertEqual(duplicate.pendingCount, 2)
   }
   func testTemporaryFilesCopiedBeforeEachCallbackReturns() throws {
     let first = try provider("temporary-a", text: "first")

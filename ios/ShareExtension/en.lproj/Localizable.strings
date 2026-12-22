@@ -6,6 +6,10 @@
 "receive_help" = "Preparing your files.";
 "received_count_one" = "Saved 1 file";
 "received_count" = "Saved %d files";
+"already_pending_one" = "Already awaiting import";
+"already_pending" = "All %d files are already pending";
+"skipped_count_one" = "Skipped 1 duplicate file.";
+"skipped_count" = "Skipped %d duplicate files.";
 "received_help" = "Open Shiori to import, or keep sharing more files.";
 "pending_count" = "%d files ready to import in Shiori";
 "more_files_one" = "1 more file";

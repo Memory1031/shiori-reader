@@ -970,6 +970,22 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String importAlreadyPending(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '这 $count 个文件均已在待导入列表中',
+      one: '该文件已在待导入列表中',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importDuplicatesSkipped(int added, int skipped) {
+    return '已收到 $added 个文件，跳过 $skipped 个重复文件';
+  }
+
+  @override
   String importDeliveryBusy(int count) {
     return '还有 $count 个文件待导入，请先处理。';
   }

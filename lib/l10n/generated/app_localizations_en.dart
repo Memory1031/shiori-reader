@@ -1070,6 +1070,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String importAlreadyPending(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'All $count files are already awaiting import.',
+      one: 'This file is already awaiting import.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importDuplicatesSkipped(int added, int skipped) {
+    String _temp0 = intl.Intl.pluralLogic(
+      skipped,
+      locale: localeName,
+      other: 'duplicates',
+      one: 'duplicate',
+    );
+    return 'Received $added · Skipped $skipped $_temp0';
+  }
+
+  @override
   String importDeliveryBusy(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

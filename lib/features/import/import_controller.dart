@@ -157,12 +157,21 @@ class ImportController extends ChangeNotifier {
   final _seen = <String>{};
   final _arrivals = <ImportCandidate>[];
   ImportProblem? _intakeError;
+  ImportDuplicates? _duplicates;
+  ImportDuplicates? get duplicates => _duplicates;
+
   // Wait for an in-flight inbox scan before reporting a rejection: the
   // recovery action and pending count depend on its result.
-  bool get hasDelivery =>
-      _intakeError != null ? !_refreshing : _arrivals.isNotEmpty;
-  (List<ImportCandidate>, ImportProblem?) takeDelivery() {
-    final result = (List<ImportCandidate>.of(_arrivals), _intakeError);
+  bool get hasDelivery => _intakeError != null || _duplicates != null
+      ? !_refreshing
+      : _arrivals.isNotEmpty;
+  (List<ImportCandidate>, ImportProblem?, ImportDuplicates?) takeDelivery() {
+    final result = (
+      List<ImportCandidate>.of(_arrivals),
+      _intakeError,
+      _duplicates,
+    );
+    _duplicates = null;
     _arrivals.clear();
     _intakeError = null;
     return result;
@@ -182,7 +191,7 @@ class ImportController extends ChangeNotifier {
     if (!_closed) notifyListeners();
   }
 
-  void open() {
+  void open({ImportDuplicates? duplicates}) {
     if (_closed || _maintenanceBlocked) return;
     // A rejected delivery does not describe the files already in the inbox.
     if (!panelOpen &&
@@ -193,6 +202,7 @@ class ImportController extends ChangeNotifier {
     }
     _arrivals.clear();
     _intakeError = null;
+    _duplicates = duplicates;
     panelOpen = true;
     _emit();
     unawaited(refresh());
@@ -202,6 +212,7 @@ class ImportController extends ChangeNotifier {
   void dismiss() {
     if (_closed || busy) return;
     panelOpen = false;
+    _duplicates = null;
     _emit();
   }
 
@@ -215,6 +226,7 @@ class ImportController extends ChangeNotifier {
         !items.contains(item)) {
       return;
     }
+    _duplicates = null;
     _removed.add(item);
     if (removalFailed) _problem = null;
     _removalFailed = false;
@@ -261,7 +273,10 @@ class ImportController extends ChangeNotifier {
     _undoTimer?.cancel();
     _discarding = true;
     _refreshEpoch++;
-    if (!keepPanel) _problem = null;
+    if (!keepPanel) {
+      _problem = null;
+      _duplicates = null;
+    }
     _emit();
     final operation = _operation = _discard(snapshot, keepPanel: keepPanel);
     await operation;
@@ -331,6 +346,7 @@ class ImportController extends ChangeNotifier {
   Future<void> start() async {
     _subscription = source.changes.listen(
       (event) {
+        if (event.completed) _duplicates = event.duplicates;
         if (_running || _discarding || _maintenanceBlocked) {
           // Intake events are independent of the confirmed parsing snapshot.
           _needsRefresh = true;
@@ -351,7 +367,10 @@ class ImportController extends ChangeNotifier {
         } else {
           if (event.completed && _externalCopy) {
             _externalCopy = false;
-            phase = _problem == null ? ImportPhase.idle : ImportPhase.failed;
+            _syncPhase();
+            if (_problem != null) phase = ImportPhase.failed;
+            _emit();
+          } else if (event.duplicates != null) {
             _emit();
           }
           unawaited(refresh());
@@ -396,7 +415,7 @@ class ImportController extends ChangeNotifier {
       }
     } finally {
       _refreshing = false;
-      if (_intakeError != null) _emit();
+      if (_intakeError != null || _duplicates != null) _emit();
       if (!busy &&
           !_closed &&
           !_maintenanceBlocked &&
@@ -475,6 +494,7 @@ class ImportController extends ChangeNotifier {
     _refreshEpoch++;
     _items.clear();
     _intakeError = null;
+    _duplicates = null;
     phase = ImportPhase.receiving;
     _problem = null;
     copiedBytes = 0;
@@ -520,6 +540,7 @@ class ImportController extends ChangeNotifier {
     if (busy || _closed || view == null || _maintenanceBlocked) return;
     if (view.phase == ImportItemPhase.succeeded) return;
     _problem = null;
+    _duplicates = null;
     _removalFailed = false;
     _undoTimer?.cancel();
     final confirmed = List<ImportItemState>.unmodifiable(items);
@@ -815,6 +836,7 @@ class ImportController extends ChangeNotifier {
     phase = ImportPhase.idle;
     _problem = null;
     panelOpen = false;
+    _duplicates = null;
     _emit();
   }
 
@@ -826,6 +848,7 @@ class ImportController extends ChangeNotifier {
     _problem = null;
     _syncPhase();
     panelOpen = false;
+    _duplicates = null;
     _emit();
     await refresh();
   }

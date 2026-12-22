@@ -12,6 +12,7 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
   private var cancellation = ImportCancellation()
   private var copying = false
   private var deferredError: String?
+  private var deferredCompletion: [String: Any]?
   private let inboxes = AppImportInboxes()
   init(messenger: FlutterBinaryMessenger) {
     super.init()
@@ -30,7 +31,8 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
       events(["error": error])
       deferredError = nil
     }
-    events([:])
+    events(deferredCompletion ?? [:])
+    deferredCompletion = nil
     return nil
   }
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
@@ -155,9 +157,14 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
     sink?(["bytes": 0])
     worker.async {
       var issue: String?
+      var completion: [String: Any] = ["done": true]
       do {
-        try self.inboxes.receive(urls, opened: !picked, cancellation: token) { count in
+        let summary = try self.inboxes.receive(urls, opened: !picked, cancellation: token) { count in
           DispatchQueue.main.async { self.sink?(["bytes": count]) }
+        }
+        if summary.skipped > 0 {
+          completion["skipped"] = summary.skipped
+          completion["added"] = summary.ids.count
         }
       } catch { issue = (error as? ImportIssue)?.rawValue ?? "unreadable" }
       DispatchQueue.main.async {
@@ -167,7 +174,8 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
         } else if let issue = issue {
           self.report(issue)
         }
-        self.sink?(["done": true])
+        if let sink = self.sink { sink(completion) }
+        else if completion["skipped"] != nil { self.deferredCompletion = completion }
       }
     }
   }
@@ -236,8 +244,9 @@ final class AppImportInboxes {
     }
   }
 
+  @discardableResult
   func receive(_ urls: [URL], opened: Bool = false, cancellation: ImportCancellation,
-               progress: (Int64) -> Void) throws {
+               progress: (Int64) -> Void) throws -> ImportReceiptSummary {
     do {
       let shared = try sharedDirectory()
       let directory = try shared ?? privateDirectory()
@@ -247,6 +256,7 @@ final class AppImportInboxes {
         let prefix = shared == nil ? "private:" : "shared:"
         openedIDs.formUnion(summary.ids.map { prefix + $0 })
       }
+      return summary
     } catch { throw (error as? ImportIssue) ?? ImportIssue.storage }
   }
 

@@ -29,7 +29,8 @@ class ImportInboxTest : AndroidTestCase() {
         root.deleteRecursively()
         super.tearDown()
     }
-    private fun input(name: String = "book.txt", bytes: ByteArray = byteArrayOf(1, 2, 3)): () -> ImportInbox.Input = {
+    private var nextContent = 1
+    private fun input(name: String = "book.txt", bytes: ByteArray = byteArrayOf((nextContent++).toByte(), 2, 3)): () -> ImportInbox.Input = {
         ImportInbox.Input(name) { ByteArrayInputStream(bytes) }
     }
     private fun issue(code: String, action: () -> Unit) {
@@ -41,7 +42,7 @@ class ImportInboxTest : AndroidTestCase() {
         assertFalse(File(root, "pending").exists())
         assertTrue(inbox.pending().isEmpty())
     }
-    private fun sized(bytes: Long, declared: Long? = null): () -> ImportInbox.Input = {
+    private fun sized(bytes: Long, declared: Long? = null, fill: Byte = (nextContent++).toByte()): () -> ImportInbox.Input = {
         ImportInbox.Input("generated.txt", declared) {
             object : InputStream() {
                 var remaining = bytes
@@ -49,12 +50,39 @@ class ImportInboxTest : AndroidTestCase() {
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                     if (remaining <= 0) return -1
                     val count = minOf(remaining, length.toLong()).toInt()
-                    buffer.fill(1, offset, offset + count)
+                    buffer.fill(fill, offset, offset + count)
                     remaining -= count
                     return count
                 }
             }
         }
+    }
+
+    fun testOnlyUniqueContentIsPublishedInFirstSeenOrder() {
+        val a = input("same.txt", byteArrayOf(1, 2, 3))
+        val renamed = input("renamed.txt", byteArrayOf(1, 2, 3))
+        val b = input("same.txt", byteArrayOf(1, 2, 4))
+        val c = input("last.txt", byteArrayOf(1, 2, 5))
+        val first = inbox.stage(listOf(a), { false })
+        inbox = newInbox()
+        val added = inbox.stage(listOf(renamed, b, b, c), { false })
+        assertEquals(2, added.size)
+        assertEquals(first + added, inbox.pending().map { it["id"] })
+        assertEquals(listOf("same.txt", "same.txt", "last.txt"), inbox.pending().map { it["name"] })
+        assertTrue(inbox.stage(listOf(a, renamed), { false }).isEmpty())
+        assertEquals(2, File(root, "batches").listFiles()!!.size)
+        assertFalse(File(root, "working").exists())
+        inbox.acknowledge(first.single())
+        assertEquals(1, inbox.stage(listOf(renamed), { false }).size)
+    }
+
+    fun testFullInboxStillRecognizesDuplicatesAndDoesNotPublishPartialBatches() {
+        val full = List(4) { sized(testMaxFileBytes) }
+        inbox.stage(full, { false })
+        val before = inbox.pending()
+        assertTrue(inbox.stage(listOf(full.first()), { false }).isEmpty())
+        issue("inboxFull") { inbox.stage(listOf(full.first(), input()), { false }) }
+        assertEquals(before, inbox.pending())
     }
 
     fun testContinuousBatchesReopenAndPartialAcknowledgement() {
@@ -311,7 +339,8 @@ class ImportInboxTest : AndroidTestCase() {
         File(pending, "payload").writeBytes(byteArrayOf(1, 2, 3))
         File(pending, "receipt.json").writeText(JSONObject(mapOf("id" to "legacy-id", "name" to "old.txt", "size" to 3)).toString())
         assertEquals("legacy-id", inbox.pending().single()["id"])
-        inbox.stage(listOf(input()), { false })
+        assertTrue(inbox.stage(listOf(input(bytes = byteArrayOf(1, 2, 3))), { false }).isEmpty())
+        inbox.stage(listOf(input(bytes = byteArrayOf(4, 5, 6))), { false })
         inbox.acknowledge("wrong")
         assertTrue(pending.exists())
         inbox.acknowledge("legacy-id")

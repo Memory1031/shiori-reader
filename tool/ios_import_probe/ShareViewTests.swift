@@ -54,7 +54,7 @@ final class ShareViewTests: XCTestCase {
     receiver.completion?(.failure(.cancelled))
     drain()
     controller.close()
-    receiver.completion?(.success(ImportReceiptSummary(names: ["late.txt"], pendingCount: 1)))
+    receiver.completion?(.success(ImportReceiptSummary(ids: [], names: ["late.txt"], pendingCount: 1, skipped: 0)))
     drain()
     XCTAssertEqual(completed, 1)
     if case .terminated = controller.state {} else { XCTFail("Late callbacks changed terminated UI") }
@@ -69,7 +69,7 @@ final class ShareViewTests: XCTestCase {
     controller.loadViewIfNeeded()
     controller.viewDidAppear(false)
     controller.close()
-    receiver.completion?(.success(ImportReceiptSummary(names: ["合成短文.txt"], pendingCount: 7)))
+    receiver.completion?(.success(ImportReceiptSummary(ids: [], names: ["合成短文.txt"], pendingCount: 7, skipped: 0)))
     drain()
     if case .received(let summary) = controller.state {
       XCTAssertEqual(summary.names.count, 1)
@@ -110,9 +110,11 @@ final class ShareViewTests: XCTestCase {
     XCTAssertTrue(action(controller.view)!.isEnabled)
   }
   func testNativePreviewStatesAndSmallLargeTypeLayout() {
-    let summary = ImportReceiptSummary(names: ["合成书籍第一卷.epub", "Synthetic Second Volume.epub", "合成短文.txt"], pendingCount: 7)
+    let summary = ImportReceiptSummary(ids: [], names: ["合成书籍第一卷.epub", "Synthetic Second Volume.epub", "合成短文.txt"], pendingCount: 7, skipped: 0)
     let scenes: [(String, ShareViewController.State, UIUserInterfaceStyle)] = [
       ("received-light", .received(summary), .light),
+      ("duplicate", .received(ImportReceiptSummary(ids: [], names: [], pendingCount: 1, skipped: 1)), .light),
+      ("mixed", .received(ImportReceiptSummary(ids: [], names: ["星河的另一边.epub", "灯塔纪事.txt", "冬日来信.epub"], pendingCount: 4, skipped: 2)), .dark),
       ("received-dark", .received(summary), .dark),
       ("receiving", .receiving(index: 2, count: 3), .light),
       ("inbox-full", .failed(.inboxFull), .light),
@@ -122,7 +124,8 @@ final class ShareViewTests: XCTestCase {
       let controller = ShareViewController()
       let receiver = ReceiverDouble()
       controller.makeReceiver = { receiver }
-      controller.inputProviders = summary.names.map { name in
+      let files = name == "duplicate" ? ["海上来信.epub"] : summary.names
+      controller.inputProviders = files.map { name in
         let provider = NSItemProvider()
         provider.suggestedName = name
         return provider
@@ -148,7 +151,7 @@ final class ShareViewTests: XCTestCase {
     }
     let parent = UIViewController()
     let controller = ShareViewController()
-    controller.display(.received(ImportReceiptSummary(names: (1...64).map { "合成很长的文件名-\($0).epub" }, pendingCount: 64)))
+    controller.display(.received(ImportReceiptSummary(ids: [], names: (1...64).map { "合成很长的文件名-\($0).epub" }, pendingCount: 64, skipped: 0)))
     parent.addChild(controller)
     parent.view.addSubview(controller.view)
     parent.setOverrideTraitCollection(UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge), forChild: controller)

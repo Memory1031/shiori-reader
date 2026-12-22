@@ -42,6 +42,11 @@ String _problemText(AppLocalizations l, ImportProblem p) => switch (p) {
   ImportProblem.unreadable => l.importUnreadable,
 };
 
+String _duplicateText(AppLocalizations l, ImportDuplicates report) =>
+    report.added == 0
+    ? l.importAlreadyPending(report.skipped)
+    : l.importDuplicatesSkipped(report.added, report.skipped);
+
 String _fileProblem(
   AppLocalizations l,
   ImportProblem issue,
@@ -149,15 +154,12 @@ class _ImportOverlayState extends State<ImportOverlay>
       return;
     }
     final strings = AppLocalizations.of(context);
-    final (arrivals, problem) = c.receivingExternal
-        ? (const <ImportCandidate>[], null)
+    final (arrivals, problem, duplicates) = c.receivingExternal
+        ? (const <ImportCandidate>[], null, null)
         : c.takeDelivery();
-    final direct = arrivals.any(
-      (file) => file.delivery != ImportDelivery.shareExtension,
-    );
-    if (reader == null && direct && problem == null) {
+    if (reader == null && arrivals.isNotEmpty && problem == null) {
       _clearNotice();
-      c.open();
+      c.open(duplicates: duplicates);
       return;
     }
     if (_notice?.active != true) _recent = 0;
@@ -188,6 +190,8 @@ class _ImportOverlayState extends State<ImportOverlay>
           ImportProblem.inboxFull => strings.importReceiveFull,
           _ => _problemText(strings, problem),
         };
+      } else if (duplicates != null) {
+        message = _duplicateText(strings, duplicates);
       } else if (_recent < total) {
         message = strings.importReceivedTotal(_recent, total);
       } else if (_recent == 1) {
@@ -741,6 +745,16 @@ class _ImportPanelState extends State<_ImportPanel>
     return c.items.length == 1 ? _single(c.items.single) : _batch();
   }
 
+  Widget _duplicateNote(ImportDuplicates report) => Padding(
+    padding: const EdgeInsets.only(top: ShioriSpace.small),
+    child: Text(
+      _duplicateText(l, report),
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+
   Widget _single(ImportItemState item) {
     final done = item.phase == ImportItemPhase.succeeded && !c.busy;
     final existing = item.disposition == LocalBookImportDisposition.existing;
@@ -780,6 +794,8 @@ class _ImportPanelState extends State<_ImportPanel>
           const SizedBox(height: ShioriSpace.item),
           Text(l.importShelfHint),
         ],
+        if (c.duplicates case final report? when !c.busy)
+          _duplicateNote(report),
       ],
     );
     if (summary != null) {
@@ -908,9 +924,13 @@ class _ImportPanelState extends State<_ImportPanel>
     } else {
       title = c.succeededCount > 0 ? l.importPartial : l.importFailedTitle;
     }
+    final report = c.duplicates;
     final summary = !ran
         ? [
-            l.importBatchReady(total),
+            if (report != null && report.added == total)
+              _duplicateText(l, report)
+            else
+              l.importBatchReady(total),
             if (c.items.every((e) => e.candidate.size > 0))
               _formatSize(
                 c.items.fold<int>(0, (sum, e) => sum + e.candidate.size),
@@ -939,11 +959,18 @@ class _ImportPanelState extends State<_ImportPanel>
     );
     final children = <Widget>[
       if (!importing)
-        Text(
-          summary,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              summary,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (report != null && (ran || report.added != total))
+              _duplicateNote(report),
+          ],
         ),
       if (c.batchProblem case final problem?)
         Padding(

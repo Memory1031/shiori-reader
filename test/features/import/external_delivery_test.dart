@@ -39,11 +39,7 @@ Future<void> mount(
 }
 
 void main() {
-  for (final origin in [
-    ImportDelivery.open,
-    ImportDelivery.share,
-    ImportDelivery.desktop,
-  ]) {
+  for (final origin in ImportDelivery.values) {
     testWidgets('cold $origin goes to confirmation only once without parsing', (
       tester,
     ) async {
@@ -64,11 +60,49 @@ void main() {
   }
 
   testWidgets(
-    'restored files stay silent; extension notices count only fresh receipts and expire',
+    'returning from the iOS extension opens confirmation once for new files',
     (tester) async {
       final h = Harness();
       h.source.receive(id: 'old');
       await mount(tester, h);
+      expect(h.controller.panelOpen, isFalse);
+      expect(find.byType(SnackBar), findsNothing);
+
+      // The extension writes to the shared inbox without a Dart event.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      h.source.inbox.add(
+        const ImportCandidate(
+          id: 'new',
+          name: 'Ocean.epub',
+          size: 1024,
+          delivery: ImportDelivery.shareExtension,
+        ),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Ocean'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(h.controller.pendingCount, 2);
+      expect(h.store.gates, isEmpty);
+
+      h.controller.dismiss();
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(h.controller.panelOpen, isFalse);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(h.source.acked, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'in the reader, extension notices count only fresh receipts and expire',
+    (tester) async {
+      final h = Harness();
+      h.source.receive(id: 'old');
+      await mount(tester, h, reading: true);
       expect(h.controller.pendingCount, 1);
       expect(find.byType(SnackBar), findsNothing);
       h.source.receive(id: '1', delivery: ImportDelivery.shareExtension);
@@ -93,6 +127,101 @@ void main() {
       expect(h.store.gates, isEmpty);
     },
   );
+
+  testWidgets(
+    'duplicate-only share offers review without a second confirmation',
+    (tester) async {
+      final h = Harness();
+      h.source.receive(id: 'old');
+      await mount(tester, h);
+      h.source.events.add(const ImportSourceEvent(copiedBytes: 0));
+      await tester.pump();
+      h.source.events.add(
+        const ImportSourceEvent(
+          completed: true,
+          duplicates: (added: 0, skipped: 1),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This file is already awaiting import.'),
+        findsOneWidget,
+      );
+      expect(h.controller.panelOpen, isFalse);
+      expect(h.controller.pendingCount, 1);
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+      expect(find.text('Import'), findsOneWidget);
+      expect(find.text('This file is already awaiting import.'), findsNothing);
+      expect(h.source.acked, isEmpty);
+    },
+  );
+
+  for (final reading in [false, true]) {
+    testWidgets(
+      'mixed share reports new and skipped files once, reading=$reading',
+      (tester) async {
+        final h = Harness();
+        await mount(tester, h, reading: reading);
+        h.source.events.add(const ImportSourceEvent(copiedBytes: 0));
+        await tester.pump();
+        h.source.receive(id: '1', delivery: ImportDelivery.share);
+        h.source.receive(id: '2', delivery: ImportDelivery.share);
+        h.source.events.add(
+          const ImportSourceEvent(
+            completed: true,
+            duplicates: (added: 2, skipped: 1),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Received 2 · Skipped 1 duplicate'),
+          findsOneWidget,
+        );
+        expect(h.controller.panelOpen, !reading);
+        expect(h.controller.pendingCount, 2);
+        if (reading) {
+          await tester.tap(find.text('Review'));
+          await tester.pumpAndSettle();
+        }
+        h.controller.dismiss();
+        await tester.pumpAndSettle();
+        h.controller.open();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Skipped'), findsNothing);
+        expect(h.store.gates, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('picker reports skipped items even when just one book remains', (
+    tester,
+  ) async {
+    final h = Harness();
+    await mount(tester, h);
+    final picker = h.source.picking = Completer<void>();
+    final operation = h.controller.beginImport();
+    h.source.events.add(const ImportSourceEvent(copiedBytes: 0));
+    await tester.pump();
+    h.source.receive();
+    h.source.events.add(
+      const ImportSourceEvent(
+        completed: true,
+        duplicates: (added: 1, skipped: 2),
+      ),
+    );
+    picker.complete();
+    await operation;
+    await tester.pumpAndSettle();
+    expect(find.text('Received 1 · Skipped 2 duplicates'), findsOneWidget);
+    expect(find.text('Import'), findsOneWidget);
+    expect(h.controller.pendingCount, 1);
+    expect(h.store.gates, isEmpty);
+    await h.controller.discard();
+    await tester.pumpAndSettle();
+    expect(h.controller.pendingCount, 0);
+    expect(find.byType(SnackBar), findsNothing);
+  });
 
   testWidgets(
     'a reader panel defers delivery; rapid shares update a single review action',

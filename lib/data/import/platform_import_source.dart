@@ -21,6 +21,12 @@ class PlatformImportSource implements ImportSource {
         return ImportSourceEvent(
           copiedBytes: value['bytes'] as int?,
           completed: value['done'] == true,
+          duplicates: switch (value) {
+            {'done': true, 'added': int added, 'skipped': int skipped}
+                when added >= 0 && skipped > 0 =>
+              (added: added, skipped: skipped),
+            _ => null,
+          },
           problem: value['error'] == null
               ? null
               : _problem(value['error'] as String),

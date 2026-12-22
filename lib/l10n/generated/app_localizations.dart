@@ -1916,6 +1916,18 @@ abstract class AppLocalizations {
   /// **'{added} new · {total} files pending'**
   String importReceivedTotal(int added, int total);
 
+  /// No description provided for @importAlreadyPending.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{This file is already awaiting import.} other{All {count} files are already awaiting import.}}'**
+  String importAlreadyPending(int count);
+
+  /// No description provided for @importDuplicatesSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Received {added} · Skipped {skipped} {skipped, plural, =1{duplicate} other{duplicates}}'**
+  String importDuplicatesSkipped(int added, int skipped);
+
   /// No description provided for @importDeliveryBusy.
   ///
   /// In en, this message translates to:

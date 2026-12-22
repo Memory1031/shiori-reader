@@ -22,7 +22,7 @@ final class AppImportInboxesTests: XCTestCase {
   override func tearDownWithError() throws { try fm.removeItem(at: directory) }
   private func input(_ name: String) throws -> URL {
     let url = directory.appendingPathComponent(name)
-    try Data("fixture".utf8).write(to: url)
+    try Data(name.utf8).write(to: url)
     return url
   }
   private func receive(_ name: String) throws {
@@ -132,7 +132,7 @@ final class AppImportInboxesTests: XCTestCase {
       XCTAssertEqual(try receiver().pending()[0]["path"] as? String, original[0]["path"] as? String)
     }
     XCTAssertFalse(fm.fileExists(atPath: working.path))
-    XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: original[0]["path"] as! String)), Data("fixture".utf8))
+    XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: original[0]["path"] as! String)), Data("saved.txt".utf8))
   }
 
   func testSharedBusyCorruptionAndStorageErrorsNeverFallBack() throws {
@@ -189,9 +189,11 @@ final class RunnerTests: XCTestCase {
     inbox = try ImportInbox(directory: directory.appendingPathComponent("inbox"), limits: limits)
   }
   override func tearDownWithError() throws { try fm.removeItem(at: directory) }
-  private func input(_ name: String = "book.txt", bytes: Int = 3) throws -> URL {
-    let url = directory.appendingPathComponent(name)
-    try Data(repeating: 65, count: bytes).write(to: url)
+  private var inputIndex = 0
+  private func input(_ name: String? = nil, bytes: Int = 3) throws -> URL {
+    let url = directory.appendingPathComponent(name ?? "book-\(inputIndex).txt")
+    try Data(repeating: UInt8(65 + inputIndex), count: bytes).write(to: url)
+    inputIndex += 1
     return url
   }
   private func stage(_ urls: [URL]) throws {
@@ -238,6 +240,41 @@ final class RunnerTests: XCTestCase {
       .write(to: pending.appendingPathComponent("receipt.json"))
   }
 
+  func testDeduplicatesAcrossBatchesAndWithinBatchBeforeChargingCapacity() throws {
+    let a = try input("a.txt"), b = try input("b.txt")
+    let renamed = directory.appendingPathComponent("renamed.txt")
+    try fm.copyItem(at: a, to: renamed)
+    try stage([a])
+    let before = try ids()
+    inbox = try ImportInbox(directory: inbox.root, limits: limits)
+    let result = try inbox.stage([renamed, b, b, input("c.txt")], cancellation: ImportCancellation()) { _ in }
+    XCTAssertEqual(result.names, ["b.txt", "c.txt"])
+    XCTAssertEqual(result.skipped, 2)
+    XCTAssertEqual(result.pendingCount, 3)
+    XCTAssertEqual(try ids(), before + result.ids)
+    let all = try inbox.stage([a, renamed], cancellation: ImportCancellation()) { _ in }
+    XCTAssertTrue(all.ids.isEmpty)
+    XCTAssertEqual(all.skipped, 2)
+    XCTAssertEqual(all.pendingCount, 3)
+    XCTAssertFalse(exists("working"))
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: inbox.root.appendingPathComponent("batches").path).count, 2)
+    try inbox.acknowledge(before[0])
+    try stage([renamed])
+    XCTAssertEqual(try ids().count, 3)
+  }
+
+  func testLegacyDuplicateIsNotRepublishedAndFailureKeepsOldReceipt() throws {
+    try legacy()
+    let same = try input("renamed.txt", bytes: 1)
+    try stage([same])
+    XCTAssertEqual(try ids(), ["legacy-id"])
+    XCTAssertFalse(exists("sequence"))
+    issue(.unreadable) {
+      try stage([same, input("new.txt"), directory.appendingPathComponent("missing.txt")])
+    }
+    XCTAssertEqual(try ids(), ["legacy-id"])
+  }
+
   func testContinuousBatchesReopenAndPartialAcknowledgement() throws {
     try stage([input("A.txt"), input("B.txt")])
     let old = try inbox.pending()
@@ -254,12 +291,15 @@ final class RunnerTests: XCTestCase {
   func testGlobalCountAndBytesReleaseAfterAck() throws {
     let full = try input(bytes: Int(limits.maxFileBytes))
     try stage([full])
-    try stage([full])
+    try stage([input(bytes: Int(limits.maxFileBytes))])
     let before = try ids()
+    let duplicate = try inbox.stage([full], cancellation: ImportCancellation()) { _ in }
+    XCTAssertEqual(duplicate.skipped, 1)
+    XCTAssertTrue(duplicate.ids.isEmpty)
     issue(.inboxFull) { try stage([input("extra.txt", bytes: 1)]) }
     XCTAssertEqual(try ids(), before)
     try inbox.acknowledge(before[0])
-    try stage([input("small.txt"), input("small.txt"), input("small.txt")])
+    try stage([input(), input(), input()])
     issue(.inboxFull) { try stage([input("one.txt")]) }
     XCTAssertEqual(try ids().count, 4)
   }
@@ -371,7 +411,11 @@ final class RunnerTests: XCTestCase {
   }
   func testThreeItemsPreserveInputOrderAndDuplicateNames() throws {
     let same = try input("同名.epub")
-    try stage([same, input("a.txt"), same])
+    let batch = try session()
+    try batch.append(url: same)
+    try batch.append(url: input("a.txt"))
+    try batch.append(url: input("other.epub"), displayName: "同名.epub")
+    try batch.commit()
     XCTAssertEqual(try inbox.pending().map { $0["name"] as! String }, ["同名.epub", "a.txt", "同名.epub"])
     XCTAssertEqual(Set(try ids()).count, 3)
     XCTAssertEqual(try itemDirectories().map { String($0.lastPathComponent.prefix(10)) },
@@ -390,7 +434,7 @@ final class RunnerTests: XCTestCase {
     let url = try input()
     issue(.batchLimit) { try stage(Array(repeating: url, count: 65)) }
     try unpublished()
-    try stage(Array(repeating: url, count: 64))
+    try stage((0..<64).map { _ in try input() })
     XCTAssertEqual(try inbox.pending().count, 64)
   }
   func testEmptyAndInjectedCountLimitsRejectBeforeWork() throws {
@@ -408,7 +452,7 @@ final class RunnerTests: XCTestCase {
     let full = try input(bytes: Int(limits.maxFileBytes))
     issue(.batchLimit) { try stage([full, full, input("extra.txt", bytes: 1)]) }
     try unpublished()
-    try stage([full, full])
+    try stage([full, input(bytes: Int(limits.maxFileBytes))])
     XCTAssertEqual(try inbox.pending().reduce(Int64(0)) { $0 + ($1["size"] as! NSNumber).int64Value }, limits.maxBatchBytes)
   }
   func testDeclaredSizeEarlyReject() throws {
@@ -580,9 +624,10 @@ final class RunnerTests: XCTestCase {
     let payload = try itemDirectories()[0].appendingPathComponent("payload")
     try fm.removeItem(at: payload)
     let outside = try input("outside.txt")
+    let original = try Data(contentsOf: outside)
     try fm.createSymbolicLink(at: payload, withDestinationURL: outside)
     try corrupted()
-    XCTAssertEqual(try Data(contentsOf: outside), Data([65, 65, 65]))
+    XCTAssertEqual(try Data(contentsOf: outside), original)
   }
   func testWorkingSymlinkCleanupOnlyUnlinks() throws {
     let outside = try input("outside.txt")

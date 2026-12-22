@@ -426,16 +426,21 @@ final class ShareViewController: UIViewController {
     case .received(let summary):
       let symbol = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
       statusBadge.backgroundColor = Palette.accentTint
-      statusIcon.image = UIImage(systemName: "checkmark", withConfiguration: symbol)
+      let duplicateOnly = summary.names.isEmpty
+      statusIcon.image = UIImage(systemName: duplicateOnly ? "tray" : "checkmark", withConfiguration: symbol)
       statusIcon.tintColor = Palette.accent
       statusIcon.isHidden = false
 
-      heading.text = countText("received_count", summary.names.count)
+      heading.text = duplicateOnly
+        ? countText("already_pending", summary.skipped)
+        : countText("received_count", summary.names.count)
       heading.accessibilityIdentifier = "share-received"
-      detail.text = text("received_help")
-      shownNames = summary.names
+      detail.text = !duplicateOnly && summary.skipped > 0
+        ? countText("skipped_count", summary.skipped)
+        : text("received_help")
+      if !duplicateOnly { shownNames = summary.names }
 
-      if summary.pendingCount > summary.names.count {
+      if !duplicateOnly && summary.pendingCount > summary.names.count {
         queueLabel.text = String(format: text("pending_count"), summary.pendingCount)
         queueRow.isHidden = false
       }

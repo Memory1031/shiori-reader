@@ -101,7 +101,7 @@ macOS 与其他平台共用统一签名清单，安装和自动更新均使用 D
 
 ## 本地与缓存能力
 
-ImportSource 只接收候选副本：不透明 ID、显示名、字节大小、可选的本次外部接收来源、封闭错误码及进度事件；pending 返回有序待确认回执列表，是重启恢复依据。来源提示绑定到具体回执，不从扫描时机或数量变化推断；未标记的历史回执静默恢复。acknowledge(id) 是按 ID 幂等的确认消费回执，只消费指定回执，不影响其他项；cancelCopy 等待 Native 接收结束（复制、流关闭与暂存清理完成）后才返回，不在写入尚未停止时声称完成。回执对应的路径与平台文件结构保留在 native / data 层私有，不进入 ImportCandidate 或领域模型。Native 批次发布是原子的：任一复制失败或取消不暴露部分回执；该原子性不改变此后 Dart 逐书入库可部分成功的语义。平台入口、目录结构与 durable inbox 协议见[本地导入](local-import.md#平台接收)。
+ImportSource 只接收候选副本：不透明 ID、显示名、字节大小、可选的本次外部接收来源、封闭错误码及进度事件；pending 返回有序待确认回执列表，是重启恢复依据。移动端跳过待导入的重复文件时，主应用接收完成事件附带本次新增和跳过的数量，不为重复项分配新回执。来源提示绑定到具体回执，不从扫描时机或数量变化推断；未标记的历史回执静默恢复。acknowledge(id) 是按 ID 幂等的确认消费回执，只消费指定回执，不影响其他项；cancelCopy 等待 Native 接收结束（复制、流关闭与暂存清理完成）后才返回，不在写入尚未停止时声称完成。回执对应的路径与平台文件结构保留在 native / data 层私有，不进入 ImportCandidate 或领域模型。Native 批次发布是原子的：任一复制失败或取消不暴露部分回执；该原子性不改变此后 Dart 逐书入库可部分成功的语义。平台入口、目录结构与 durable inbox 协议见[本地导入](local-import.md#平台接收)。
 
 PlatformImportSource 完整验证两平台 List<Map> 或 legacy Map/null 后才替换 ID → path 缓存，malformed 响应报告 storage 并保留旧绑定；路径不进入 ImportCandidate。ImportProblem.batchLimit 只表示原生选择 / 接收超过批量上限（项数或整批实际字节数，限额见[本地导入](local-import.md#公共收件箱协议)），单文件超限仍使用 tooLarge；移动端全局收件额度不足为 inboxFull，发布后同步未确认使用 publicationUncertain。它们不扩大控制器 fatal policy，也不增加进度事件字段。
 

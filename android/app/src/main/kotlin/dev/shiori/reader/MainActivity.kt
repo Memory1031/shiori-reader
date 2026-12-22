@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
     private var cancelled = AtomicBoolean(false)
     private var copying = false
     private var deferredError: String? = null
+    private var deferredCompletion: Map<String, Any>? = null
     // Worker-owned; an intent can finish before Flutter starts listening.
     // Never replay an old "open with" on the next process launch.
     private val deliveries = mutableMapOf<String, String>()
@@ -87,7 +88,8 @@ class MainActivity : FlutterActivity() {
                     events = sink
                     deferredError?.let { sink.success(mapOf("error" to it)) }
                     deferredError = null
-                    sink.success(emptyMap<String, Any>())
+                    sink.success(deferredCompletion ?: emptyMap<String, Any>())
+                    deferredCompletion = null
                 }
                 override fun onCancel(args: Any?) { events = null }
             })
@@ -241,9 +243,14 @@ class MainActivity : FlutterActivity() {
         val token = cancelled
         events?.success(mapOf("bytes" to 0L))
         worker.execute {
+            val completion = mutableMapOf<String, Any>("done" to true)
             val error = try {
                 val ids = inbox.stage(uris.map { uri -> { prepare(uri) } }, token::get) { bytes ->
                     runOnUiThread { events?.success(mapOf("bytes" to bytes)) }
+                }
+                if (ids.size < uris.size) {
+                    completion["skipped"] = uris.size - ids.size
+                    completion["added"] = ids.size
                 }
                 if (origin != null) ids.forEach { deliveries[it] = origin }
                 null
@@ -255,7 +262,8 @@ class MainActivity : FlutterActivity() {
                     else selection?.error(error, null, null)
                     selection = null
                 } else error?.let { problem(it) }
-                events?.success(mapOf("done" to true))
+                if (events == null && "skipped" in completion) deferredCompletion = completion
+                else events?.success(completion)
             }
         }
     }

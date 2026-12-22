@@ -1,4 +1,5 @@
 import CoreFoundation
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -42,6 +43,7 @@ struct ImportReceiptSummary {
   let ids: [String]
   let names: [String]
   let pendingCount: Int
+  let skipped: Int
 }
 
 /// Bounded durable inbox. A session owns flock across all provider callbacks;
@@ -91,12 +93,13 @@ final class ImportInbox {
     try url.setResourceValues(values)
   }
 
-  private struct Receipt {
+  fileprivate struct Receipt {
     let directory: URL
     let id: String
     let name: String
     let size: Int64
     let order: Int
+    let sha256: String?
     let fromExtension: Bool
     var channelValue: [String: Any] {
       var value: [String: Any] = ["id": id, "name": name, "size": size,
@@ -170,13 +173,11 @@ final class ImportInbox {
     do {
       try recover()
       let existing = try inspect()
-      guard existing.count + expectedCount <= limits.maxFiles else { throw ImportIssue.inboxFull }
       try cancellation.check()
       try fm.createDirectory(at: root.appendingPathComponent("working"),
                              withIntermediateDirectories: false)
       return Session(inbox: self, lock: lock, expectedCount: expectedCount,
-                     cancellation: cancellation, existingCount: existing.count,
-                     existingBytes: existing.reduce(0) { $0 + $1.size })
+                     cancellation: cancellation, existing: existing)
     } catch {
       lock.release()
       throw (error as? ImportIssue) ?? ImportIssue.storage
@@ -201,7 +202,6 @@ final class ImportInbox {
     }
     let session = try beginBatch(expectedCount: urls.count, cancellation: cancellation)
     defer { try? session.abort() }
-    try session.checkDeclaredBytes(declaredTotal)
     for url in urls { try session.append(url: url, progress: progress) }
     return try session.commit()
   }
@@ -230,7 +230,11 @@ final class ImportInbox {
     private let expectedCount: Int
     private let cancellation: ImportCancellation
     private let existingCount: Int
-    private let existingBytes: Int64
+    private var remaining: Int64
+    private var seen: Set<String>
+    private var legacy: [Int64: [Receipt]]
+    private var accepted = 0
+    private var savedBytes: Int64 = 0
     private var nextOrder = 0
     private var total: Int64 = 0
     private var reported: Int64 = 0
@@ -238,9 +242,11 @@ final class ImportInbox {
     private var working: URL { inbox.root.appendingPathComponent("working") }
 
     fileprivate init(inbox: ImportInbox, lock: Lock, expectedCount: Int,
-                     cancellation: ImportCancellation, existingCount: Int, existingBytes: Int64) {
-      self.existingCount = existingCount
-      self.existingBytes = existingBytes
+                     cancellation: ImportCancellation, existing: [Receipt]) {
+      existingCount = existing.count
+      remaining = inbox.limits.maxBatchBytes - existing.reduce(0) { $0 + $1.size }
+      seen = Set(existing.compactMap { $0.sha256 })
+      legacy = Dictionary(grouping: existing.filter { $0.sha256 == nil }, by: { $0.size })
       self.inbox = inbox
       self.lock = lock
       self.expectedCount = expectedCount
@@ -248,7 +254,6 @@ final class ImportInbox {
     }
     func checkDeclaredBytes(_ bytes: Int64) throws {
       guard bytes <= inbox.limits.maxBatchBytes else { throw ImportIssue.batchLimit }
-      guard bytes <= inbox.limits.maxBatchBytes - existingBytes else { throw ImportIssue.inboxFull }
     }
     func append(url: URL, displayName: String? = nil, fromExtension: Bool = false, progress: (Int64) -> Void = { _ in }) throws {
       guard !finished else { throw ImportIssue.storage }
@@ -284,12 +289,13 @@ final class ImportInbox {
         try checkDeclaredBytes(total + Int64(size))
       }
       let id = UUID().uuidString
-      let dir = working.appendingPathComponent(String(format: "item-%04d-%@", nextOrder, id))
+      let dir = working.appendingPathComponent(String(format: "item-%04d-%@", accepted, id))
       try inbox.fm.createDirectory(at: dir, withIntermediateDirectories: false)
       let payload = dir.appendingPathComponent("payload")
       guard let input = InputStream(url: url), let output = OutputStream(url: payload, append: false)
       else { throw ImportIssue.unreadable }
       var size: Int64 = 0
+      var hash = SHA256()
       do {
         input.open()
         output.open()
@@ -305,7 +311,9 @@ final class ImportInbox {
           total += Int64(n)
           guard size <= inbox.limits.maxFileBytes else { throw ImportIssue.tooLarge }
           try checkDeclaredBytes(total)
-          var offset = 0
+          hash.update(data: buffer.prefix(n))
+          // A full inbox can still accept a no-op duplicate without writing past quota.
+          var offset = size <= remaining ? 0 : n
           while offset < n {
             try cancellation.check()
             let wrote = buffer.withUnsafeBufferPointer {
@@ -319,8 +327,27 @@ final class ImportInbox {
         guard size > 0 else { throw ImportIssue.unreadable }
       }
       // Streams are closed before fsync, metadata, or append returning.
+      let digest = Data(hash.finalize()).base64EncodedString()
+      // Only legacy payloads of a matching size need a read, once per session.
+      for old in legacy.removeValue(forKey: size) ?? [] {
+        let handle = try FileHandle(forReadingFrom: old.directory.appendingPathComponent("payload"))
+        defer { try? handle.close() }
+        var oldHash = SHA256()
+        while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+          try cancellation.check()
+          oldHash.update(data: chunk)
+        }
+        seen.insert(Data(oldHash.finalize()).base64EncodedString())
+      }
+      guard seen.insert(digest).inserted else {
+        try inbox.unlinkTree(dir)
+        return
+      }
+      guard existingCount + accepted < inbox.limits.maxFiles, size <= remaining
+      else { throw ImportIssue.inboxFull }
       try inbox.sync(payload)
-      var receipt: [String: Any] = ["id": id, "name": name, "size": size, "order": nextOrder]
+      var receipt: [String: Any] = ["id": id, "name": name, "size": size,
+                                    "order": accepted, "sha256": digest]
       if fromExtension { receipt["fromExtension"] = true }
       let data = try JSONSerialization.data(withJSONObject: receipt)
       guard Int64(data.count) <= ImportInbox.receiptBytes else { throw ImportIssue.unreadable }
@@ -328,6 +355,9 @@ final class ImportInbox {
       try data.write(to: metadata)
       try inbox.sync(metadata)
       try inbox.sync(dir, directory: true)
+      accepted += 1
+      savedBytes += size
+      remaining -= size
     }
     @discardableResult
     func commit() throws -> ImportReceiptSummary {
@@ -337,10 +367,17 @@ final class ImportInbox {
         guard nextOrder == expectedCount, total <= inbox.limits.maxBatchBytes
         else { throw ImportIssue.storage }
         let receipts = try inbox.inspectBatch(working)
-        guard receipts.count == expectedCount,
-          receipts.map({ $0.order }) == Array(0..<expectedCount),
-          receipts.reduce(Int64(0), { $0 + $1.size }) == total
+        guard receipts.count == accepted,
+          receipts.map({ $0.order }) == Array(0..<accepted),
+          receipts.reduce(Int64(0), { $0 + $1.size }) == savedBytes
         else { throw ImportIssue.storage }
+        let summary = ImportReceiptSummary(ids: receipts.map { $0.id }, names: receipts.map { $0.name },
+                                           pendingCount: existingCount + accepted,
+                                           skipped: expectedCount - accepted)
+        if accepted == 0 {
+          try abort()
+          return summary
+        }
         try inbox.sync(working, directory: true)
         let destination = try inbox.reserveBatch()
         try cancellation.check()
@@ -353,8 +390,7 @@ final class ImportInbox {
           try inbox.sync(destination.deletingLastPathComponent(), directory: true)
           try inbox.sync(inbox.root, directory: true)
         } catch { throw ImportIssue.publicationUncertain }
-        return ImportReceiptSummary(ids: receipts.map { $0.id }, names: receipts.map { $0.name },
-                                    pendingCount: existingCount + expectedCount)
+        return summary
       } catch {
         try abort()
         throw (error as? ImportIssue) ?? ImportIssue.storage
@@ -457,7 +493,7 @@ final class ImportInbox {
     guard (1...limits.maxFileBytes).contains(size), (0..<Int64(limits.maxFiles)).contains(order),
       try regularSize(payload) == size else { throw ImportIssue.storage }
     return Receipt(directory: directory, id: id, name: name, size: size, order: Int(order),
-                   fromExtension: json["fromExtension"] as? Bool == true)
+                   sha256: json["sha256"] as? String, fromExtension: json["fromExtension"] as? Bool == true)
   }
   private func integer(_ value: Any?) throws -> Int64 {
     guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),

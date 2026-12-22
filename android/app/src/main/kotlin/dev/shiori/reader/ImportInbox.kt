@@ -3,12 +3,14 @@ package dev.shiori.reader
 import android.system.Os
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.util.Base64
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.channels.OverlappingFileLockException
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 
@@ -35,6 +37,7 @@ internal class ImportInbox internal constructor(
         val name: String,
         val size: Long,
         val order: Int,
+        val sha256: String?,
     ) {
         fun channelValue(): Map<String, Any> = mapOf(
             "id" to id, "name" to name, "size" to size,
@@ -81,11 +84,9 @@ internal class ImportInbox internal constructor(
         val existing = inspect()
         if (inputs.isEmpty()) throw Issue("unreadable")
         if (inputs.size > maxFiles) throw Issue("batchLimit")
-        if (existing.size + inputs.size > maxFiles) throw Issue("inboxFull")
         val existingBytes = existing.sumOf { it.size }
         fun checkBytes(bytes: Long) {
             if (bytes > maxBatchBytes) throw Issue("batchLimit")
-            if (bytes > maxBatchBytes - existingBytes) throw Issue("inboxFull")
         }
         fun checkCancellation() { if (cancelled()) throw Issue("cancelled") }
         checkCancellation()
@@ -108,7 +109,13 @@ internal class ImportInbox internal constructor(
             var total = 0L
             var reported = 0L
             val buffer = ByteArray(BUFFER_BYTES)
-            val ids = prepared.mapIndexed { order, source ->
+            val seen = existing.mapNotNullTo(mutableSetOf()) { it.sha256 }
+            val legacy = existing.filter { it.sha256 == null }.groupBy { it.size }.toMutableMap()
+            val ids = mutableListOf<String>()
+            var remaining = maxBatchBytes - existingBytes
+            for (source in prepared) {
+                val order = ids.size
+                val hash = MessageDigest.getInstance("SHA-256")
                 checkCancellation()
                 val id = UUID.randomUUID().toString()
                 val item = File(working, "item-${order.toString().padStart(4, '0')}-$id")
@@ -127,17 +134,39 @@ internal class ImportInbox internal constructor(
                             total += count
                             if (size > maxFileBytes) throw Issue("tooLarge")
                             checkBytes(total)
-                            output.write(buffer, 0, count)
+                            hash.update(buffer, 0, count)
+                            // Finish comparing a possible duplicate even when the inbox is full.
+                            if (size <= remaining) output.write(buffer, 0, count)
                             if (total - reported >= PROGRESS_BYTES) {
                                 progress(total)
                                 reported = total
                             }
                         }
                         if (size == 0L) throw Issue("unreadable")
-                        output.fd.sync()
+                        if (size <= remaining) output.fd.sync()
                     }
                 }
-                val metadata = JSONObject(mapOf("id" to id, "name" to source.name, "size" to size, "order" to order))
+                val digest = Base64.encodeToString(hash.digest(), Base64.NO_WRAP)
+                // Old receipts have no fingerprint. Read only matching sizes, once per batch.
+                legacy.remove(size)?.forEach { old ->
+                    File(old.directory, "payload").inputStream().use { stream ->
+                        while (true) {
+                            checkCancellation()
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            hash.update(buffer, 0, count)
+                        }
+                    }
+                    seen.add(Base64.encodeToString(hash.digest(), Base64.NO_WRAP))
+                }
+                if (!seen.add(digest)) {
+                    deleteTree(item)
+                    continue
+                }
+                if (existing.size + ids.size >= maxFiles || size > remaining) throw Issue("inboxFull")
+                remaining -= size
+                val metadata = JSONObject(mapOf("id" to id, "name" to source.name,
+                    "size" to size, "order" to order, "sha256" to digest))
                     .toString().toByteArray(Charsets.UTF_8)
                 if (metadata.size > MAX_RECEIPT_BYTES) throw Issue("unreadable")
                 FileOutputStream(File(item, "receipt.json")).use { output ->
@@ -145,8 +174,10 @@ internal class ImportInbox internal constructor(
                     output.fd.sync()
                 }
                 syncDirectory(item)
-                id
+                ids.add(id)
             }
+            checkCancellation()
+            if (ids.isEmpty()) return@locked ids
             syncDirectory(working)
             val destination = reserveBatch()
             checkCancellation()
@@ -294,7 +325,7 @@ internal class ImportInbox internal constructor(
         val order = if (legacy) 0L else integer(json.get("order"))
         if (id.isEmpty() || name.isEmpty() || size !in 1..maxFileBytes ||
             order !in 0 until maxFiles || payload.length() != size) throw Issue("storage")
-        return Receipt(directory, id, name, size, order.toInt())
+        return Receipt(directory, id, name, size, order.toInt(), json.opt("sha256") as? String)
     }
 
     private fun integer(value: Any): Long = when (value) {

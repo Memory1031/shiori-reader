@@ -46,14 +46,19 @@ final class ImportSourceException implements Exception {
   final ImportProblem problem;
 }
 
+/// Only populated on a successful mobile receive that skipped pending copies.
+typedef ImportDuplicates = ({int added, int skipped});
+
 final class ImportSourceEvent {
   const ImportSourceEvent({
     this.copiedBytes,
     this.problem,
     this.completed = false,
+    this.duplicates,
   });
   final ImportProblem? problem;
   final bool completed;
+  final ImportDuplicates? duplicates;
   final int? copiedBytes;
 }
 

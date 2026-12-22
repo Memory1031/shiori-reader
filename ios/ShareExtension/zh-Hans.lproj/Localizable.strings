@@ -6,6 +6,10 @@
 "receive_help" = "请稍候，正在准备文件。";
 "received_count_one" = "已保存 1 个文件";
 "received_count" = "已保存 %d 个文件";
+"already_pending_one" = "该文件已在待导入列表中";
+"already_pending" = "这 %d 个文件均已在待导入列表中";
+"skipped_count_one" = "已跳过 1 个重复文件。";
+"skipped_count" = "已跳过 %d 个重复文件。";
 "received_help" = "打开 Shiori 即可导入，或继续分享其他文件。";
 "pending_count" = "当前共有 %d 个文件等待导入";
 "more_files_one" = "还有 1 个文件";
