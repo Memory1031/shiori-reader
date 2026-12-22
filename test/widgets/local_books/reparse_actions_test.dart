@@ -90,7 +90,16 @@ void main() {
       await choose(h.l.novelDetailsTitle);
       expect(h.details, 1);
       await choose(h.l.localDeleteBook);
-      expect(find.text(h.l.localFileDeleteTitle(book.title)), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text(h.l.localDeleteTitle), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(book.title),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text(h.l.importCancel));
       await tester.pumpAndSettle();
       expect(h.store.deletes, 0);

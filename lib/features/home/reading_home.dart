@@ -348,60 +348,64 @@ class _ReadingHomeState extends State<ReadingHome> {
 
   /// Details for [key]. Opened over a [reader] route, reading actions go
   /// back to that reader instead of stacking another one on top.
-  Widget _detail(
-    BuildContext context,
-    NovelKey key, {
-    Route<void>? reader,
-  }) => LibraryObserver(
-    controller: _library,
-    builder: (context, library) => DetailScreen(
-      novel: key,
-      repository: widget.repository,
-      images: widget.images,
-      onTarget: (target) => _read(
-        context,
-        ReaderDestination(target.chapterKey, blockKey: target.blockKey),
-        replacing: reader,
-      ),
-      onChapter: (chapter) =>
-          _read(context, ReaderDestination(chapter), replacing: reader),
-      onRead: reader == null
-          ? _continue
-          // The reader beneath already shows this book's progress.
-          : (_) => Navigator.of(context).pop(),
-      progress: library.progressFor(key),
-      isOnShelf: library.contains(key),
-      actionFailure: library.writeFailure ?? library.shelfFailure,
-      showPendingActions: false,
-      onShelfSnapshot:
-          !library.shelfReady || library.shelfFailure != null || library.writing
-          ? null
-          : (summary) async {
-              if (!library.contains(key)) {
-                await library.add(summary);
-                return;
-              }
-              final removed = await removeShelfBook(context, library, summary);
-              if (removed &&
-                  (key.sourceId == LocalBookIdentity.sourceId ||
-                      reader != null) &&
-                  context.mounted) {
-                if (reader != null &&
-                    key.sourceId != LocalBookIdentity.sourceId) {
-                  await WidgetsBinding.instance.endOfFrame;
-                  if (!context.mounted) return;
-                }
-                // The book is gone: close its reader, if open, and every
-                // page opened for it, back to the current section's root.
-                Navigator.of(
-                  context,
-                  rootNavigator: true,
-                ).popUntil((route) => route.isFirst);
-                _navigation.select(_navigation.section);
-              }
-            },
-    ),
-  );
+  Widget _detail(BuildContext context, NovelKey key, {Route<void>? reader}) =>
+      LibraryObserver(
+        controller: _library,
+        builder: (context, library) => DetailScreen(
+          novel: key,
+          repository: widget.repository,
+          images: widget.images,
+          onTarget: (target) => _read(
+            context,
+            ReaderDestination(target.chapterKey, blockKey: target.blockKey),
+            replacing: reader,
+          ),
+          onChapter: (chapter) =>
+              _read(context, ReaderDestination(chapter), replacing: reader),
+          onRead: reader == null
+              ? _continue
+              // The reader beneath already shows this book's progress.
+              : (_) => Navigator.of(context).pop(),
+          progress: library.progressFor(key),
+          isOnShelf: library.contains(key),
+          actionFailure: library.writeFailure ?? library.shelfFailure,
+          showPendingActions: false,
+          onShelfSnapshot:
+              !library.shelfReady ||
+                  library.shelfFailure != null ||
+                  library.writing
+              ? null
+              : (summary) async {
+                  if (!library.contains(key)) {
+                    await library.add(summary);
+                    return;
+                  }
+                  final removed = await removeShelfBook(
+                    context,
+                    library,
+                    summary,
+                    images: widget.images,
+                  );
+                  if (removed &&
+                      (key.sourceId == LocalBookIdentity.sourceId ||
+                          reader != null) &&
+                      context.mounted) {
+                    if (reader != null &&
+                        key.sourceId != LocalBookIdentity.sourceId) {
+                      await WidgetsBinding.instance.endOfFrame;
+                      if (!context.mounted) return;
+                    }
+                    // The book is gone: close its reader, if open, and every
+                    // page opened for it, back to the current section's root.
+                    Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    ).popUntil((route) => route.isFirst);
+                    _navigation.select(_navigation.section);
+                  }
+                },
+        ),
+      );
 
   void _continue(NovelKey key) =>
       _routes.open(context, ContinueDestination(key));

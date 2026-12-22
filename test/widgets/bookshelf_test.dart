@@ -193,13 +193,13 @@ void main() {
         }
 
         await request();
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
         expect(management.deleted, isEmpty);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
         expect(controller.contains(book.key), isTrue);
         await request();
-        await tester.tap(find.text('Delete book and progress'));
+        await tester.tap(find.text('Delete book'));
         await tester.pumpAndSettle();
         expect(management.deleted, [book.key]);
         expect(cache.cleared, isEmpty);

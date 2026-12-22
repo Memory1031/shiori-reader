@@ -159,19 +159,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shelfDelete => '删除';
 
   @override
+  String get onlineRemoveTitle => '移出书架？';
+
+  @override
   String get onlineRemoveConfirm => '移出书架';
 
   @override
   String get localDeleteBook => '删除本地书籍';
 
   @override
-  String get onlineRemoveMessage => '将这本书移出书架，并清除缓存、阅读进度和书签。再次阅读将从头开始。';
+  String get onlineRemoveMessage => '将同时清除这本书的缓存、阅读进度和书签。\n再次阅读时将从头开始。';
 
   @override
-  String get onlineBookRemoved => '已移出书架，并清除缓存、阅读进度和书签。';
+  String get onlineBookRemoved => '已移出书架';
+
+  @override
+  String get onlineRemovePartial => '缓存已清除，但未能移出书架。';
 
   @override
   String get bookDeleteAndRemove => '移除所选';
+
+  @override
+  String get bookBatchMixedAction => '删除并移出';
 
   @override
   String get detailActionsPending => '暂不可用的阅读和书架操作仍在开发中。';
@@ -762,27 +771,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cacheClearTitle => '清除全部缓存？';
 
   @override
-  String get cacheClearBookTitle => '清除这本书的缓存？';
+  String get cacheClearBookTitle => '清除此书缓存？';
 
   @override
   String get cacheUnnamedBook => '这本书';
 
   @override
   String cacheClearBookCount(int chapters) {
-    return '当前已缓存 $chapters 个章节。';
+    return '$chapters 个离线章节';
   }
 
   @override
   String cacheClearAllCount(int books, int chapters) {
-    return '已缓存 $books 本书、$chapters 个章节。';
+    return '$books 本书 · $chapters 个离线章节';
   }
 
   @override
   String get cacheClearAllExplanation =>
-      '清除在线正文、目录、资料和图片缓存，保留书架、阅读进度和设置。再次打开这些内容可能需要联网。';
+      '将清除所有在线书籍的正文、目录、资料和图片缓存。\n再次阅读可能需要联网。\n\n本地书籍、书架、阅读进度和书签不受影响。';
 
   @override
-  String get cacheClearExplanation => '保留书架、阅读进度和设置。再次打开已清理内容可能需要联网。';
+  String get cacheClearExplanation => '清除后，再次阅读可能需要联网。\n书架、阅读进度和书签都会保留。';
+
+  @override
+  String get cacheBookCleared => '已清除此书缓存';
+
+  @override
+  String get cacheAllCleared => '已清除全部缓存';
 
   @override
   String get cacheClearBook => '清除此书缓存';
@@ -1138,29 +1153,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localBooksEmpty => '还没有导入本地书籍。';
 
   @override
-  String localFileDeleteTitle(String title) {
-    return '删除《$title》？';
-  }
-
-  @override
-  String get localFileDeleteMessage => '将删除应用内的书籍副本、阅读进度和书签。原始文件不会受到影响。';
-
-  @override
-  String get localFileDeleteConfirm => '删除书籍';
-
-  @override
   String get localDeleteTitle => '删除本地书籍？';
 
   @override
-  String localDeleteMessage(String title) {
-    return '将永久删除《$title》的应用内副本、阅读进度和书签。外部原文件保留。';
-  }
+  String get localDeleteMessage => '将删除应用内的书籍副本、阅读进度和书签。\n原始文件不受影响。';
 
   @override
-  String get localDeleteConfirm => '删除书籍和进度';
+  String get localDeleteConfirm => '删除书籍';
 
   @override
-  String get localDeleted => '本地书籍和阅读进度已删除。';
+  String get localDeleted => '已删除本地书籍';
 
   @override
   String get localCleanupPending => '书籍和进度已移除，剩余文件将在下次启动时清理。';
@@ -1739,17 +1741,33 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String bookBatchRemoveConfirm(int count) {
-    return '确认移除所选的 $count 本书？';
+    return '移除这 $count 本书？';
   }
 
   @override
   String bookBatchOnline(int count) {
-    return '$count 本在线书籍：移出书架，清除缓存、进度和书签。再次阅读将从头开始。';
+    return '在线书籍 · $count 本';
   }
 
   @override
   String bookBatchLocal(int count) {
-    return '$count 本本地书籍：永久删除应用内副本、进度和书签，保留外部原文件。';
+    return '本地书籍 · $count 本';
+  }
+
+  @override
+  String get bookBatchOnlineNotice => '移出书架，并清除缓存、阅读进度和书签。';
+
+  @override
+  String get bookBatchLocalNotice => '删除应用内副本、阅读进度和书签，保留原始文件。';
+
+  @override
+  String bookBatchDeleteConfirm(int count) {
+    return '删除这 $count 本本地书籍？';
+  }
+
+  @override
+  String bookBatchUnshelveConfirm(int count) {
+    return '将这 $count 本书移出书架？';
   }
 
   @override

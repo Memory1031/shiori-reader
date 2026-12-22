@@ -388,6 +388,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(await confirmed, isTrue);
+          expect(find.text(h.l.onlineBookRemoved), findsOneWidget);
           expect(h.cache.cleared, [online.key]);
           expect(h.library.contains(online.key), isFalse);
           final local = h.store.books.first;
@@ -397,15 +398,16 @@ void main() {
             NovelSummary(key: local.key, title: local.title),
           );
           await tester.pumpAndSettle();
-          expect(
-            find.text(h.l.localDeleteMessage(local.title)),
-            findsOneWidget,
-          );
+          expect(find.text(h.l.localDeleteMessage), findsOneWidget);
           expect(tester.takeException(), isNull);
           await h.screenshot(
             'local-delete-$lang-${desktop ? 'desktop' : 'phone'}',
           );
-          await tester.tap(find.widgetWithText(TextButton, h.l.importCancel));
+          expect(
+            find.byType(desktop ? AlertDialog : BottomSheet),
+            findsOneWidget,
+          );
+          await tester.tap(find.text(h.l.importCancel));
           await tester.pumpAndSettle();
           expect(await localCancelled, isFalse);
           expect(h.store.deleteCalls, isEmpty);
@@ -415,6 +417,37 @@ void main() {
       );
     }
   }
+
+  testWidgets(
+    'online removal reports a cleared cache when the shelf write fails',
+    (tester) async {
+      final h = ShelfBatchHarness(tester);
+      addTearDown(h.close);
+      await h.pump();
+      final book = h.online.first;
+      final result = removeShelfBook(
+        tester.element(find.byType(BookshelfView)),
+        h.library,
+        NovelSummary(key: book.key, title: book.title),
+      );
+      await tester.pumpAndSettle();
+      h.repository.controls.failNext(
+        AppFailure(
+          kind: FailureKind.database,
+          operation: Operation.libraryWrite,
+        ),
+      );
+      await tester.tap(
+        find.widgetWithText(FilledButton, h.l.onlineRemoveConfirm),
+      );
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+      expect(h.cache.cleared, [book.key]);
+      expect(h.library.contains(book.key), isTrue);
+      expect(find.text(h.l.onlineRemovePartial), findsOneWidget);
+      expect(find.text(h.l.onlineBookRemoved), findsNothing);
+    },
+  );
 
   testWidgets(
     'desktop batch dialogs bound text width and collapse completed details',
@@ -430,10 +463,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('book-selection-remove')));
       await tester.pumpAndSettle();
-      // A long notice widens the dialog; the book list follows it.
+      expect(find.text(h.l.bookBatchDeleteConfirm(2)), findsOneWidget);
+      expect(find.text(h.l.bookBatchOnlineNotice), findsNothing);
+      // The book list and notice fill the same content width.
       expect(
         tester.getSize(find.byType(BookBatchPreview)).width,
-        tester.getSize(find.text(h.l.bookBatchRemoveConfirm(2))).width,
+        tester.getSize(find.byType(BookBatchRemovalNotice)).width,
       );
       await h.screenshot('15-windows-local-removal-confirmation');
       await tester.tap(find.widgetWithText(TextButton, h.l.importCancel).last);
@@ -575,6 +610,9 @@ void main() {
           .toList();
       await tester.tap(find.byKey(const ValueKey('book-selection-remove')));
       await tester.pumpAndSettle();
+      expect(find.text(h.l.bookBatchRemoveConfirm(5)), findsOneWidget);
+      expect(find.text(h.l.bookBatchLocalNotice), findsOneWidget);
+      expect(find.text(h.l.bookBatchOnlineNotice), findsOneWidget);
       expect(find.text(h.l.bookBatchLocal(3)), findsOneWidget);
       expect(find.text(h.l.bookBatchOnline(2)), findsOneWidget);
       expect(h.store.deleteCalls, isEmpty);
@@ -592,7 +630,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('book-selection-remove')));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.widgetWithText(FilledButton, h.l.bookDeleteAndRemove),
+        find.widgetWithText(FilledButton, h.l.bookBatchMixedAction),
       );
       await h.frame();
       expect(h.store.deleteCalls, hasLength(1));

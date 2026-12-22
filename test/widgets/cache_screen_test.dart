@@ -252,7 +252,7 @@ void main() {
         }
 
         await openBook(cache.novel);
-        final dialog = find.byType(AlertDialog);
+        final dialog = find.byType(BottomSheet);
         expect(
           find.descendant(of: dialog, matching: find.text(title)),
           findsOneWidget,
@@ -283,14 +283,15 @@ void main() {
         await openStorageClear(tester);
         await tester.pumpAndSettle();
         expect(find.text(l.cacheClearTitle), findsOneWidget);
-        expect(find.text(l.cacheClearAllCount(4, 4)), findsOneWidget);
+        expect(find.text(l.cacheClearAllCount(3, 4)), findsOneWidget);
         expect(find.text(l.cacheClearAllExplanation), findsOneWidget);
         expect(cache.inspections, 1);
         expect(tester.takeException(), isNull);
-        await tester.tap(find.text(l.cacheClear));
+        await tester.tap(find.text(l.cacheClearAll));
         await tester.pumpAndSettle();
         expect(cache.clears, 1);
         expect(cache.clearedNovel, isNull);
+        expect(find.text('All cache cleared'), findsOneWidget);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
@@ -377,13 +378,13 @@ void main() {
       await openStorageClear(tester);
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
-      expect(find.text(l.cacheClearAllCount(1, 0)), findsOneWidget);
+      expect(find.text(l.cacheClearAllCount(0, 0)), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining('MiB'),
+          of: find.byType(BottomSheet),
+          matching: find.text('30 B'),
         ),
-        findsNothing,
+        findsOneWidget,
       );
       expect(cache.inspections, 1);
       await tester.tap(find.text(l.cacheCancel));
@@ -621,12 +622,13 @@ void main() {
         await tester.pumpAndSettle();
         await openStorageClear(tester);
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
         expect(cache.clears, 0);
         await tester.tap(find.byType(FilledButton));
         await tester.pumpAndSettle();
         expect(cache.clears, 1);
         expect(cache.clearedNovel, isNull);
+        expect(find.text('All cache cleared'), findsOneWidget);
         expect(find.text('Volume 1'), findsNothing);
       },
     );
@@ -659,6 +661,7 @@ void main() {
       await tester.tap(find.byType(FilledButton));
       await tester.pumpAndSettle();
       expect(cache.clearedNovel, cache.novel);
+      expect(find.text('Book cache cleared'), findsOneWidget);
       expect(find.text('Fixture book'), findsNothing);
       expect(find.text('No cached chapters yet'), findsOneWidget);
       expect(tester.takeException(), isNull);

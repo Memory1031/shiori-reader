@@ -366,10 +366,10 @@ void main() {
       await tester.tap(find.text(h.l.localDeleteBook));
       await tester.pumpAndSettle();
       expect(h.store.deletes, 0);
-      expect(find.text(h.l.localFileDeleteTitle('Book')), findsOneWidget);
-      expect(find.text(h.l.localFileDeleteMessage), findsOneWidget);
+      expect(find.text(h.l.localDeleteTitle), findsOneWidget);
+      expect(find.text(h.l.localDeleteMessage), findsOneWidget);
       await tester.tap(
-        find.widgetWithText(FilledButton, h.l.localFileDeleteConfirm),
+        find.widgetWithText(FilledButton, h.l.localDeleteConfirm),
       );
       await tester.pumpAndSettle();
       expect(h.store.deletes, 1);

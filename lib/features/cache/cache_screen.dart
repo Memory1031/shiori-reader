@@ -7,6 +7,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../../shared/source_image.dart';
 import '../../shared/widgets/book_list_tile.dart';
 import '../local_books/local_book_plate.dart';
+import '../bookshelf/book_confirmation.dart';
+import '../../shared/widgets/shiori_feedback.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import 'desktop_cache.dart';
@@ -98,60 +100,30 @@ class _CacheScreenState extends State<CacheScreen> {
     if (_locked) return;
     final l = AppLocalizations.of(context);
     final overview = _overview;
-    final chapters = overview?.chapters ?? const <CachedChapter>[];
-    final books = {
-      ...?overview?.books.keys,
-      for (final chapter in chapters) chapter.key.novelKey,
-    };
-    final bookTitle = key == null
-        ? null
-        : widget.summaryOf?.call(key)?.title ?? overview?.books[key]?.trim();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        constraints: const BoxConstraints(maxWidth: ShioriLayout.panel),
-        title: Text(key == null ? l.cacheClearTitle : l.cacheClearBookTitle),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (key != null) ...[
-              Text(
-                bookTitle?.isNotEmpty == true ? bookTitle! : l.cacheUnnamedBook,
+    if (overview == null) return;
+    final chapters = overview.chapters;
+    final summary = key == null ? null : widget.summaryOf?.call(key);
+    final bookTitle = summary?.title ?? overview.books[key]?.trim();
+    final confirmed = await confirmBookAction(
+      context,
+      title: key == null ? l.cacheClearTitle : l.cacheClearBookTitle,
+      preview: key == null
+          ? _storagePreview(context, overview)
+          : BookActionPreview(
+              title: bookTitle?.isNotEmpty == true
+                  ? bookTitle!
+                  : l.cacheUnnamedBook,
+              subtitle: l.cacheClearBookCount(
+                chapters.where((c) => c.key.novelKey == key).length,
               ),
-              const SizedBox(height: ShioriSpace.medium),
-              Text(
-                l.cacheClearBookCount(
-                  chapters
-                      .where((chapter) => chapter.key.novelKey == key)
-                      .length,
-                ),
-              ),
-            ] else
-              Text(l.cacheClearAllCount(books.length, chapters.length)),
-            const SizedBox(height: ShioriSpace.medium),
-            Text(
-              key == null
-                  ? l.cacheClearAllExplanation
-                  : l.cacheClearExplanation,
+              cover: summary?.cover ?? overview.covers[key],
+              images: widget.images,
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l.cacheCancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l.cacheClear),
-          ),
-        ],
-      ),
+      message: key == null
+          ? l.cacheClearAllExplanation
+          : l.cacheClearExplanation,
+      confirm: key == null ? l.cacheClearAll : l.cacheClear,
+      destructive: key == null,
     );
     if (confirmed != true || !mounted || _locked) return;
     setState(() => _busy = true);
@@ -165,6 +137,11 @@ class _CacheScreenState extends State<CacheScreen> {
       _refreshAfterMaintenance();
       return;
     }
+    ShioriFeedback.show(
+      context,
+      message: key == null ? l.cacheAllCleared : l.cacheBookCleared,
+      kind: ShioriFeedbackKind.success,
+    );
     await _load();
   }
 
@@ -311,6 +288,38 @@ class _CacheScreenState extends State<CacheScreen> {
     );
   }
 
+  (String, String) _size(int bytes) => bytes < 1024
+      ? ('$bytes', 'B')
+      : bytes < 1048576
+      ? ((bytes / 1024).toStringAsFixed(1), 'KiB')
+      : ((bytes / 1048576).toStringAsFixed(1), 'MiB');
+  String _sizeLabel(int bytes) {
+    final (value, unit) = _size(bytes);
+    return '$value $unit';
+  }
+
+  Widget _storagePreview(BuildContext context, CacheOverview overview) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context);
+    final chapters = overview.chapters;
+    final readable = chapters.map((c) => c.key.novelKey).toSet();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _sizeLabel(overview.textBytes + overview.imageBytes),
+          style: theme.textTheme.titleLarge,
+        ),
+        const SizedBox(height: ShioriSpace.tight),
+        Text(
+          l.cacheClearAllCount(readable.length, chapters.length),
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
   /// Total measured cache size and its text/image breakdown.
   Widget _storage(BuildContext context, int books) {
     final l = AppLocalizations.of(context);
@@ -319,17 +328,7 @@ class _CacheScreenState extends State<CacheScreen> {
     final textBytes = _overview?.textBytes ?? 0;
     final imageBytes = _overview?.imageBytes ?? 0;
     final total = textBytes + imageBytes;
-    (String, String) size(int bytes) => bytes < 1024
-        ? ('$bytes', 'B')
-        : bytes < 1048576
-        ? ((bytes / 1024).toStringAsFixed(1), 'KiB')
-        : ((bytes / 1048576).toStringAsFixed(1), 'MiB');
-    String sizeLabel(int bytes) {
-      final (value, unit) = size(bytes);
-      return '$value $unit';
-    }
-
-    final (value, unit) = size(total);
+    final (value, unit) = _size(total);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
@@ -469,8 +468,8 @@ class _CacheScreenState extends State<CacheScreen> {
               spacing: ShioriSpace.item,
               runSpacing: ShioriSpace.tight,
               children: [
-                legend(textColor, l.cacheTextSize(sizeLabel(textBytes))),
-                legend(imageColor, l.cacheImageSize(sizeLabel(imageBytes))),
+                legend(textColor, l.cacheTextSize(_sizeLabel(textBytes))),
+                legend(imageColor, l.cacheImageSize(_sizeLabel(imageBytes))),
               ],
             ),
           ],

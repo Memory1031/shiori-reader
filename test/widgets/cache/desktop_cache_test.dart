@@ -343,7 +343,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(h.l.cacheClearAll));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, h.l.cacheClear));
+      await tester.tap(find.widgetWithText(FilledButton, h.l.cacheClearAll));
       await tester.pumpAndSettle();
       expect(h.cache.clears, [h.cache.novel(0), null]);
       await h.close();

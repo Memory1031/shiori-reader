@@ -205,7 +205,7 @@ class _BookshelfViewState extends State<BookshelfView> {
           ], desktop: true);
         }
       case _BookAction.remove:
-        removeShelfBook(context, controller, book);
+        removeShelfBook(context, controller, book, images: widget.images);
       case _BookAction.select:
         _batch.enter(book.key);
     }
@@ -513,6 +513,7 @@ class _BookshelfViewState extends State<BookshelfView> {
                                           context,
                                           controller,
                                           book,
+                                          images: widget.images,
                                         );
                                       },
                                 child: Column(

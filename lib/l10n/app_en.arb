@@ -60,11 +60,14 @@
   "detailAddShelf": "Add to bookshelf",
   "detailRemoveShelf": "Remove from bookshelf",
   "shelfDelete": "Delete",
+  "onlineRemoveTitle": "Remove from bookshelf?",
   "onlineRemoveConfirm": "Remove",
   "localDeleteBook": "Delete local book",
-  "onlineRemoveMessage": "Remove this book from your bookshelf and clear its cache, progress and bookmarks. Reading will restart from the beginning.",
-  "onlineBookRemoved": "Book removed. Its cache, progress and bookmarks were cleared.",
+  "onlineRemoveMessage": "This also clears the book’s cache, reading progress and bookmarks. Next time you’ll start from the beginning.",
+  "onlineBookRemoved": "Removed from bookshelf",
+  "onlineRemovePartial": "The cache was cleared, but the book couldn’t be removed from your bookshelf.",
   "bookDeleteAndRemove": "Remove",
+  "bookBatchMixedAction": "Delete and remove",
   "detailActionsPending": "Unavailable reading and bookshelf actions are still in development.",
   "detailSynopsis": "Synopsis",
   "detailOnShelf": "In bookshelf",
@@ -347,18 +350,20 @@
   "cacheClearAll": "Clear all cache",
   "cacheEmpty": "No cached chapters yet",
   "cacheClearTitle": "Clear all cache?",
-  "cacheClearBookTitle": "Clear this book's cache?",
+  "cacheClearBookTitle": "Clear this book’s cache?",
   "cacheUnnamedBook": "This book",
-  "cacheClearBookCount": "Currently cached: {chapters, plural, =0{0 chapters} =1{1 chapter} other{{chapters} chapters}}.",
+  "cacheClearBookCount": "{chapters, plural, =1{1 offline chapter} other{{chapters} offline chapters}}",
   "@cacheClearBookCount": {
     "placeholders": {"chapters": {"type": "int"}}
   },
-  "cacheClearAllCount": "{books, plural, =0{0 books} =1{1 book} other{{books} books}} and {chapters, plural, =0{0 chapters} =1{1 chapter} other{{chapters} chapters}} cached.",
+  "cacheClearAllCount": "{books, plural, =1{1 offline book} other{{books} offline books}} · {chapters, plural, =1{1 chapter} other{{chapters} chapters}}",
   "@cacheClearAllCount": {
     "placeholders": {"books": {"type": "int"}, "chapters": {"type": "int"}}
   },
-  "cacheClearAllExplanation": "Clear cached chapters, contents, book details and images. Keep your bookshelf, progress and settings. Reopening cleared content may need an internet connection.",
-  "cacheClearExplanation": "Keep your bookshelf, progress and settings. Reopening cleared content may need an internet connection.",
+  "cacheClearAllExplanation": "This clears cached chapters, tables of contents, book details and images for all online books. You may need to reconnect to read them again.\n\nLocal books, your bookshelf, progress and bookmarks won’t be affected.",
+  "cacheClearExplanation": "You may need an internet connection to read this book again. Your bookshelf, progress and bookmarks will be kept.",
+  "cacheBookCleared": "Book cache cleared",
+  "cacheAllCleared": "All cache cleared",
   "cacheClearBook": "Clear book cache",
   "cacheCancel": "Cancel",
   "cacheClear": "Clear cache",
@@ -539,23 +544,12 @@
   "localBooksTitle": "Local files",
   "localBooksHint": "Manage your imported EPUB and TXT books.",
   "localBooksEmpty": "No local books imported yet.",
-  "localFileDeleteTitle": "Delete “{title}”?",
-  "@localFileDeleteTitle": {"placeholders": {"title": {"type": "String"}}},
-  "localFileDeleteMessage": "This removes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.",
-  "localFileDeleteConfirm": "Delete book",
   "localDeleteTitle": "Delete local book?",
-  "localDeleteMessage": "Permanently delete the imported copy, progress and bookmarks for “{title}”. Keep the original file.",
-  "localDeleteConfirm": "Delete book and progress",
-  "localDeleted": "Local book and reading progress deleted.",
+  "localDeleteMessage": "This deletes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.",
+  "localDeleteConfirm": "Delete book",
+  "localDeleted": "Local book deleted",
   "localCleanupPending": "Book and progress removed. Remaining files will be cleaned up at the next launch.",
   "localReadNow": "Read now",
-  "@localDeleteMessage": {
-    "placeholders": {
-      "title": {
-        "type": "String"
-      }
-    }
-  },
   "appAccentTitle": "Accent color",
   "appAccentTeal": "Soft teal",
   "appAccentBlueGrey": "Blue grey",
@@ -893,7 +887,7 @@
   "bookBatchRemoveTitle": "Remove selected books",
   "bookBatchLocalTitle": "Delete local books",
   "bookBatchOnlineTitle": "Remove from bookshelf",
-  "bookBatchRemoveConfirm": "Remove these {count} selected books?",
+  "bookBatchRemoveConfirm": "Remove {count, plural, =1{1 book} other{{count} books}}?",
   "@bookBatchRemoveConfirm": {
     "placeholders": {
       "count": {
@@ -901,7 +895,7 @@
       }
     }
   },
-  "bookBatchOnline": "{count} online books: remove from bookshelf and clear cache, progress and bookmarks. Read again from the beginning.",
+  "bookBatchOnline": "{count, plural, =1{1 online book} other{{count} online books}}",
   "@bookBatchOnline": {
     "placeholders": {
       "count": {
@@ -909,7 +903,7 @@
       }
     }
   },
-  "bookBatchLocal": "{count} local books: permanently delete imported copies, progress and bookmarks. Keep original files.",
+  "bookBatchLocal": "{count, plural, =1{1 local book} other{{count} local books}}",
   "@bookBatchLocal": {
     "placeholders": {
       "count": {
@@ -917,6 +911,12 @@
       }
     }
   },
+  "bookBatchOnlineNotice": "Remove from your bookshelf and clear cached content, reading progress and bookmarks.",
+  "bookBatchLocalNotice": "Delete imported copies, reading progress and bookmarks. Keep the original files.",
+  "bookBatchDeleteConfirm": "Delete {count, plural, =1{1 local book} other{{count} local books}}?",
+  "@bookBatchDeleteConfirm": {"placeholders": {"count": {"type": "int"}}},
+  "bookBatchUnshelveConfirm": "Remove {count, plural, =1{1 book} other{{count} books}} from your bookshelf?",
+  "@bookBatchUnshelveConfirm": {"placeholders": {"count": {"type": "int"}}},
   "bookBatchProgress": "{index} / {total} · {title}",
   "@bookBatchProgress": {
     "placeholders": {

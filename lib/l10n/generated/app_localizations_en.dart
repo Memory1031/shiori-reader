@@ -165,6 +165,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shelfDelete => 'Delete';
 
   @override
+  String get onlineRemoveTitle => 'Remove from bookshelf?';
+
+  @override
   String get onlineRemoveConfirm => 'Remove';
 
   @override
@@ -172,14 +175,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onlineRemoveMessage =>
-      'Remove this book from your bookshelf and clear its cache, progress and bookmarks. Reading will restart from the beginning.';
+      'This also clears the book’s cache, reading progress and bookmarks. Next time you’ll start from the beginning.';
 
   @override
-  String get onlineBookRemoved =>
-      'Book removed. Its cache, progress and bookmarks were cleared.';
+  String get onlineBookRemoved => 'Removed from bookshelf';
+
+  @override
+  String get onlineRemovePartial =>
+      'The cache was cleared, but the book couldn’t be removed from your bookshelf.';
 
   @override
   String get bookDeleteAndRemove => 'Remove';
+
+  @override
+  String get bookBatchMixedAction => 'Delete and remove';
 
   @override
   String get detailActionsPending =>
@@ -831,7 +840,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cacheClearTitle => 'Clear all cache?';
 
   @override
-  String get cacheClearBookTitle => 'Clear this book\'s cache?';
+  String get cacheClearBookTitle => 'Clear this book’s cache?';
 
   @override
   String get cacheUnnamedBook => 'This book';
@@ -841,11 +850,10 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       chapters,
       locale: localeName,
-      other: '$chapters chapters',
-      one: '1 chapter',
-      zero: '0 chapters',
+      other: '$chapters offline chapters',
+      one: '1 offline chapter',
     );
-    return 'Currently cached: $_temp0.';
+    return '$_temp0';
   }
 
   @override
@@ -853,27 +861,31 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       books,
       locale: localeName,
-      other: '$books books',
-      one: '1 book',
-      zero: '0 books',
+      other: '$books offline books',
+      one: '1 offline book',
     );
     String _temp1 = intl.Intl.pluralLogic(
       chapters,
       locale: localeName,
       other: '$chapters chapters',
       one: '1 chapter',
-      zero: '0 chapters',
     );
-    return '$_temp0 and $_temp1 cached.';
+    return '$_temp0 · $_temp1';
   }
 
   @override
   String get cacheClearAllExplanation =>
-      'Clear cached chapters, contents, book details and images. Keep your bookshelf, progress and settings. Reopening cleared content may need an internet connection.';
+      'This clears cached chapters, tables of contents, book details and images for all online books. You may need to reconnect to read them again.\n\nLocal books, your bookshelf, progress and bookmarks won’t be affected.';
 
   @override
   String get cacheClearExplanation =>
-      'Keep your bookshelf, progress and settings. Reopening cleared content may need an internet connection.';
+      'You may need an internet connection to read this book again. Your bookshelf, progress and bookmarks will be kept.';
+
+  @override
+  String get cacheBookCleared => 'Book cache cleared';
+
+  @override
+  String get cacheAllCleared => 'All cache cleared';
 
   @override
   String get cacheClearBook => 'Clear book cache';
@@ -1270,30 +1282,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localBooksEmpty => 'No local books imported yet.';
 
   @override
-  String localFileDeleteTitle(String title) {
-    return 'Delete “$title”?';
-  }
-
-  @override
-  String get localFileDeleteMessage =>
-      'This removes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.';
-
-  @override
-  String get localFileDeleteConfirm => 'Delete book';
-
-  @override
   String get localDeleteTitle => 'Delete local book?';
 
   @override
-  String localDeleteMessage(String title) {
-    return 'Permanently delete the imported copy, progress and bookmarks for “$title”. Keep the original file.';
-  }
+  String get localDeleteMessage =>
+      'This deletes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.';
 
   @override
-  String get localDeleteConfirm => 'Delete book and progress';
+  String get localDeleteConfirm => 'Delete book';
 
   @override
-  String get localDeleted => 'Local book and reading progress deleted.';
+  String get localDeleted => 'Local book deleted';
 
   @override
   String get localCleanupPending =>
@@ -1935,17 +1934,65 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String bookBatchRemoveConfirm(int count) {
-    return 'Remove these $count selected books?';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count books',
+      one: '1 book',
+    );
+    return 'Remove $_temp0?';
   }
 
   @override
   String bookBatchOnline(int count) {
-    return '$count online books: remove from bookshelf and clear cache, progress and bookmarks. Read again from the beginning.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count online books',
+      one: '1 online book',
+    );
+    return '$_temp0';
   }
 
   @override
   String bookBatchLocal(int count) {
-    return '$count local books: permanently delete imported copies, progress and bookmarks. Keep original files.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count local books',
+      one: '1 local book',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get bookBatchOnlineNotice =>
+      'Remove from your bookshelf and clear cached content, reading progress and bookmarks.';
+
+  @override
+  String get bookBatchLocalNotice =>
+      'Delete imported copies, reading progress and bookmarks. Keep the original files.';
+
+  @override
+  String bookBatchDeleteConfirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count local books',
+      one: '1 local book',
+    );
+    return 'Delete $_temp0?';
+  }
+
+  @override
+  String bookBatchUnshelveConfirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count books',
+      one: '1 book',
+    );
+    return 'Remove $_temp0 from your bookshelf?';
   }
 
   @override

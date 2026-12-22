@@ -43,13 +43,14 @@ class LibraryController extends ScopedController {
     NovelKey key,
     LibraryWriteLease lease, {
     required CancellationToken cancellation,
+    void Function()? onCacheCleared,
   }) {
     if (isClosed || _batch != lease || cancellation.isCancelled) {
       return Future.value(
         Failure(AppFailure.cancelled(Operation.libraryWrite)),
       );
     }
-    return _remove(key, cancellation);
+    return _remove(key, cancellation, onCacheCleared);
   }
 
   @override
@@ -161,14 +162,16 @@ class LibraryController extends ScopedController {
     ),
     (_) {},
   );
-  Future<bool> remove(NovelKey key) => _write<LocalBookDeletion>(
-    () => _remove(key, cancellation),
-    (result) => localCleanupPending = result.cleanupPending,
-  );
+  Future<bool> remove(NovelKey key, {void Function()? onCacheCleared}) =>
+      _write<LocalBookDeletion>(
+        () => _remove(key, cancellation, onCacheCleared),
+        (result) => localCleanupPending = result.cleanupPending,
+      );
 
   Future<Result<LocalBookDeletion>> _remove(
     NovelKey key,
     CancellationToken token,
+    void Function()? onCacheCleared,
   ) async {
     if (key.sourceId == LocalBookIdentity.sourceId) {
       final management = localBooks;
@@ -190,6 +193,7 @@ class LibraryController extends ScopedController {
       if (cleared case Failure(:final failure)) {
         return Failure<LocalBookDeletion>(failure);
       }
+      onCacheCleared?.call();
     }
     if (token.isCancelled) {
       return Failure(AppFailure.cancelled(Operation.libraryWrite));

@@ -20,6 +20,7 @@ class BookBatchOutcome {
     this.title,
     this.status, {
     this.failure,
+    this.cacheCleared = false,
     this.approximate = false,
     this.cleanupPending = false,
   });
@@ -27,7 +28,7 @@ class BookBatchOutcome {
   final String title;
   final BookBatchStatus status;
   final AppFailure? failure;
-  final bool approximate, cleanupPending;
+  final bool approximate, cleanupPending, cacheCleared;
 }
 
 /// One page's selection. Watch failures preserve the last reliable snapshot.

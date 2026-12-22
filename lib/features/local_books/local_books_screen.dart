@@ -23,6 +23,7 @@ import '../../shared/widgets/shiori_feedback.dart';
 import '../bookshelf/desktop_shelf.dart';
 import '../bookshelf/library_controller.dart';
 import '../bookshelf/book_batch_actions.dart';
+import '../bookshelf/book_confirmation.dart';
 import '../bookshelf/book_selection_controller.dart';
 import '../bookshelf/book_selection_widgets.dart';
 
@@ -204,29 +205,17 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
   Future<void> _delete(LocalBookInfo info) async {
     if (_busy) return;
     final l = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(l.localFileDeleteTitle(info.title)),
-        content: Text(l.localFileDeleteMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l.importCancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l.localFileDeleteConfirm),
-          ),
-        ],
+    final confirmed = await confirmBookRemoval(
+      context,
+      local: true,
+      book: BookActionPreview(
+        title: info.title,
+        subtitle: info.format.name.toUpperCase(),
+        cover: _covers[info.key],
+        images: widget.images,
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || _busy) return;
     setState(() {
       _deleting = true;
       _showDeleteResult = true;

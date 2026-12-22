@@ -186,12 +186,15 @@ class BookBatchActions extends ChangeNotifier with WidgetsBindingObserver {
       final confirmed = await _dialog<bool>(
         context,
         (dialog) => BookBatchPanel(
-          title: title,
+          title: local == 0
+              ? l.bookBatchUnshelveConfirm(online)
+              : online == 0
+              ? l.bookBatchDeleteConfirm(local)
+              : l.bookBatchRemoveConfirm(snapshot.length),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(l.bookBatchRemoveConfirm(snapshot.length)),
               BookBatchRemovalNotice(local: local, online: online),
               BookBatchPreview(books: snapshot),
             ],
@@ -203,7 +206,7 @@ class BookBatchActions extends ChangeNotifier with WidgetsBindingObserver {
                   ? l.bookDeleteSelected
                   : local == 0
                   ? l.onlineRemoveConfirm
-                  : l.bookDeleteAndRemove,
+                  : l.bookBatchMixedAction,
               () => Navigator.pop(dialog, true),
               primary: true,
               destructive: true,
@@ -241,12 +244,14 @@ class BookBatchActions extends ChangeNotifier with WidgetsBindingObserver {
             );
             continue;
           }
+          var cacheCleared = false;
           Result<LocalBookDeletion> result;
           try {
             result = await library.removeInBatch(
               book.key,
               lease,
               cancellation: request.token,
+              onCacheCleared: () => cacheCleared = true,
             );
           } catch (_) {
             result = Failure(
@@ -279,6 +284,7 @@ class BookBatchActions extends ChangeNotifier with WidgetsBindingObserver {
                   book.title,
                   BookBatchStatus.failed,
                   failure: failure,
+                  cacheCleared: cacheCleared,
                 );
                 if (library.isClosed ||
                     failure.kind == FailureKind.unsupported) {

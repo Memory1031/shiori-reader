@@ -10,7 +10,7 @@ import 'book_selection_controller.dart';
 
 /// Intrinsic width of batch dialog content; dialogs size to their widest
 /// child and stretch these views to match.
-const _contentWidth = 420.0;
+const bookPanelContentWidth = 420.0;
 
 /// The route a [BookBatchPanel] opens in: a dialog in wide windows,
 /// a bottom sheet in compact ones. A route that is not
@@ -98,24 +98,33 @@ class BookBatchPanel extends StatelessWidget {
           const SizedBox(height: ShioriSpace.item),
           Flexible(child: SingleChildScrollView(child: content)),
           const SizedBox(height: ShioriSpace.page),
-          Row(
-            children: [
-              for (final (i, action) in actions.indexed) ...[
-                if (i > 0) const SizedBox(width: ShioriSpace.small),
-                Expanded(
-                  child: action.primary
-                      ? FilledButton(
-                          style: action.destructive ? destructive : null,
-                          onPressed: action.onPressed,
-                          child: Text(action.label),
-                        )
-                      : OutlinedButton(
-                          onPressed: action.onPressed,
-                          child: Text(action.label),
-                        ),
-                ),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, action) in actions.indexed) ...[
+                  if (i > 0) const SizedBox(width: ShioriSpace.small),
+                  Expanded(
+                    child: action.primary
+                        ? FilledButton(
+                            style: action.destructive ? destructive : null,
+                            onPressed: action.onPressed,
+                            child: Text(
+                              action.label,
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : OutlinedButton(
+                            onPressed: action.onPressed,
+                            child: Text(
+                              action.label,
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
@@ -136,7 +145,7 @@ class BookBatchProgressView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SizedBox(
-      width: _contentWidth,
+      width: bookPanelContentWidth,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,30 +190,28 @@ class BookBatchRemovalNotice extends StatelessWidget {
   final int local, online;
   @override
   Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context),
-        colors = Theme.of(context).colorScheme;
-    Widget notice(IconData icon, String text, Color color) => Padding(
-      padding: const EdgeInsets.only(top: ShioriSpace.medium),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: ShioriSpace.small),
-          Expanded(child: Text(text)),
+    final l = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    final mixed = local > 0 && online > 0;
+    Widget notice(String heading, String message) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (mixed) ...[
+          Text(heading, style: text.titleSmall),
+          const SizedBox(height: ShioriSpace.tight),
         ],
-      ),
+        Text(message, style: text.bodyMedium),
+      ],
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: ShioriSpace.item,
       children: [
-        if (local > 0)
-          notice(Icons.delete_outline, l.bookBatchLocal(local), colors.error),
         if (online > 0)
-          notice(
-            Icons.bookmark_remove_outlined,
-            l.bookBatchOnline(online),
-            colors.onSurfaceVariant,
-          ),
+          notice(l.bookBatchOnline(online), l.bookBatchOnlineNotice),
+        if (local > 0) notice(l.bookBatchLocal(local), l.bookBatchLocalNotice),
       ],
     );
   }
@@ -245,7 +252,7 @@ class _BookBatchList extends StatelessWidget {
       color: colors.outlineVariant.withValues(alpha: .45),
     );
     return SizedBox(
-      width: _contentWidth,
+      width: bookPanelContentWidth,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colors.surfaceContainerHighest.withValues(alpha: .6),
@@ -253,7 +260,7 @@ class _BookBatchList extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: radius,
-          child: count <= 3
+          child: count <= 5
               ? ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: height),
                   child: SingleChildScrollView(
@@ -357,6 +364,7 @@ class BookBatchPreview extends StatelessWidget {
     padding: const EdgeInsets.only(top: ShioriSpace.item),
     child: _BookBatchList(
       count: books.length,
+      height: 212,
       builder: (_, i) {
         final book = books[i];
         return _BookBatchRow(
@@ -427,6 +435,8 @@ class BookBatchResultView extends StatelessWidget {
           : null,
       subtitle: switch (item.status) {
         BookBatchStatus.succeeded => null,
+        BookBatchStatus.failed when item.cacheCleared =>
+          '${l.onlineRemovePartial}\n${failureMessage(l, item.failure!)}',
         BookBatchStatus.failed => failureMessage(l, item.failure!),
         BookBatchStatus.unprocessed => l.bookBatchUnprocessed,
         BookBatchStatus.missing => l.bookBatchMissing,
@@ -440,7 +450,7 @@ class BookBatchResultView extends StatelessWidget {
       builder: (_, i) => row(rows[i]),
     );
     return SizedBox(
-      width: _contentWidth,
+      width: bookPanelContentWidth,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

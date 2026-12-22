@@ -59,11 +59,14 @@
   "detailAddShelf": "加入书架",
   "detailRemoveShelf": "移出书架",
   "shelfDelete": "删除",
+  "onlineRemoveTitle": "移出书架？",
   "onlineRemoveConfirm": "移出书架",
   "localDeleteBook": "删除本地书籍",
-  "onlineRemoveMessage": "将这本书移出书架，并清除缓存、阅读进度和书签。再次阅读将从头开始。",
-  "onlineBookRemoved": "已移出书架，并清除缓存、阅读进度和书签。",
+  "onlineRemoveMessage": "将同时清除这本书的缓存、阅读进度和书签。\n再次阅读时将从头开始。",
+  "onlineBookRemoved": "已移出书架",
+  "onlineRemovePartial": "缓存已清除，但未能移出书架。",
   "bookDeleteAndRemove": "移除所选",
+  "bookBatchMixedAction": "删除并移出",
   "detailActionsPending": "暂不可用的阅读和书架操作仍在开发中。",
   "detailSynopsis": "简介",
   "detailOnShelf": "已在书架",
@@ -346,18 +349,20 @@
   "cacheClearAll": "清除全部缓存",
   "cacheEmpty": "还没有缓存的正文",
   "cacheClearTitle": "清除全部缓存？",
-  "cacheClearBookTitle": "清除这本书的缓存？",
+  "cacheClearBookTitle": "清除此书缓存？",
   "cacheUnnamedBook": "这本书",
-  "cacheClearBookCount": "当前已缓存 {chapters} 个章节。",
+  "cacheClearBookCount": "{chapters} 个离线章节",
   "@cacheClearBookCount": {
     "placeholders": {"chapters": {"type": "int"}}
   },
-  "cacheClearAllCount": "已缓存 {books} 本书、{chapters} 个章节。",
+  "cacheClearAllCount": "{books} 本书 · {chapters} 个离线章节",
   "@cacheClearAllCount": {
     "placeholders": {"books": {"type": "int"}, "chapters": {"type": "int"}}
   },
-  "cacheClearAllExplanation": "清除在线正文、目录、资料和图片缓存，保留书架、阅读进度和设置。再次打开这些内容可能需要联网。",
-  "cacheClearExplanation": "保留书架、阅读进度和设置。再次打开已清理内容可能需要联网。",
+  "cacheClearAllExplanation": "将清除所有在线书籍的正文、目录、资料和图片缓存。\n再次阅读可能需要联网。\n\n本地书籍、书架、阅读进度和书签不受影响。",
+  "cacheClearExplanation": "清除后，再次阅读可能需要联网。\n书架、阅读进度和书签都会保留。",
+  "cacheBookCleared": "已清除此书缓存",
+  "cacheAllCleared": "已清除全部缓存",
   "cacheClearBook": "清除此书缓存",
   "cacheCancel": "取消",
   "cacheClear": "清除缓存",
@@ -538,23 +543,12 @@
   "localBooksTitle": "本地文件",
   "localBooksHint": "管理导入的 EPUB 和 TXT 书籍。",
   "localBooksEmpty": "还没有导入本地书籍。",
-  "localFileDeleteTitle": "删除《{title}》？",
-  "@localFileDeleteTitle": {"placeholders": {"title": {"type": "String"}}},
-  "localFileDeleteMessage": "将删除应用内的书籍副本、阅读进度和书签。原始文件不会受到影响。",
-  "localFileDeleteConfirm": "删除书籍",
   "localDeleteTitle": "删除本地书籍？",
-  "localDeleteMessage": "将永久删除《{title}》的应用内副本、阅读进度和书签。外部原文件保留。",
-  "localDeleteConfirm": "删除书籍和进度",
-  "localDeleted": "本地书籍和阅读进度已删除。",
+  "localDeleteMessage": "将删除应用内的书籍副本、阅读进度和书签。\n原始文件不受影响。",
+  "localDeleteConfirm": "删除书籍",
+  "localDeleted": "已删除本地书籍",
   "localCleanupPending": "书籍和进度已移除，剩余文件将在下次启动时清理。",
   "localReadNow": "立即阅读",
-  "@localDeleteMessage": {
-    "placeholders": {
-      "title": {
-        "type": "String"
-      }
-    }
-  },
   "appAccentTitle": "主题色",
   "appAccentTeal": "青绿",
   "appAccentBlueGrey": "蓝灰",
@@ -892,7 +886,7 @@
   "bookBatchRemoveTitle": "移除所选书籍",
   "bookBatchLocalTitle": "删除本地书籍",
   "bookBatchOnlineTitle": "移出书架",
-  "bookBatchRemoveConfirm": "确认移除所选的 {count} 本书？",
+  "bookBatchRemoveConfirm": "移除这 {count} 本书？",
   "@bookBatchRemoveConfirm": {
     "placeholders": {
       "count": {
@@ -900,7 +894,7 @@
       }
     }
   },
-  "bookBatchOnline": "{count} 本在线书籍：移出书架，清除缓存、进度和书签。再次阅读将从头开始。",
+  "bookBatchOnline": "在线书籍 · {count} 本",
   "@bookBatchOnline": {
     "placeholders": {
       "count": {
@@ -908,7 +902,7 @@
       }
     }
   },
-  "bookBatchLocal": "{count} 本本地书籍：永久删除应用内副本、进度和书签，保留外部原文件。",
+  "bookBatchLocal": "本地书籍 · {count} 本",
   "@bookBatchLocal": {
     "placeholders": {
       "count": {
@@ -916,6 +910,12 @@
       }
     }
   },
+  "bookBatchOnlineNotice": "移出书架，并清除缓存、阅读进度和书签。",
+  "bookBatchLocalNotice": "删除应用内副本、阅读进度和书签，保留原始文件。",
+  "bookBatchDeleteConfirm": "删除这 {count} 本本地书籍？",
+  "@bookBatchDeleteConfirm": {"placeholders": {"count": {"type": "int"}}},
+  "bookBatchUnshelveConfirm": "将这 {count} 本书移出书架？",
+  "@bookBatchUnshelveConfirm": {"placeholders": {"count": {"type": "int"}}},
   "bookBatchProgress": "{index} / {total} · {title}",
   "@bookBatchProgress": {
     "placeholders": {

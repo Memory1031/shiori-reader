@@ -616,7 +616,7 @@ void main() {
       expect(h.workspace.canPop(), isFalse);
 
       await remove();
-      await tester.tap(find.text('Delete book and progress'));
+      await tester.tap(find.text('Delete book'));
       await tester.pumpAndSettle();
       expect(find.text('Imported book'), findsNothing);
       expect(tester.takeException(), isNull);

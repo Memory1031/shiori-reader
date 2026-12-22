@@ -386,6 +386,12 @@ abstract class AppLocalizations {
   /// **'Delete'**
   String get shelfDelete;
 
+  /// No description provided for @onlineRemoveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from bookshelf?'**
+  String get onlineRemoveTitle;
+
   /// No description provided for @onlineRemoveConfirm.
   ///
   /// In en, this message translates to:
@@ -401,20 +407,32 @@ abstract class AppLocalizations {
   /// No description provided for @onlineRemoveMessage.
   ///
   /// In en, this message translates to:
-  /// **'Remove this book from your bookshelf and clear its cache, progress and bookmarks. Reading will restart from the beginning.'**
+  /// **'This also clears the book’s cache, reading progress and bookmarks. Next time you’ll start from the beginning.'**
   String get onlineRemoveMessage;
 
   /// No description provided for @onlineBookRemoved.
   ///
   /// In en, this message translates to:
-  /// **'Book removed. Its cache, progress and bookmarks were cleared.'**
+  /// **'Removed from bookshelf'**
   String get onlineBookRemoved;
+
+  /// No description provided for @onlineRemovePartial.
+  ///
+  /// In en, this message translates to:
+  /// **'The cache was cleared, but the book couldn’t be removed from your bookshelf.'**
+  String get onlineRemovePartial;
 
   /// No description provided for @bookDeleteAndRemove.
   ///
   /// In en, this message translates to:
   /// **'Remove'**
   String get bookDeleteAndRemove;
+
+  /// No description provided for @bookBatchMixedAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete and remove'**
+  String get bookBatchMixedAction;
 
   /// No description provided for @detailActionsPending.
   ///
@@ -1529,7 +1547,7 @@ abstract class AppLocalizations {
   /// No description provided for @cacheClearBookTitle.
   ///
   /// In en, this message translates to:
-  /// **'Clear this book\'s cache?'**
+  /// **'Clear this book’s cache?'**
   String get cacheClearBookTitle;
 
   /// No description provided for @cacheUnnamedBook.
@@ -1541,26 +1559,38 @@ abstract class AppLocalizations {
   /// No description provided for @cacheClearBookCount.
   ///
   /// In en, this message translates to:
-  /// **'Currently cached: {chapters, plural, =0{0 chapters} =1{1 chapter} other{{chapters} chapters}}.'**
+  /// **'{chapters, plural, =1{1 offline chapter} other{{chapters} offline chapters}}'**
   String cacheClearBookCount(int chapters);
 
   /// No description provided for @cacheClearAllCount.
   ///
   /// In en, this message translates to:
-  /// **'{books, plural, =0{0 books} =1{1 book} other{{books} books}} and {chapters, plural, =0{0 chapters} =1{1 chapter} other{{chapters} chapters}} cached.'**
+  /// **'{books, plural, =1{1 offline book} other{{books} offline books}} · {chapters, plural, =1{1 chapter} other{{chapters} chapters}}'**
   String cacheClearAllCount(int books, int chapters);
 
   /// No description provided for @cacheClearAllExplanation.
   ///
   /// In en, this message translates to:
-  /// **'Clear cached chapters, contents, book details and images. Keep your bookshelf, progress and settings. Reopening cleared content may need an internet connection.'**
+  /// **'This clears cached chapters, tables of contents, book details and images for all online books. You may need to reconnect to read them again.\n\nLocal books, your bookshelf, progress and bookmarks won’t be affected.'**
   String get cacheClearAllExplanation;
 
   /// No description provided for @cacheClearExplanation.
   ///
   /// In en, this message translates to:
-  /// **'Keep your bookshelf, progress and settings. Reopening cleared content may need an internet connection.'**
+  /// **'You may need an internet connection to read this book again. Your bookshelf, progress and bookmarks will be kept.'**
   String get cacheClearExplanation;
+
+  /// No description provided for @cacheBookCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Book cache cleared'**
+  String get cacheBookCleared;
+
+  /// No description provided for @cacheAllCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'All cache cleared'**
+  String get cacheAllCleared;
 
   /// No description provided for @cacheClearBook.
   ///
@@ -2228,24 +2258,6 @@ abstract class AppLocalizations {
   /// **'No local books imported yet.'**
   String get localBooksEmpty;
 
-  /// No description provided for @localFileDeleteTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete “{title}”?'**
-  String localFileDeleteTitle(String title);
-
-  /// No description provided for @localFileDeleteMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'This removes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.'**
-  String get localFileDeleteMessage;
-
-  /// No description provided for @localFileDeleteConfirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete book'**
-  String get localFileDeleteConfirm;
-
   /// No description provided for @localDeleteTitle.
   ///
   /// In en, this message translates to:
@@ -2255,19 +2267,19 @@ abstract class AppLocalizations {
   /// No description provided for @localDeleteMessage.
   ///
   /// In en, this message translates to:
-  /// **'Permanently delete the imported copy, progress and bookmarks for “{title}”. Keep the original file.'**
-  String localDeleteMessage(String title);
+  /// **'This deletes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.'**
+  String get localDeleteMessage;
 
   /// No description provided for @localDeleteConfirm.
   ///
   /// In en, this message translates to:
-  /// **'Delete book and progress'**
+  /// **'Delete book'**
   String get localDeleteConfirm;
 
   /// No description provided for @localDeleted.
   ///
   /// In en, this message translates to:
-  /// **'Local book and reading progress deleted.'**
+  /// **'Local book deleted'**
   String get localDeleted;
 
   /// No description provided for @localCleanupPending.
@@ -3299,20 +3311,44 @@ abstract class AppLocalizations {
   /// No description provided for @bookBatchRemoveConfirm.
   ///
   /// In en, this message translates to:
-  /// **'Remove these {count} selected books?'**
+  /// **'Remove {count, plural, =1{1 book} other{{count} books}}?'**
   String bookBatchRemoveConfirm(int count);
 
   /// No description provided for @bookBatchOnline.
   ///
   /// In en, this message translates to:
-  /// **'{count} online books: remove from bookshelf and clear cache, progress and bookmarks. Read again from the beginning.'**
+  /// **'{count, plural, =1{1 online book} other{{count} online books}}'**
   String bookBatchOnline(int count);
 
   /// No description provided for @bookBatchLocal.
   ///
   /// In en, this message translates to:
-  /// **'{count} local books: permanently delete imported copies, progress and bookmarks. Keep original files.'**
+  /// **'{count, plural, =1{1 local book} other{{count} local books}}'**
   String bookBatchLocal(int count);
+
+  /// No description provided for @bookBatchOnlineNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from your bookshelf and clear cached content, reading progress and bookmarks.'**
+  String get bookBatchOnlineNotice;
+
+  /// No description provided for @bookBatchLocalNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete imported copies, reading progress and bookmarks. Keep the original files.'**
+  String get bookBatchLocalNotice;
+
+  /// No description provided for @bookBatchDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {count, plural, =1{1 local book} other{{count} local books}}?'**
+  String bookBatchDeleteConfirm(int count);
+
+  /// No description provided for @bookBatchUnshelveConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {count, plural, =1{1 book} other{{count} books}} from your bookshelf?'**
+  String bookBatchUnshelveConfirm(int count);
 
   /// No description provided for @bookBatchProgress.
   ///

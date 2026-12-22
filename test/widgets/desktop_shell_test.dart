@@ -827,7 +827,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('detail-remove')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete book and progress'));
+    await tester.tap(find.text('Delete book'));
     await tester.pumpAndSettle();
     expect(find.byType(DetailScreen, skipOffstage: false), findsNothing);
     expect(find.byType(AlertDialog), findsNothing);
