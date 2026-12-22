@@ -634,7 +634,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appAppearanceDescription =>
-      'Applies to app pages. Reading colors are set separately.';
+      'Reader paper and light or dark mode are set separately.';
 
   @override
   String get readerColors => 'Reading colors';
@@ -2278,6 +2278,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statisticsMonthly => 'Monthly reading';
+
+  @override
+  String get statisticsUnread => 'No reading';
+
+  @override
+  String statisticsBookCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count books',
+      one: '1 book',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get statisticsBooks => 'Read in this period';

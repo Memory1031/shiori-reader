@@ -42,6 +42,9 @@ class BookCover extends StatelessWidget {
                   media: book.cover!,
                   repository: images!,
                   readMode: readMode,
+                  placeholder: readMode == ReadMode.cacheOnly
+                      ? placeholder
+                      : null,
                   semanticLabel: AppLocalizations.of(context).detailCover,
                 )
               : placeholder ?? const CoverPlaceholder(),

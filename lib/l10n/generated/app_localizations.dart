@@ -1217,7 +1217,7 @@ abstract class AppLocalizations {
   /// No description provided for @appAppearanceDescription.
   ///
   /// In en, this message translates to:
-  /// **'Applies to app pages. Reading colors are set separately.'**
+  /// **'Reader paper and light or dark mode are set separately.'**
   String get appAppearanceDescription;
 
   /// No description provided for @readerColors.
@@ -3787,6 +3787,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Monthly reading'**
   String get statisticsMonthly;
+
+  /// No description provided for @statisticsUnread.
+  ///
+  /// In en, this message translates to:
+  /// **'No reading'**
+  String get statisticsUnread;
+
+  /// No description provided for @statisticsBookCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 book} other{{count} books}}'**
+  String statisticsBookCount(int count);
 
   /// No description provided for @statisticsBooks.
   ///

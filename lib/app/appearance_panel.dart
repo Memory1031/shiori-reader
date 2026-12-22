@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../shared/widgets/shiori_panel.dart';
+import '../shared/widgets/shiori_segmented_control.dart';
 import '../domain/models/models.dart';
 import '../l10n/generated/app_localizations.dart';
 import 'app_controller.dart';
@@ -262,67 +263,39 @@ class _AppearancePanelState extends State<_AppearancePanel> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context), controller = widget.controller;
-    final theme = Theme.of(context), scheme = theme.colorScheme;
+    final theme = Theme.of(context);
     // The panel host already applies safe-area insets.
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      padding: const EdgeInsets.fromLTRB(
+        ShioriSpace.page,
+        0,
+        ShioriSpace.page,
+        ShioriSpace.page,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(l.appAppearance, style: theme.textTheme.titleLarge),
-          const SizedBox(height: ShioriSpace.medium),
-          Text(l.appAppearanceDescription),
           const SizedBox(height: ShioriSpace.item),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final mode in AppThemeMode.values)
-                ChoiceChip(
-                  showCheckmark: false,
-                  avatar: Icon(
-                    switch (mode) {
-                      AppThemeMode.system => Icons.brightness_auto_outlined,
-                      AppThemeMode.light => Icons.light_mode_outlined,
-                      AppThemeMode.dark => Icons.dark_mode_outlined,
-                    },
-                    size: 18,
-                    // Follow the label in both states; the chip default tints
-                    // only unselected icons with the accent.
-                    color: controller.settings.themeMode == mode
-                        ? scheme.onSecondaryContainer
-                        : scheme.onSurfaceVariant,
-                  ),
-                  label: Text(_modeLabel(l, mode)),
-                  selected: controller.settings.themeMode == mode,
-                  onSelected: (_) => controller.setAppearance(mode),
-                ),
+          ShioriSegmentedControl(
+            labels: [
+              for (final mode in AppThemeMode.values) _modeLabel(l, mode),
             ],
+            selectedIndex: controller.settings.themeMode.index,
+            onChanged: (index) =>
+                controller.setAppearance(AppThemeMode.values[index]),
+            textStyle: theme.textTheme.labelLarge,
           ),
           const SizedBox(height: ShioriSpace.page),
           Text(l.appAccentTitle, style: theme.textTheme.titleMedium),
-          const SizedBox(height: ShioriSpace.small),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final accent in AppAccent.values)
-                ChoiceChip(
-                  // An explicit check avoids RawChip's selection scrim over
-                  // the color swatch during avatar/checkmark painting.
-                  showCheckmark: false,
-                  avatar: _AccentSwatch(
-                    color: accentColor(accent, theme.brightness),
-                    check: scheme.onPrimary,
-                    selected: controller.settings.accent == accent,
-                  ),
-                  label: Text(_accentLabel(l, accent)),
-                  selected: controller.settings.accent == accent,
-                  onSelected: (_) => controller.setAccent(accent),
-                ),
-            ],
+          const SizedBox(height: ShioriSpace.medium),
+          _AccentChoices(
+            selected: controller.settings.accent,
+            onSelect: controller.setAccent,
           ),
+          const SizedBox(height: ShioriSpace.item),
+          Text(l.appAppearanceDescription, style: theme.textTheme.bodySmall),
           if (controller.settingsFailure != null)
             TextButton(
               onPressed: controller.retrySettings,
@@ -344,23 +317,120 @@ class _AppearancePanelState extends State<_AppearancePanel> {
   }
 }
 
-/// The accent the choice applies, at a fixed size whether or not selected,
-/// with the selection check drawn on it rather than in its place.
-class _AccentSwatch extends StatelessWidget {
-  const _AccentSwatch({
-    required this.color,
-    required this.check,
-    required this.selected,
-  });
-  final Color color, check;
-  final bool selected;
+class _AccentChoices extends StatelessWidget {
+  const _AccentChoices({required this.selected, required this.onSelect});
+
+  final AppAccent selected;
+  final ValueChanged<AppAccent> onSelect;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: 18,
-    child: DecoratedBox(
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      child: selected ? Icon(Icons.check, size: 13, color: check) : null,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context), colors = theme.colorScheme;
+    Widget option(AppAccent accent) {
+      final active = accent == selected;
+      final color = accentColor(accent, theme.brightness);
+      return TextButton(
+        key: ValueKey(accent),
+        onPressed: () => onSelect(accent),
+        style: TextButton.styleFrom(
+          foregroundColor: colors.onSurface,
+          visualDensity: VisualDensity.standard,
+          minimumSize: const Size(0, kMinInteractiveDimension),
+          padding: const EdgeInsets.symmetric(vertical: ShioriSpace.tight),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ShioriShape.control),
+          ),
+        ),
+        child: Semantics(
+          selected: active,
+          inMutuallyExclusiveGroup: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: active ? color : Colors.transparent,
+                    width: 1.5,
+                  ),
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color,
+                  ),
+                  child: active
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 21,
+                          color: colors.onPrimary,
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(height: ShioriSpace.tight),
+              Text(
+                _accentLabel(l, accent),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  color: active ? colors.onSurface : colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    const gap = ShioriSpace.small;
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    var longest = 0.0;
+    for (final accent in AppAccent.values) {
+      painter.text = TextSpan(
+        text: _accentLabel(l, accent),
+        style: theme.textTheme.labelLarge,
+      );
+      painter.layout();
+      if (painter.width > longest) longest = painter.width;
+    }
+    painter.dispose();
+    final minWidth = (longest.ceilToDouble() + ShioriSpace.tight).clamp(
+      kMinInteractiveDimension,
+      double.infinity,
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final columns = bounds.maxWidth >= 4 * minWidth + 3 * gap
+            ? 4
+            : bounds.maxWidth >= 2 * minWidth + gap
+            ? 2
+            : 1;
+        return Column(
+          spacing: gap,
+          children: [
+            for (var i = 0; i < AppAccent.values.length; i += columns)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: gap,
+                  children: [
+                    for (final accent in AppAccent.values.skip(i).take(columns))
+                      Expanded(child: option(accent)),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }

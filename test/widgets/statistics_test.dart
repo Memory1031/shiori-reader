@@ -17,6 +17,7 @@ import 'package:shiori/data/local/record_codec.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/home/reading_home.dart';
+import 'package:shiori/features/local_books/local_book_plate.dart';
 import 'package:shiori/features/home/home_navigation.dart';
 import 'package:shiori/features/statistics/reading_statistics_controller.dart';
 import 'package:shiori/features/statistics/statistics_view.dart';
@@ -543,6 +544,7 @@ void main() {
       ),
     );
     await settle(tester);
+    expect(find.text('8 books'), findsOneWidget);
     expect(find.text('Book 4'), findsOneWidget);
     expect(find.text('Book 5'), findsNothing);
     expect(find.text('Removed books'), findsNothing);
@@ -680,7 +682,13 @@ void main() {
         ..physicalSize = const Size(1280, 900)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.runAsync(() => recorder.ready);
+      await tester.runAsync(() async {
+        await recorder.ready;
+        final key = NovelKey(sourceId: SourceId('s'), novelId: 'book');
+        final session =
+            (await repo.begin(key) as Success<ReadingRecordSession?>).value!;
+        await repo.submit(ReadingCheckpoint(session, 1, {20261021: 60000}));
+      });
       await tester.pumpWidget(
         ShioriApp(
           locale: const Locale('en'),
@@ -696,6 +704,7 @@ void main() {
       );
       await tester.tap(find.text('Open management'));
       await settle(tester);
+      expect(find.textContaining('Recording since'), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
       final dialog = tester.widget<Dialog>(find.byType(Dialog));
       final panel = find.byWidget(dialog.child!);
@@ -848,6 +857,7 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
+    expect(find.text('No reading'), findsOneWidget);
     expect(
       tester.getSemantics(chart).getSemanticsData().value,
       contains('0 min'),
@@ -918,6 +928,7 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -350));
       await settle(tester);
       expect(find.text('A long book title in local metadata'), findsOneWidget);
+      expect(find.byType(FileBookplate), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await settle(tester);
     },

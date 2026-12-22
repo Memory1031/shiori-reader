@@ -62,24 +62,27 @@ void main() {
                     'Dark',
                     'Light',
                   ]) {
-          final chip = find.widgetWithText(ChoiceChip, label);
-          await tester.ensureVisible(chip);
+          final option = find.widgetWithText(TextButton, label).last;
+          await tester.ensureVisible(option);
           await tester.pumpAndSettle();
-          expect(tester.getSize(chip).height, greaterThanOrEqualTo(48));
+          expect(tester.getSize(option).height, greaterThanOrEqualTo(48));
           // Accent and theme are independent inputs. Other swatches use
           // the same selection path, covered by appearance_test.dart.
           if (label == 'Warm brown' ||
               label == '暖棕' ||
               label == 'Dark' ||
               label == '深色') {
-            await tester.tap(chip);
+            await tester.tap(option);
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull, reason: label);
-            expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+            expect(
+              tester.getSemantics(option),
+              containsSemantics(isSelected: true),
+            );
           }
         }
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-        // Scrolled-off chips have clipped semantics bounds; their actual
+        // Scrolled-off options have clipped semantics bounds; their actual
         // target sizes are checked individually while brought into view.
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();

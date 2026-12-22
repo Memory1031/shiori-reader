@@ -208,9 +208,9 @@ void main() {
     await tester.tap(find.text('App appearance'));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Dark'));
+    await tester.tap(find.widgetWithText(TextButton, 'Dark').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Blue grey'));
+    await tester.tap(find.widgetWithText(TextButton, 'Blue grey').last);
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

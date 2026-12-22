@@ -589,7 +589,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appAppearance => '应用外观';
 
   @override
-  String get appAppearanceDescription => '仅影响应用页面；阅读配色单独设置。';
+  String get appAppearanceDescription => '阅读器的纸张和明暗模式可单独设置。';
 
   @override
   String get readerColors => '阅读配色';
@@ -2033,6 +2033,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get statisticsMonthly => '每月阅读';
+
+  @override
+  String get statisticsUnread => '未阅读';
+
+  @override
+  String statisticsBookCount(int count) {
+    return '$count 本';
+  }
 
   @override
   String get statisticsBooks => '这段时间读过';

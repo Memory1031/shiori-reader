@@ -242,7 +242,7 @@
   "readerRestoreNearby": "Content changed. Restored to a nearby position.",
   "readerRestoreReadFailed": "Could not load saved progress. Saving is paused. Tap to retry.",
   "appAppearance": "App appearance",
-  "appAppearanceDescription": "Applies to app pages. Reading colors are set separately.",
+  "appAppearanceDescription": "Reader paper and light or dark mode are set separately.",
   "readerColors": "Reading colors",
   "readerPaper": "Paper",
   "readerWarm": "Warm paper",
@@ -1056,6 +1056,9 @@
   },
   "statisticsDaily": "Daily reading",
   "statisticsMonthly": "Monthly reading",
+  "statisticsUnread": "No reading",
+  "statisticsBookCount": "{count, plural, =1{1 book} other{{count} books}}",
+  "@statisticsBookCount": {"placeholders": {"count": {"type": "int"}}},
   "statisticsBooks": "Read in this period",
   "statisticsShowAllBooks": "Show all {count} books",
   "@statisticsShowAllBooks": {

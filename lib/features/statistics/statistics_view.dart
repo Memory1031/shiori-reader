@@ -10,6 +10,7 @@ import '../../shared/widgets/book_cover.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import '../../shared/widgets/shiori_panel.dart';
 import '../../shared/widgets/shiori_segmented_control.dart';
+import '../local_books/local_book_plate.dart';
 import 'reading_statistics_controller.dart';
 
 String readingDuration(AppLocalizations l, int ms) {
@@ -24,16 +25,22 @@ String readingDuration(AppLocalizations l, int ms) {
 }
 
 class _DurationMetric extends StatelessWidget {
-  const _DurationMetric(this.milliseconds, {super.key, required this.style});
+  const _DurationMetric(
+    this.milliseconds, {
+    super.key,
+    required this.style,
+    this.compact = false,
+  });
+  final bool compact;
   final int milliseconds;
   final TextStyle style;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final unitStyle = Theme.of(
-      context,
-    ).textTheme.bodyMedium!.copyWith(fontSize: style.fontSize! / 2);
+    final unitStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
+      fontSize: compact ? 12 : style.fontSize! / 2,
+    );
     final minutes = milliseconds ~/ 60000;
     Widget group(int value, String unit) => Text.rich(
       TextSpan(
@@ -67,7 +74,7 @@ class _DurationMetric extends StatelessWidget {
               ),
             )
           : Wrap(
-              spacing: ShioriSpace.medium,
+              spacing: compact ? ShioriSpace.small : ShioriSpace.medium,
               crossAxisAlignment: WrapCrossAlignment.end,
               children: [
                 if (minutes >= 60) group(minutes ~/ 60, l.statisticsHoursUnit),
@@ -450,19 +457,19 @@ class _StatisticsViewState extends State<StatisticsView>
               : data.days[readingDay(date)] ?? 0,
         )
         .toList();
-    final locale = MaterialLocalizations.of(context);
-    final lifetime = Text(
-      '${l.statisticsLifetime} ${readingDuration(l, data.lifetime)}',
-      style: theme.textTheme.bodySmall,
+    Widget metric(String label, int value) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: theme.textTheme.bodySmall),
+        const SizedBox(height: ShioriSpace.tight),
+        _DurationMetric(
+          value,
+          style: theme.textTheme.titleLarge!,
+          compact: true,
+        ),
+      ],
     );
-    final since = data.settings.startedDay == null
-        ? null
-        : Text(
-            l.statisticsSince(
-              locale.formatShortDate(readingDate(data.settings.startedDay!)),
-            ),
-            style: theme.textTheme.bodySmall,
-          );
     Widget summary() => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -487,18 +494,33 @@ class _StatisticsViewState extends State<StatisticsView>
             ),
           ),
 
-        Wrap(
-          spacing: ShioriSpace.page,
-          runSpacing: ShioriSpace.tight,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '${l.statisticsToday} ${readingDuration(l, data.today)}',
-              style: theme.textTheme.titleSmall,
-            ),
-            lifetime,
-            ?since,
-          ],
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final todayMetric = metric(l.statisticsToday, data.today);
+              final lifetimeMetric = metric(
+                l.statisticsLifetime,
+                data.lifetime,
+              );
+              if (bounds.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(220)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: ShioriSpace.medium,
+                  children: [todayMetric, lifetimeMetric],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: todayMetric),
+                  const SizedBox(width: ShioriSpace.item),
+                  Expanded(child: lifetimeMetric),
+                ],
+              );
+            },
+          ),
         ),
         if (!data.settings.enabled) ...[
           const SizedBox(height: ShioriSpace.small),
@@ -545,7 +567,25 @@ class _StatisticsViewState extends State<StatisticsView>
     final booksHeading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.statisticsBooks, style: theme.textTheme.titleMedium),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(
+              child: Text(
+                l.statisticsBooks,
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            if (data.books.isNotEmpty) ...[
+              const SizedBox(width: ShioriSpace.small),
+              Text(
+                l.statisticsBookCount(data.books.length),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
         if (data.books.isEmpty && data.anonymous == 0)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: ShioriSpace.item),
@@ -827,6 +867,7 @@ class _StatisticsViewState extends State<StatisticsView>
 
   Widget _book(BuildContext context, ReadingBookTime time) {
     final l = AppLocalizations.of(context), theme = Theme.of(context);
+    final book = time.summary;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: ShioriSpace.medium),
       child: LayoutBuilder(
@@ -835,10 +876,14 @@ class _StatisticsViewState extends State<StatisticsView>
             SizedBox(
               width: ShioriSpace.section,
               height: kMinInteractiveDimension,
-              child: time.summary == null
-                  ? const CoverPlaceholder()
+              child: book == null
+                  ? Icon(
+                      Icons.menu_book_outlined,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    )
                   : BookCover(
-                      book: time.summary!,
+                      book: book,
+                      placeholder: FileBookplate(title: book.title),
                       images: widget.images,
                       readMode: ReadMode.cacheOnly,
                     ),
@@ -846,7 +891,7 @@ class _StatisticsViewState extends State<StatisticsView>
             const SizedBox(width: ShioriSpace.medium),
             Expanded(
               child: Text(
-                time.summary?.title ?? l.statisticsMissingBook,
+                book?.title ?? l.statisticsMissingBook,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium,
@@ -919,6 +964,7 @@ class _ReadingChartState extends State<_ReadingChart> {
         ? locale.formatMonthYear(dates[i])
         : locale.formatMediumDate(dates[i]);
     String label(int i) => '${date(i)} · ${readingDuration(l, values[i])}';
+    final shown = (_hovered ?? selected).clamp(0, values.length - 1);
     void move(int direction) =>
         widget.onSelect((selected + direction).clamp(0, values.length - 1));
     final plot = Semantics(
@@ -1091,7 +1137,33 @@ class _ReadingChartState extends State<_ReadingChart> {
           ],
         ),
         const SizedBox(height: ShioriSpace.small),
-        Text(label(_hovered ?? selected), style: theme.textTheme.bodySmall),
+        Row(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: const SizedBox.square(dimension: 8),
+            ),
+            const SizedBox(width: ShioriSpace.small),
+            Expanded(
+              child: Text(date(shown), style: theme.textTheme.bodySmall),
+            ),
+            const SizedBox(width: ShioriSpace.small),
+            Expanded(
+              child: Text(
+                values[shown] == 0
+                    ? l.statisticsUnread
+                    : readingDuration(l, values[shown]),
+                textAlign: TextAlign.end,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -1187,6 +1259,23 @@ class _RecordSettings extends StatefulWidget {
 
 class _RecordSettingsState extends State<_RecordSettings> {
   bool _busy = false, _failed = false;
+
+  // The first checkpoint can have been saved since the preferences were loaded.
+  late final _initialRecord = widget.controller.repository.settings();
+
+  Widget _since(BuildContext context, int? day) {
+    if (day == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ShioriSpace.small),
+      child: Text(
+        AppLocalizations.of(context).statisticsSince(
+          MaterialLocalizations.of(context).formatShortDate(readingDate(day)),
+        ),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+
   Future<void> _run(Future<bool> Function() task) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -1294,6 +1383,21 @@ class _RecordSettingsState extends State<_RecordSettings> {
                   : (value) => _run(() => c.setEnabled(value)),
             ),
             const SizedBox(height: ShioriSpace.medium),
+            if (c.settings?.startedDay case final day?)
+              _since(context, day)
+            else if (c.settings != null)
+              FutureBuilder(
+                future: _initialRecord,
+                builder: (context, snapshot) {
+                  final day = switch (snapshot.data) {
+                    Success(:final value)
+                        when value.epoch == c.settings?.epoch =>
+                      value.startedDay,
+                    _ => null,
+                  };
+                  return _since(context, day);
+                },
+              ),
             Text(l.statisticsRetention, style: theme.textTheme.bodySmall),
             if (_failed || c.failure != null) ...[
               const SizedBox(height: ShioriSpace.medium),

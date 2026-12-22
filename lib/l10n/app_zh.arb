@@ -241,7 +241,7 @@
   "readerRestoreNearby": "内容更新，已恢复到附近位置",
   "readerRestoreReadFailed": "无法读取已存进度，已暂停保存。点按重试。",
   "appAppearance": "应用外观",
-  "appAppearanceDescription": "仅影响应用页面；阅读配色单独设置。",
+  "appAppearanceDescription": "阅读器的纸张和明暗模式可单独设置。",
   "readerColors": "阅读配色",
   "readerPaper": "纸白",
   "readerWarm": "暖纸",
@@ -1055,6 +1055,9 @@
   },
   "statisticsDaily": "每日阅读",
   "statisticsMonthly": "每月阅读",
+  "statisticsUnread": "未阅读",
+  "statisticsBookCount": "{count} 本",
+  "@statisticsBookCount": {"placeholders": {"count": {"type": "int"}}},
   "statisticsBooks": "这段时间读过",
   "statisticsShowAllBooks": "展开全部（{count} 本）",
   "@statisticsShowAllBooks": {

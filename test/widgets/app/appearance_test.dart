@@ -116,46 +116,53 @@ void main() {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       for (final mode in ['Light', 'Dark']) {
-        await tester.tap(find.widgetWithText(ChoiceChip, mode));
+        await tester.tap(find.widgetWithText(TextButton, mode).last);
         await tester.pumpAndSettle();
         for (final label in ['Soft teal', 'Blue grey']) {
-          final chip = find.widgetWithText(ChoiceChip, label);
-          await tester.tap(chip);
+          final option = find.widgetWithText(TextButton, label).last;
+          await tester.tap(option);
           await tester.pumpAndSettle();
-          for (final location in [tester.getCenter(chip), Offset.zero]) {
+          for (final location in [tester.getCenter(option), Offset.zero]) {
             await mouse.moveTo(location);
             await tester.pumpAndSettle();
-            final selected = tester.widget<ChoiceChip>(chip);
-            expect(selected.selected, isTrue);
-            // RawChip must not paint an animated selection scrim over a swatch.
-            expect(selected.showCheckmark, isFalse);
             expect(
-              find.descendant(of: chip, matching: find.byIcon(Icons.check)),
+              tester.getSemantics(option),
+              containsSemantics(isSelected: true),
+            );
+            expect(
+              find.descendant(
+                of: option,
+                matching: find.byIcon(Icons.check_rounded),
+              ),
               findsOneWidget,
             );
             final other = find.widgetWithText(
-              ChoiceChip,
+              TextButton,
               label == 'Soft teal' ? 'Blue grey' : 'Soft teal',
             );
             expect(
-              find.descendant(of: other, matching: find.byIcon(Icons.check)),
+              find.descendant(
+                of: other,
+                matching: find.byIcon(Icons.check_rounded),
+              ),
               findsNothing,
             );
             // The swatch keeps its size and accent color when selected.
             final swatch = find.descendant(
-              of: chip,
+              of: option,
               matching: find.byWidgetPredicate(
                 (w) =>
                     w is DecoratedBox &&
                     w.decoration is BoxDecoration &&
-                    (w.decoration as BoxDecoration).shape == BoxShape.circle,
+                    (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+                    (w.decoration as BoxDecoration).color != null,
               ),
             );
-            expect(tester.getSize(swatch), const Size.square(18));
+            expect(tester.getSize(swatch), const Size.square(37));
             expect(
               (tester.widget<DecoratedBox>(swatch).decoration as BoxDecoration)
                   .color,
-              Theme.of(tester.element(chip)).colorScheme.primary,
+              Theme.of(tester.element(option)).colorScheme.primary,
             );
           }
         }
@@ -177,9 +184,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('App appearance'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Dark'));
+      await tester.tap(find.widgetWithText(TextButton, 'Dark').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Blue grey'));
+      await tester.tap(find.widgetWithText(TextButton, 'Blue grey').last);
       await tester.pumpAndSettle();
       expect(store.value.accent, AppAccent.blueGrey);
       expect(store.value.themeMode, AppThemeMode.dark);

@@ -75,30 +75,28 @@ class ShioriSegmentedControl extends StatelessWidget {
               children: [
                 for (var i = 0; i < labels.length; i++)
                   Expanded(
-                    child: Semantics(
-                      selected: i == selectedIndex,
-                      child: TextButton(
-                        onPressed: onChanged == null
-                            ? null
-                            : () => onChanged!(i),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.standard,
-                          minimumSize: const Size(0, kMinInteractiveDimension),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: ShioriSpace.tight,
-                            vertical: ShioriSpace.small,
-                          ),
-                          foregroundColor: i == selectedIndex
-                              ? colors.onSurface
-                              : colors.onSurfaceVariant,
-                          textStyle: (textStyle ?? theme.textTheme.labelMedium)
-                              ?.copyWith(
-                                fontWeight: i == selectedIndex
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                          shape: RoundedRectangleBorder(borderRadius: radius),
+                    child: TextButton(
+                      onPressed: onChanged == null ? null : () => onChanged!(i),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.standard,
+                        minimumSize: const Size(0, kMinInteractiveDimension),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: ShioriSpace.tight,
+                          vertical: ShioriSpace.small,
                         ),
+                        foregroundColor: i == selectedIndex
+                            ? colors.onSurface
+                            : colors.onSurfaceVariant,
+                        textStyle: (textStyle ?? theme.textTheme.labelMedium)
+                            ?.copyWith(
+                              fontWeight: i == selectedIndex
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                        shape: RoundedRectangleBorder(borderRadius: radius),
+                      ),
+                      child: Semantics(
+                        selected: i == selectedIndex,
                         child: counts == null
                             ? Text(labels[i], textAlign: TextAlign.center)
                             : Text.rich(
