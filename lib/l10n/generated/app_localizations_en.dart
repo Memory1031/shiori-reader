@@ -237,6 +237,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'Search “a” to try pagination and view offline novel details.';
 
   @override
+  String get readerImageNotCached => 'Image not cached';
+
+  @override
+  String get readerImageLoadFailed => 'Couldn’t load image';
+
+  @override
+  String get readerImageInvalid => 'Can’t display this image';
+
+  @override
+  String get readerNotCached => 'Not cached';
+
+  @override
+  String get readerPaused => 'Reading paused';
+
+  @override
+  String get readerRemoved => 'Book removed from shelf';
+
+  @override
+  String get readerRemovedDetails =>
+      'The cache, reading progress and bookmarks for this book have been cleared.';
+
+  @override
   String get readerImagePlaceholder => 'Illustration';
 
   @override
@@ -850,7 +872,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get prefetchNotice =>
-      'Preloading the next chapter and its first 4 images may use mobile data.';
+      'Preloading may use data: next chapter and first 4 images.';
 
   @override
   String get prefetchTurnOff => 'Stop preloading';
@@ -2033,6 +2055,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bookmarkAdded => 'Bookmark added';
+
+  @override
+  String get bookmarkDeleted => 'Bookmark deleted';
 
   @override
   String get bookmarkRemoved => 'Bookmark removed';

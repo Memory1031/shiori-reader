@@ -226,6 +226,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get devSearchHint => '搜索“a”可体验分页并查看离线小说详情。';
 
   @override
+  String get readerImageNotCached => '插图未缓存';
+
+  @override
+  String get readerImageLoadFailed => '插图加载失败';
+
+  @override
+  String get readerImageInvalid => '无法显示此图片';
+
+  @override
+  String get readerNotCached => '未缓存';
+
+  @override
+  String get readerPaused => '阅读已暂停';
+
+  @override
+  String get readerRemoved => '书籍已移出书架';
+
+  @override
+  String get readerRemovedDetails => '这本书的缓存、阅读进度和书签已清除。';
+
+  @override
   String get readerImagePlaceholder => '插图';
 
   @override
@@ -1842,6 +1863,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bookmarkAdded => '已添加书签';
+
+  @override
+  String get bookmarkDeleted => '已删除书签';
 
   @override
   String get bookmarkRemoved => '已取消书签';

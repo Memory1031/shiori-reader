@@ -246,6 +246,7 @@ class SourceImage extends StatefulWidget {
     required this.repository,
     this.semanticLabel,
     this.placeholder,
+    this.failureBuilder,
     this.backgroundColor,
     this.onIntrinsicSize,
     this.decoder = decodeSourceImage,
@@ -259,6 +260,8 @@ class SourceImage extends StatefulWidget {
   final ImageRepository repository;
   final String? semanticLabel;
   final Widget? placeholder;
+  final Widget Function(BuildContext, AppFailure, VoidCallback?)?
+  failureBuilder;
   final Color? backgroundColor;
   final ValueChanged<Size>? onIntrinsicSize;
   final SourceImageDecoder decoder;
@@ -494,6 +497,12 @@ class _SourceImageState extends State<SourceImage> {
         );
       } else if (widget.placeholder != null) {
         body = widget.placeholder!;
+      } else if (_failure != null && widget.failureBuilder != null) {
+        body = widget.failureBuilder!(
+          context,
+          _failure!,
+          _mayRetry ? () => _load(width, refresh: true) : null,
+        );
       } else if (_failure != null) {
         body = Center(
           child: FittedBox(

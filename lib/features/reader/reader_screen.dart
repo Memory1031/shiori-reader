@@ -28,6 +28,7 @@ export 'reader_actions.dart' show ReaderActions;
 
 import 'reader_actions.dart';
 import 'reader_chrome.dart';
+import 'reader_feedback.dart';
 import 'reader_commands.dart';
 import 'reader_controls_hint.dart';
 import 'reader_contents.dart';
@@ -191,6 +192,31 @@ class _ReaderContentViewState extends State<ReaderContentView>
     }
   }
 
+  void _notice({
+    required String message,
+    ShioriFeedbackKind kind = ShioriFeedbackKind.info,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    final host = context.findAncestorStateOfType<ReaderFeedbackState>();
+    if (host != null) {
+      host.show(
+        message: message,
+        kind: kind,
+        actionLabel: actionLabel,
+        onAction: onAction,
+      );
+    } else {
+      ShioriFeedback.show(
+        context,
+        message: message,
+        kind: kind,
+        actionLabel: actionLabel,
+        onAction: onAction,
+      );
+    }
+  }
+
   Future<bool> _saveForExit() async {
     if (!mounted) return true;
     _invalidateProgressPreview();
@@ -205,8 +231,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
       final l = AppLocalizations.of(context);
       final retry =
           _preferences.unsaved || widget.session?.canRetryProgress == true;
-      ShioriFeedback.show(
-        context,
+      _notice(
         kind: ShioriFeedbackKind.error,
         message: progressSaved
             ? l.readerSettingsFailure
@@ -430,10 +455,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     if (widget.active && widget.session?.usedFallback == true) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !widget.active) return;
-        ShioriFeedback.show(
-          context,
-          message: AppLocalizations.of(context).readerRestoreNearby,
-        );
+        _notice(message: AppLocalizations.of(context).readerRestoreNearby);
       });
     }
   }

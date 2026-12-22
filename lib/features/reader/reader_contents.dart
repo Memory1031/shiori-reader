@@ -361,9 +361,12 @@ ReaderContentsLayer volumeContentsLayer(
   required ValueChanged<ChapterKey> onSelect,
   required VoidCallback onRetry,
   VoidCallback? onRefresh,
+  CachedChapterIndex? offlineIndex,
   CatalogBrowsingState? browsing,
 }) {
   final l = AppLocalizations.of(context);
+  // One snapshot per opened layer, shared across folds and resizes.
+  late final availability = offlineIndex?.cachedChapters(current.novelKey);
   return ReaderContentsLayer(
     label: l.volumesTitle,
     action: onRefresh == null
@@ -423,12 +426,19 @@ ReaderContentsLayer volumeContentsLayer(
                 padding: const EdgeInsets.symmetric(
                   horizontal: ShioriSpace.medium,
                 ),
-                child: CatalogView(
-                  inReader: true,
-                  catalog: loaded.value,
-                  current: current,
-                  browsing: browsing,
-                  onSelect: (key) => done(() => onSelect(key)),
+                child: FutureBuilder<Result<Set<ChapterKey>>>(
+                  future: availability,
+                  builder: (context, snapshot) => CatalogView(
+                    inReader: true,
+                    catalog: loaded.value,
+                    current: current,
+                    browsing: browsing,
+                    cachedChapters: switch (snapshot.data) {
+                      Success(:final value) => value,
+                      _ => null,
+                    },
+                    onSelect: (key) => done(() => onSelect(key)),
+                  ),
                 ),
               ),
             ),

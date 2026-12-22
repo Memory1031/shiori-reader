@@ -99,10 +99,12 @@ class CatalogView extends StatefulWidget {
     this.browsing,
     this.inReader = false,
     this.chapterBuilder,
+    this.cachedChapters,
   });
   final Catalog catalog;
   final CatalogBrowsingState? browsing;
   final bool inReader;
+  final Set<ChapterKey>? cachedChapters;
 
   /// Optional choice rows reuse the volume folds and lazy viewport without
   /// applying the navigation list's optimistic selection.
@@ -259,6 +261,9 @@ class _CatalogViewState extends State<CatalogView>
           ordinal: chapter.ordinal + 1,
           showDivider: nextRow is Chapter && nextRow.key != activeKey,
           selected: selected,
+          unavailable:
+              !selected &&
+              widget.cachedChapters?.contains(chapter.key) == false,
           onTap: select,
         );
       }

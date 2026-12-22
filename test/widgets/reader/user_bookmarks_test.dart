@@ -389,6 +389,25 @@ void main() {
     },
   );
   testWidgets(
+    'bookmark feedback leaves all reading controls usable',
+    (t) async {
+      final h = Harness();
+      await h.pump(t);
+      await h.toggleBookmark(t, 'Add bookmark');
+      final progress = find.byKey(const ValueKey('reader-progress-text'));
+      expect(find.text('Bookmark added'), findsOneWidget);
+      expect(find.byIcon(Icons.list).hitTestable(), findsOneWidget);
+      expect(find.text('Aa').hitTestable(), findsOneWidget);
+      await t.tap(progress);
+      await t.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'toolbar add/cancel survives reflow; independent sheet has empty state and deletes',
     (t) async {
       final h = Harness();
@@ -425,6 +444,7 @@ void main() {
       final sheet = find.byType(BottomSheet);
       expect(t.getSize(sheet).height, lessThan(t.view.physicalSize.height / 2));
       await feedbackScreenshot(t, h.boundary, 'bookmarks-warm');
+      final deleted = (await h.snapshot(t)).bookmarks.single;
       await t.tap(find.byTooltip('Delete bookmark'));
       await t.pumpAndSettle();
       expect((await h.snapshot(t)).bookmarks, isEmpty);
@@ -436,6 +456,19 @@ void main() {
         findsOneWidget,
       );
       expect(t.getSize(sheet).height, lessThan(t.view.physicalSize.height / 2));
+      await t.tap(find.text('Undo'));
+      await t.pumpAndSettle();
+      final restored = (await h.snapshot(t)).bookmarks.single;
+      expect(restored.anchor.position, deleted.anchor.position);
+      expect(restored.createdAt, deleted.createdAt);
+      expect(restored.chapter, deleted.chapter);
+      expect(restored.location, deleted.location);
+      expect(find.text('Undo'), findsNothing);
+      await t.tap(find.byTooltip('Delete bookmark'));
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 7));
+      expect(find.text('Undo'), findsNothing);
+      expect((await h.snapshot(t)).bookmarks, isEmpty);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       await t.pumpAndSettle();

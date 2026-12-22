@@ -28,10 +28,14 @@ class ReaderLoadingPage extends StatelessWidget {
 }
 
 class ReaderFailureHeading extends StatelessWidget {
-  const ReaderFailureHeading(this.title, {super.key, this.offline = false});
+  const ReaderFailureHeading(
+    this.title, {
+    super.key,
+    this.icon = Icons.menu_book_outlined,
+  });
 
   final String title;
-  final bool offline;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -39,11 +43,7 @@ class ReaderFailureHeading extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          offline ? Icons.cloud_off_outlined : Icons.menu_book_outlined,
-          color: theme.colorScheme.primary,
-          size: 36,
-        ),
+        Icon(icon, color: theme.colorScheme.primary, size: 36),
         const SizedBox(height: ShioriSpace.page),
         Text(
           title,

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import '../../domain/bookmark_position.dart';
 import '../../shared/widgets/user_bookmark_scope.dart';
 import 'reader_bookmarks.dart';
@@ -32,6 +31,7 @@ import '../../shared/widgets/shiori_feedback.dart';
 import 'reader_notes.dart';
 import 'viewport/paged_reader_viewport.dart';
 import 'reader_chrome.dart';
+import 'reader_feedback.dart';
 import 'reader_toolbars.dart';
 import 'reader_contents.dart';
 import 'reader_contents_session.dart';
@@ -309,8 +309,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   }
 
   void _linkUnavailable() {
-    ShioriFeedback.show(
-      context,
+    _notice(
       message: AppLocalizations.of(context).readerLinkUnavailable,
       kind: ShioriFeedbackKind.error,
     );
@@ -458,8 +457,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
 
   void _preparationBlocked() {
     if (!mounted || _route?.isCurrent == false) return;
-    ShioriFeedback.show(
-      context,
+    _notice(
       message: AppLocalizations.of(context).readerChapterLoadFailed,
       kind: ShioriFeedbackKind.error,
     );
@@ -922,10 +920,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (widget.chapterFallback) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          ShioriFeedback.show(
-            context,
-            message: AppLocalizations.of(context).chapterFallback,
-          );
+          _notice(message: AppLocalizations.of(context).chapterFallback);
         }
       });
     }
@@ -1057,8 +1052,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       return;
     }
     final l = AppLocalizations.of(context);
-    ShioriFeedback.show(
-      context,
+    _notice(
       message: l.prefetchNotice,
       actionLabel: l.prefetchTurnOff,
       onAction: () async {
@@ -1067,8 +1061,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
           next: false,
         );
         if (mounted && result is Failure<void>) {
-          ShioriFeedback.show(
-            context,
+          _notice(
             message: l.prefetchSaveFailed,
             kind: ShioriFeedbackKind.error,
           );
@@ -1237,8 +1230,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
           reader.progress?.obsolete == true) {
         return false;
       }
-      ShioriFeedback.show(
-        context,
+      _notice(
         kind: ShioriFeedbackKind.error,
         message: reader.progress?.obsolete == true
             ? '${AppLocalizations.of(context).readerReadingProgress} · '
@@ -1926,8 +1918,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final missing =
         widget.offline && failure?.context == FailureContext.cacheMiss;
     final retry = !missing && failure?.retryPolicy != RetryPolicy.never;
-    ShioriFeedback.show(
-      context,
+    _notice(
       kind: ShioriFeedbackKind.error,
       message: missing ? l.readerOfflineTurnFailed : l.readerChapterLoadFailed,
       actionLabel: retry ? l.retryAction : null,
@@ -1958,6 +1949,33 @@ class _BookReaderScreenState extends State<BookReaderScreen>
                 navigationPosition: navigationPosition,
               );
             },
+    );
+  }
+
+  final _feedback = GlobalKey<ReaderFeedbackState>();
+  void _notice({
+    required String message,
+    ShioriFeedbackKind kind = ShioriFeedbackKind.info,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    // A save can fail while the cache manager is above the source reader.
+    // Keep that recovery action on the visible route, not behind it.
+    if (_route?.isCurrent == false) {
+      ShioriFeedback.show(
+        context,
+        message: message,
+        kind: kind,
+        actionLabel: actionLabel,
+        onAction: onAction,
+      );
+      return;
+    }
+    _feedback.currentState?.show(
+      message: message,
+      kind: kind,
+      actionLabel: actionLabel,
+      onAction: onAction,
     );
   }
 
@@ -2317,8 +2335,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   }) async {
     if (widget.linkDepth >= 8) {
       search?.complete(ReaderSearchDestination.failed);
-      ShioriFeedback.show(
-        context,
+      _notice(
         message: AppLocalizations.of(context).readerLinkDepth,
         kind: ShioriFeedbackKind.error,
       );
@@ -2521,6 +2538,10 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       current: _reader.chapter,
       onRetry: _retryCatalog,
       onRefresh: widget.offline ? null : _catalog.refreshCatalog,
+      offlineIndex: switch (_cache) {
+        CachedChapterIndex index when widget.offline => index,
+        _ => null,
+      },
       onSelect: select,
     );
   }
@@ -2546,7 +2567,10 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       final canChoose = chapters?.any((c) => c.key != _reader.chapter) ?? false;
       return FailureView(
         failure: failure,
-        heading: ReaderFailureHeading(l.readerChapterNotCached, offline: true),
+        heading: ReaderFailureHeading(
+          l.readerChapterNotCached,
+          icon: Icons.cloud_off_outlined,
+        ),
         message: canChoose ? l.readerOfflineHint : l.readerOfflineReopen,
         secondaryAction: FilledButton(
           onPressed: canChoose ? _contents : _exit,
@@ -2998,7 +3022,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       ),
       child: child!,
     ),
-    child: WindowCaptionScope.appDefault(child: Builder(builder: _buildPage)),
+    child: ReaderFeedback(
+      key: _feedback,
+      chrome: _chrome,
+      child: WindowCaptionScope.appDefault(child: Builder(builder: _buildPage)),
+    ),
   );
 
   Widget _buildPage(BuildContext context) {
@@ -3042,15 +3070,43 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       });
     }
     if (_invalidated) {
+      final l = AppLocalizations.of(context);
       return Scaffold(
         appBar: AppBar(),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              _onlineRemoved
-                  ? AppLocalizations.of(context).onlineBookRemoved
-                  : AppLocalizations.of(context).localReparseReaderClosed,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(ShioriSpace.page),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ReaderFailureHeading(
+                    _onlineRemoved ? l.readerRemoved : l.readerPaused,
+                    icon: _onlineRemoved
+                        ? Icons.library_books_outlined
+                        : Icons.sync_rounded,
+                  ),
+                  const SizedBox(height: ShioriSpace.item),
+                  Text(
+                    _onlineRemoved
+                        ? l.readerRemovedDetails
+                        : l.localReparseReaderClosed,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (widget.onReturnToShelf != null ||
+                      Navigator.of(context).canPop()) ...[
+                    const SizedBox(height: ShioriSpace.page),
+                    FilledButton(
+                      onPressed:
+                          widget.onReturnToShelf ??
+                          () => Navigator.of(
+                            context,
+                          ).popUntil((route) => route.isFirst),
+                      child: Text(l.readerBackToShelf),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),

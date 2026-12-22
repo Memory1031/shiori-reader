@@ -219,7 +219,16 @@ class Prefetch implements ReadingPrefetch {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class Cache implements CacheManagement {
+class Cache implements CacheManagement, CachedChapterIndex {
+  Set<ChapterKey>? cached;
+  @override
+  Future<Result<Set<ChapterKey>>> cachedChapters(NovelKey novel) async =>
+      cached == null
+      ? Failure(
+          AppFailure(kind: FailureKind.cache, operation: Operation.libraryRead),
+        )
+      : Success(cached!);
+
   @override
   final Prefetch prefetch = Prefetch();
   final pins = <ChapterKey>{};
@@ -1092,6 +1101,60 @@ void main() {
     );
     await h.close(tester);
   });
+
+  testWidgets(
+    'offline catalog keeps missing rows visible and reads text without its image',
+    (tester) async {
+      final h = Harness();
+      await cacheBook(h);
+      h.cache.cached = {h.key(0)};
+      h.repository.forbidOnline = true;
+      h.images.forbidOnline = true;
+      h.repository.cacheMisses.add(h.key(1));
+      h.repository.contents[h.key(1)] = ChapterContent(
+        key: h.key(1),
+        title: 'Available',
+        blocks: [
+          ParagraphBlock(text: 'Cached text'),
+          ImageBlock(media: fixtureMediaRef(1), width: 320, height: 220),
+        ],
+      );
+      await h.open(tester, offline: true);
+      Future<void> open() async {
+        active(tester).chrome!.value = true;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.list));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      final row = find.byKey(ValueKey(h.key(1)));
+      expect(
+        find.descendant(of: row, matching: find.text('Not cached')),
+        findsOneWidget,
+      );
+      final reads = h.repository.requests.length;
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(h.repository.requests, hasLength(reads));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      h.cache.cached!.add(h.key(1));
+      h.repository.cacheMisses.clear();
+      await open();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(active(tester).content.key, h.key(1));
+      expect(find.text('Cached text'), findsOneWidget);
+      expect(find.text('Image not cached'), findsOneWidget);
+      expect(
+        h.repository.requests.every((r) => r.$2 == ReadMode.cacheOnly),
+        isTrue,
+      );
+      await h.close(tester);
+    },
+  );
 
   testWidgets('offline turn explains a cache miss without leaving the page', (
     tester,

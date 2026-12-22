@@ -6,6 +6,7 @@ import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../shared/source_image.dart';
+import '../../shared/widgets/state_views.dart';
 import '../../shared/paper_diagram.dart';
 import 'reader_authored_colors.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -166,6 +167,85 @@ ReaderImageGeometry readerImageForColumn(
   );
 }
 
+Widget readerImageFailure(
+  BuildContext context,
+  AppFailure failure,
+  VoidCallback? retry,
+) {
+  final theme = Theme.of(context);
+  final l = AppLocalizations.of(context);
+  final missing = failure.context == FailureContext.cacheMiss;
+  final label = missing
+      ? l.readerImageNotCached
+      : switch (failure.kind) {
+          FailureKind.parse ||
+          FailureKind.unsupported ||
+          FailureKind.tooLarge => l.readerImageInvalid,
+          FailureKind.network ||
+          FailureKind.timeout ||
+          FailureKind.notFound => l.readerImageLoadFailed,
+          _ => failureMessage(l, failure),
+        };
+  final icon = missing ? Icons.cloud_off_outlined : Icons.broken_image_outlined;
+  final color = theme.colorScheme.onSurfaceVariant;
+  return LayoutBuilder(
+    builder: (context, bounds) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final canRetry = retry != null && !missing;
+      final showLabel =
+          bounds.maxWidth >= scaler.scale(128) &&
+          bounds.maxHeight >= 48 + scaler.scale(42) + (canRetry ? 48 : 0);
+      if (!showLabel) {
+        return Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: canRetry
+                ? IconButton(
+                    tooltip: l.retryAction,
+                    onPressed: retry,
+                    icon: Icon(Icons.refresh, semanticLabel: label),
+                  )
+                : Tooltip(
+                    message: label,
+                    child: Icon(icon, color: color),
+                  ),
+          ),
+        );
+      }
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.small),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 32, color: color),
+              const SizedBox(height: ShioriSpace.small),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(color: color),
+              ),
+              if (canRetry)
+                Tooltip(
+                  message: l.retryAction,
+                  excludeFromSemantics: true,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.primary,
+                    ),
+                    onPressed: retry,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: Text(l.retryAction),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class ReaderImage extends StatelessWidget {
   const ReaderImage({
     super.key,
@@ -202,6 +282,7 @@ class ReaderImage extends StatelessWidget {
                   width: geometry?.size.width,
                   height: geometry?.size.height,
                   child: SourceImage(
+                    failureBuilder: readerImageFailure,
                     paperMode:
                         block.sizing?.role == ImageRole.flow &&
                             block.box?.backgroundColor == null &&

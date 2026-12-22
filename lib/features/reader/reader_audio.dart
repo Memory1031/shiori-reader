@@ -111,6 +111,9 @@ class ReaderAudioControl extends StatelessWidget {
           : playing
           ? l.readerAudioPause
           : l.readerAudioPlay;
+      final toggle = !enabled || unavailable
+          ? null
+          : () => unawaited(controller.toggle(block));
       return SizedBox(
         height: readerAudioExtent,
         child: Align(
@@ -121,31 +124,57 @@ class ReaderAudioControl extends StatelessWidget {
           },
           child: Semantics(
             label: block.label,
-            child: IconButton.filledTonal(
-              tooltip: tooltip,
-              // Busy commands are rejected by the controller. Keep the visual
-              // enabled state so fast play/pause operations do not flash gray.
-              onPressed: !enabled || unavailable
-                  ? null
-                  : () => unawaited(controller.toggle(block)),
-              icon: SizedBox.square(
-                dimension: ShioriSpace.page,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(
-                      unavailable
-                          ? Icons.volume_off_outlined
-                          : failed
-                          ? Icons.replay
-                          : playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton.filledTonal(
+                  tooltip: tooltip,
+                  // Busy commands are rejected by the controller. Keep the visual
+                  // enabled state so fast play/pause operations do not flash gray.
+                  onPressed: toggle,
+                  icon: SizedBox.square(
+                    dimension: ShioriSpace.page,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(
+                          unavailable
+                              ? Icons.volume_off_outlined
+                              : failed
+                              ? Icons.replay
+                              : playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
+                        _AudioPendingIndicator(active: loading),
+                      ],
                     ),
-                    _AudioPendingIndicator(active: loading),
-                  ],
+                  ),
                 ),
-              ),
+                if (unavailable || failed)
+                  Flexible(
+                    child: ExcludeSemantics(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: toggle,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: ShioriSpace.small,
+                          ),
+                          child: Center(
+                            widthFactor: 1,
+                            child: Text(
+                              tooltip,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

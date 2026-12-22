@@ -524,6 +524,48 @@ abstract class AppLocalizations {
   /// **'Search “a” to try pagination and view offline novel details.'**
   String get devSearchHint;
 
+  /// No description provided for @readerImageNotCached.
+  ///
+  /// In en, this message translates to:
+  /// **'Image not cached'**
+  String get readerImageNotCached;
+
+  /// No description provided for @readerImageLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load image'**
+  String get readerImageLoadFailed;
+
+  /// No description provided for @readerImageInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Can’t display this image'**
+  String get readerImageInvalid;
+
+  /// No description provided for @readerNotCached.
+  ///
+  /// In en, this message translates to:
+  /// **'Not cached'**
+  String get readerNotCached;
+
+  /// No description provided for @readerPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading paused'**
+  String get readerPaused;
+
+  /// No description provided for @readerRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Book removed from shelf'**
+  String get readerRemoved;
+
+  /// No description provided for @readerRemovedDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'The cache, reading progress and bookmarks for this book have been cleared.'**
+  String get readerRemovedDetails;
+
   /// No description provided for @readerImagePlaceholder.
   ///
   /// In en, this message translates to:
@@ -1559,7 +1601,7 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchNotice.
   ///
   /// In en, this message translates to:
-  /// **'Preloading the next chapter and its first 4 images may use mobile data.'**
+  /// **'Preloading may use data: next chapter and first 4 images.'**
   String get prefetchNotice;
 
   /// No description provided for @prefetchTurnOff.
@@ -3439,6 +3481,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bookmark added'**
   String get bookmarkAdded;
+
+  /// No description provided for @bookmarkDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Bookmark deleted'**
+  String get bookmarkDeleted;
 
   /// No description provided for @bookmarkRemoved.
   ///

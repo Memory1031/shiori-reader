@@ -47,8 +47,7 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
       return;
     }
     if (snapshot == null) {
-      ShioriFeedback.show(
-        context,
+      _notice(
         message: AppLocalizations.of(context).bookmarkLoadFailed,
         kind: ShioriFeedbackKind.error,
       );
@@ -63,28 +62,23 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
         position == null ||
         reader.pagePresentation != null ||
         widget.linkDepth > 0) {
-      ShioriFeedback.show(context, message: l.bookmarkUnsupported);
+      _notice(message: l.bookmarkUnsupported);
       return;
     }
     final anchor = BookmarkPositionIndex([
       content,
     ]).capture(reader.chapter, position.position);
     if (anchor == null) {
-      ShioriFeedback.show(context, message: l.bookmarkUnsupported);
+      _notice(message: l.bookmarkUnsupported);
       return;
     }
     final existing = _bookmarkAt(reader.chapter, anchor.position);
     _bookmarkWorking = true;
     try {
-      final random = math.Random.secure();
-      final id = List.generate(
-        16,
-        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-      ).join();
       final result = existing == null
           ? await repository.saveBookmark(
               UserBookmark(
-                id: id,
+                id: newReaderBookmarkId(),
                 chapter: reader.chapter,
                 anchor: anchor,
                 chapterTitle: _chapterTitle(reader) ?? content.title,
@@ -99,8 +93,7 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
             );
       if (!mounted || _reader != reader || _invalidated) return;
       final success = result is Success<bool> && result.value;
-      ShioriFeedback.show(
-        context,
+      _notice(
         message: success
             ? (existing == null ? l.bookmarkAdded : l.bookmarkRemoved)
             : result is Failure<bool>

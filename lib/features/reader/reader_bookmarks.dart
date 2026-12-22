@@ -1,9 +1,18 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+
+String newReaderBookmarkId() {
+  final random = math.Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
 
 enum BookmarkOpenResult { opened, unavailable, failed }
 
@@ -29,6 +38,8 @@ class _ReaderBookmarksPanelState extends State<ReaderBookmarksPanel> {
   final _cancel = CancellationSource();
   BookmarkSnapshot? _snapshot;
   bool _working = false;
+  UserBookmark? _deleted;
+  Timer? _undoTimer;
   int _request = 0;
   String? _error;
   @override
@@ -53,6 +64,7 @@ class _ReaderBookmarksPanelState extends State<ReaderBookmarksPanel> {
   @override
   void dispose() {
     _request++;
+    _undoTimer?.cancel();
     _cancel.cancel();
     _subscription?.cancel();
     super.dispose();
@@ -101,11 +113,60 @@ class _ReaderBookmarksPanelState extends State<ReaderBookmarksPanel> {
     if (!mounted) return;
     setState(() {
       _working = false;
+      if (result is Success<bool> && result.value) {
+        _deleted = b;
+        _undoTimer?.cancel();
+        _undoTimer = Timer(const Duration(seconds: 6), () {
+          setState(() => _deleted = null);
+        });
+      }
       _error = result is Failure<bool>
           ? AppLocalizations.of(context).bookmarkSaveFailed
           : result is Success<bool> && !result.value
           ? AppLocalizations.of(context).bookmarkChanged
           : null;
+    });
+  }
+
+  Future<void> _undo(UserBookmark b) async {
+    if (_working || _deleted != b) return;
+    _undoTimer?.cancel();
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    // A migrated bookmark may have a higher version. Undo is an insertion
+    // with a fresh identity, not an update to a deleted row.
+    final snapshot = await widget.repository.readBookmarks(
+      widget.book,
+      cancellation: _cancel.token,
+    );
+    if (!mounted) return;
+    final result = switch (snapshot) {
+      Success(:final value) => await widget.repository.saveBookmark(
+        UserBookmark(
+          id: newReaderBookmarkId(),
+          chapter: b.chapter,
+          anchor: b.anchor,
+          chapterTitle: b.chapterTitle,
+          createdAt: b.createdAt,
+          location: b.location,
+        ),
+        revision: value.revision,
+        cancellation: _cancel.token,
+      ),
+      Failure(:final failure) => Failure<bool>(failure),
+    };
+    if (!mounted) return;
+    setState(() {
+      _working = false;
+      if (result is Success<bool> && result.value) {
+        _deleted = null;
+      } else {
+        _error = result is Failure<bool>
+            ? AppLocalizations.of(context).bookmarkSaveFailed
+            : AppLocalizations.of(context).bookmarkChanged;
+      }
     });
   }
 
@@ -144,6 +205,41 @@ class _ReaderBookmarksPanelState extends State<ReaderBookmarksPanel> {
           ),
         ),
         if (_working) const LinearProgressIndicator(),
+        if (_deleted case final deleted?)
+          Container(
+            margin: const EdgeInsets.symmetric(
+              horizontal: ShioriSpace.item,
+              vertical: ShioriSpace.small,
+            ),
+            padding: const EdgeInsetsDirectional.only(
+              start: ShioriSpace.medium,
+              end: ShioriSpace.tight,
+            ),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary.withValues(alpha: .08),
+              borderRadius: BorderRadius.circular(ShioriShape.control),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      l.bookmarkDeleted,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.primary,
+                  ),
+                  onPressed: _working ? null : () => _undo(deleted),
+                  child: Text(l.readerUndo),
+                ),
+              ],
+            ),
+          ),
         if (_error case final error?)
           Padding(
             padding: const EdgeInsets.symmetric(

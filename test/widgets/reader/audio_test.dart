@@ -139,6 +139,7 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         ShioriApp(
+          locale: const Locale('en'),
           routes: AppRoutes(
             home: (_) => Scaffold(
               body: ReaderAudioControl(
@@ -160,6 +161,17 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      controller.stop();
+      await tester.pumpAndSettle();
+      factory.player.fail = true;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      final retry = find.text('Audio playback failed. Tap to retry.');
+      expect(retry, findsOneWidget);
+      factory.player.fail = false;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
       await tester.pumpWidget(
         ShioriApp(
           routes: AppRoutes(

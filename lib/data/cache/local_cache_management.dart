@@ -9,7 +9,8 @@ import '../local/record_codec.dart';
 import '../media/persistent_image_repository.dart';
 import 'cache_policy.dart';
 
-class LocalCacheManagement implements CacheManagement, CacheMaintenanceUpdates {
+class LocalCacheManagement
+    implements CacheManagement, CacheMaintenanceUpdates, CachedChapterIndex {
   LocalCacheManagement(this.db, this.coordinator, this.images, {this.users});
   final CacheDatabase db;
   final UserDatabase? users;
@@ -119,6 +120,32 @@ class LocalCacheManagement implements CacheManagement, CacheMaintenanceUpdates {
     // The initiating lifecycle call reports maintenance errors.
     await _pruning?.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     await _maintenance.close();
+  }
+
+  @override
+  Future<Result<Set<ChapterKey>>> cachedChapters(NovelKey novel) async {
+    try {
+      final rows = await db
+          .customSelect(
+            'SELECT chapter_id FROM chapter_cache WHERE source_id=? AND novel_id=? AND codec_version=1',
+            variables: [
+              Variable(novel.sourceId.value),
+              Variable(novel.novelId),
+            ],
+          )
+          .get();
+      return Success({
+        for (final row in rows)
+          ChapterKey(
+            novelKey: novel,
+            chapterId: row.read<String>('chapter_id'),
+          ),
+      });
+    } catch (_) {
+      return Failure(
+        AppFailure(kind: FailureKind.cache, operation: Operation.libraryRead),
+      );
+    }
   }
 
   @override

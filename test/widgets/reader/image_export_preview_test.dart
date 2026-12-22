@@ -271,11 +271,14 @@ void main() {
       ),
     );
     await mount(tester);
+    expect(find.text('Couldn’t load image'), findsOneWidget);
+    expect(find.byTooltip('Save original image'), findsNothing);
     final before = env.source.controls.calls[Operation.media]!;
     await tester.tap(find.byTooltip('Retry'));
     await tester.pump();
     await frames(tester);
     expect(env.source.controls.calls[Operation.media], before + 1);
+    expect(find.byTooltip('Save original image'), findsOneWidget);
     expect(find.byType(ReaderImagePreview), findsOneWidget);
     final center = tester.getCenter(find.byType(InteractiveViewer));
     final gesture = await tester.createGesture(

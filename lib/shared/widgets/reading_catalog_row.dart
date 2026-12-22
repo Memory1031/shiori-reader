@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/shiori_theme.dart';
+import '../../l10n/generated/app_localizations.dart';
 import 'book_list_tile.dart';
 
 /// In the reader the selection denotes a location, not a saved bookmark.
@@ -13,13 +14,14 @@ BookListItem readingCatalogRow({
   int? ordinal,
   int depth = 0,
   bool parent = false,
+  bool unavailable = false,
 }) => BookListItem(
   key: key,
   minHeight: kMinInteractiveDimension,
   selected: selected,
   showDivider: showDivider,
   backgroundColor: Colors.transparent,
-  onTap: onTap,
+  onTap: unavailable ? null : onTap,
   child: Builder(
     builder: (context) {
       final theme = Theme.of(context);
@@ -95,22 +97,32 @@ BookListItem readingCatalogRow({
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: style?.copyWith(
-                        color: active ? colors.primary : null,
+                        color: unavailable
+                            ? colors.onSurfaceVariant
+                            : active
+                            ? colors.primary
+                            : null,
                         fontWeight: selected ? FontWeight.w600 : null,
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: ShioriSpace.small),
-                ExcludeSemantics(
-                  child: Icon(
-                    Icons.chevron_right,
-                    size: 16,
-                    color: active
-                        ? colors.primary
-                        : colors.onSurfaceVariant.withValues(alpha: .72),
+                if (unavailable)
+                  Text(
+                    AppLocalizations.of(context).readerNotCached,
+                    style: theme.textTheme.bodySmall,
+                  )
+                else
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: active
+                          ? colors.primary
+                          : colors.onSurfaceVariant.withValues(alpha: .72),
+                    ),
                   ),
-                ),
               ],
             ),
           ),

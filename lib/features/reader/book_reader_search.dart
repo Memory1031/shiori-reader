@@ -186,8 +186,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
         !_invalidated &&
         result == ReaderSearchDestination.failed &&
         accepts()) {
-      ShioriFeedback.show(
-        context,
+      _notice(
         message: AppLocalizations.of(context).readerSearchFailed,
         kind: ShioriFeedbackKind.error,
       );
@@ -320,10 +319,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
 
   void _searchDocumentNotice() {
     if (!mounted) return;
-    ShioriFeedback.show(
-      context,
-      message: AppLocalizations.of(context).readerSearchDocument,
-    );
+    _notice(message: AppLocalizations.of(context).readerSearchDocument);
   }
 
   Future<void> _openSearchNote(LocalSearchFootnoteHit hit) async {

@@ -126,6 +126,17 @@ void main() {
       ]) {
         await seed(book);
       }
+      expect(
+        (await control.cachedChapters(detailsOnly.key)
+                as Success<Set<ChapterKey>>)
+            .value,
+        isEmpty,
+      );
+      expect(
+        (await control.cachedChapters(shelf.key) as Success<Set<ChapterKey>>)
+            .value,
+        {chapter(shelf)},
+      );
       // A recent chapter access keeps that book's older detail and catalog too.
       expect(
         await records.readChapter(chapter(recentlyRead), cancellation: token),

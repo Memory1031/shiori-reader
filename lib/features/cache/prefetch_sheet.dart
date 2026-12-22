@@ -4,7 +4,6 @@ import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/reading_catalog_row.dart';
 import '../../shared/widgets/shiori_panel.dart';
 import '../novel_detail/catalog_view.dart';
-import '../../shared/widgets/shiori_feedback.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -55,7 +54,7 @@ class PrefetchPanel extends StatefulWidget {
 }
 
 class _PrefetchPanelState extends State<PrefetchPanel> {
-  bool _saving = false;
+  bool _saving = false, _saveFailed = false;
   bool _choosing = false;
   ReadingPrefetch get engine => widget.cache.prefetch!;
 
@@ -69,15 +68,9 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
     if (!mounted) return;
     setState(() {
       _saving = false;
+      _saveFailed = result is Failure<void>;
       if (selection && result is Success<void>) _choosing = false;
     });
-    if (result is Failure<void>) {
-      ShioriFeedback.show(
-        context,
-        message: AppLocalizations.of(context).prefetchSaveFailed,
-        kind: ShioriFeedbackKind.error,
-      );
-    }
   }
 
   void _back() => setState(() => _choosing = false);
@@ -142,6 +135,22 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
                 ],
               ),
             ),
+            if (_saveFailed)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ShioriSpace.page,
+                  vertical: ShioriSpace.small,
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    l.prefetchSaveFailed,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+              ),
             Flexible(
               child: StreamBuilder<PrefetchState>(
                 stream: engine.changes,

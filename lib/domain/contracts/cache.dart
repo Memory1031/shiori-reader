@@ -34,6 +34,11 @@ abstract interface class CacheManagement {
   void Function() pinChapter(ChapterKey chapter);
 }
 
+/// Text entries only; opening a directory must not read or decode images.
+abstract interface class CachedChapterIndex {
+  Future<Result<Set<ChapterKey>>> cachedChapters(NovelKey novel);
+}
+
 /// Changes made by automatic maintenance, independent of this page's actions.
 abstract interface class CacheMaintenanceUpdates {
   Stream<void> get maintenanceChanges;

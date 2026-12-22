@@ -10,6 +10,7 @@ import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../shared/source_image.dart';
+import 'reader_image.dart';
 
 Future<void> showReaderImagePreview(
   BuildContext context, {
@@ -260,24 +261,25 @@ class _ReaderImagePreviewState extends State<ReaderImagePreview>
                 foregroundColor: Colors.white,
                 automaticallyImplyLeading: false,
                 actions: [
-                  IconButton(
-                    tooltip: _busy
-                        ? strings.imageExportSaving
-                        : strings.imageExportSave,
-                    onPressed: _busy ? null : () => _save(),
-                    icon: _busy
-                        ? SizedBox.square(
-                            dimension: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              semanticsLabel: strings.imageExportSaving,
+                  if (_imageReady)
+                    IconButton(
+                      tooltip: _busy
+                          ? strings.imageExportSaving
+                          : strings.imageExportSave,
+                      onPressed: _busy ? null : () => _save(),
+                      icon: _busy
+                          ? SizedBox.square(
+                              dimension: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                semanticsLabel: strings.imageExportSaving,
+                              ),
+                            )
+                          : Icon(
+                              Icons.save_alt,
+                              semanticLabel: strings.imageExportSave,
                             ),
-                          )
-                        : Icon(
-                            Icons.save_alt,
-                            semanticLabel: strings.imageExportSave,
-                          ),
-                  ),
+                    ),
                   CloseButton(onPressed: _close),
                 ],
               ),
@@ -302,6 +304,7 @@ class _ReaderImagePreviewState extends State<ReaderImagePreview>
                               maxScale: 4,
                               child: SizedBox.expand(
                                 child: SourceImage(
+                                  failureBuilder: readerImageFailure,
                                   media: widget.block.media,
                                   repository: widget.repository,
                                   semanticLabel: widget.block.alt,
