@@ -1925,7 +1925,7 @@ abstract class AppLocalizations {
   /// No description provided for @importProcessing.
   ///
   /// In en, this message translates to:
-  /// **'Importing book…'**
+  /// **'Importing book'**
   String get importProcessing;
 
   /// No description provided for @importFileReading.
@@ -1943,8 +1943,44 @@ abstract class AppLocalizations {
   /// No description provided for @importSuccess.
   ///
   /// In en, this message translates to:
-  /// **'Book imported.'**
+  /// **'Book imported'**
   String get importSuccess;
+
+  /// No description provided for @importShelfHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The book will be added to your shelf. The original file won’t change.'**
+  String get importShelfHint;
+
+  /// No description provided for @importAddedToShelf.
+  ///
+  /// In en, this message translates to:
+  /// **'Added to shelf'**
+  String get importAddedToShelf;
+
+  /// No description provided for @importPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Import incomplete'**
+  String get importPartial;
+
+  /// No description provided for @importFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Import failed'**
+  String get importFailedTitle;
+
+  /// No description provided for @importStopping.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping…'**
+  String get importStopping;
+
+  /// No description provided for @importDiscarding.
+  ///
+  /// In en, this message translates to:
+  /// **'Removing temporary copies…'**
+  String get importDiscarding;
 
   /// No description provided for @importHint.
   ///
@@ -2009,7 +2045,7 @@ abstract class AppLocalizations {
   /// No description provided for @importDiscardFiles.
   ///
   /// In en, this message translates to:
-  /// **'Discard files'**
+  /// **'Discard import'**
   String get importDiscardFiles;
 
   /// No description provided for @importDiscardRemaining.
@@ -2021,19 +2057,13 @@ abstract class AppLocalizations {
   /// No description provided for @importDiscardTitle.
   ///
   /// In en, this message translates to:
-  /// **'Discard pending files?'**
-  String get importDiscardTitle;
-
-  /// No description provided for @importDiscardRemainingTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Discard remaining files?'**
-  String get importDiscardRemainingTitle;
+  /// **'{count, plural, =1{Discard this file?} other{Discard these {count} files?}}'**
+  String importDiscardTitle(int count);
 
   /// No description provided for @importDiscardMessage.
   ///
   /// In en, this message translates to:
-  /// **'This will remove Shiori’s temporary import copies. Original files and already imported books will not be affected.'**
+  /// **'Shiori will remove the temporary copies. Your original files and books already imported will be kept.'**
   String get importDiscardMessage;
 
   /// No description provided for @importKeepFiles.
@@ -2063,19 +2093,31 @@ abstract class AppLocalizations {
   /// No description provided for @importAlreadyExists.
   ///
   /// In en, this message translates to:
-  /// **'Already in your library. No duplicate was created.'**
+  /// **'Already in your library'**
   String get importAlreadyExists;
 
   /// No description provided for @importItemExisting.
   ///
   /// In en, this message translates to:
-  /// **'Already exists; no duplicate created'**
+  /// **'Already in library'**
   String get importItemExisting;
+
+  /// No description provided for @importBooksTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Import books'**
+  String get importBooksTitle;
+
+  /// No description provided for @importHandleLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get importHandleLater;
 
   /// No description provided for @importBatchReady.
   ///
   /// In en, this message translates to:
-  /// **'Ready to import {count} books'**
+  /// **'{count} files'**
   String importBatchReady(int count);
 
   /// No description provided for @importBatchProgress.
@@ -2213,7 +2255,7 @@ abstract class AppLocalizations {
   /// No description provided for @importDrm.
   ///
   /// In en, this message translates to:
-  /// **'This EPUB contains protected or encrypted content and cannot be imported.'**
+  /// **'This EPUB is protected. Choose an unencrypted edition.'**
   String get importDrm;
 
   /// No description provided for @importFixedLayout.
@@ -2239,12 +2281,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Processing this book took too long and was stopped. Try again, or split it into volumes before importing.'**
   String get importParseTimeout;
-
-  /// No description provided for @importEpubSupport.
-  ///
-  /// In en, this message translates to:
-  /// **'Supports EPUB text and images.'**
-  String get importEpubSupport;
 
   /// No description provided for @localBooksCount.
   ///

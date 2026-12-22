@@ -1,15 +1,21 @@
-import '../../shared/widgets/shiori_panel.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../app/theme/shiori_theme.dart';
 import 'package:flutter/services.dart';
+
+import '../../app/theme/shiori_theme.dart';
+import '../../domain/contracts/contracts.dart';
 import '../../domain/contracts/import_source.dart';
-import '../../domain/contracts/local_books.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/widgets/shiori_action_panel.dart';
+import '../../shared/widgets/shiori_menu.dart';
+import '../../shared/widgets/shiori_panel.dart';
+import '../../shared/widgets/shiori_task_progress_bar.dart';
+import '../bookshelf/book_batch_views.dart' show bookPanelContentWidth;
+import '../bookshelf/book_confirmation.dart';
 import 'import_controller.dart';
 import 'txt_preview_choices.dart';
-import '../../shared/widgets/shiori_task_progress_bar.dart';
 
 String _problemText(AppLocalizations l, ImportProblem p) => switch (p) {
   ImportProblem.encoding => l.importEncodingInvalid,
@@ -50,11 +56,15 @@ class ImportOverlay extends StatefulWidget {
     required this.navigatorKey,
     required this.child,
     this.onRead,
+    this.images,
+    this.library,
   });
   final ImportController controller;
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget child;
   final ValueChanged<NovelKey>? onRead;
+  final ImageRepository? images;
+  final LibraryRepository? library;
   @override
   State<ImportOverlay> createState() => _ImportOverlayState();
 }
@@ -104,6 +114,8 @@ class _ImportOverlayState extends State<ImportOverlay>
           final route = _route = _ImportRoute(
             imports: c,
             onRead: widget.onRead,
+            images: widget.images,
+            library: widget.library,
             barrierLabel: MaterialLocalizations.of(
               context,
             ).modalBarrierDismissLabel,
@@ -153,17 +165,24 @@ class _ImportOverlayState extends State<ImportOverlay>
 }
 
 class _ImportRoute extends PopupRoute<void> {
-  _ImportRoute({required this.imports, required this.barrierLabel, this.onRead})
-    : super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
+  _ImportRoute({
+    required this.imports,
+    required this.barrierLabel,
+    this.onRead,
+    this.images,
+    this.library,
+  }) : super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
   final ImportController imports;
   final ValueChanged<NovelKey>? onRead;
+  final ImageRepository? images;
+  final LibraryRepository? library;
   final panelKey = GlobalKey<_ImportPanelState>();
   @override
   final String barrierLabel;
   @override
   bool get barrierDismissible => !imports.busy;
   @override
-  Color get barrierColor => Colors.black26;
+  Color get barrierColor => Colors.black54;
   @override
   Duration get transitionDuration => Duration.zero;
   @override
@@ -184,21 +203,49 @@ class _ImportRoute extends PopupRoute<void> {
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
-  ) => _ImportPanel(key: panelKey, controller: imports, onRead: onRead);
+  ) => _ImportPanel(
+    key: panelKey,
+    controller: imports,
+    onRead: onRead,
+    images: images,
+    library: library,
+  );
 }
 
 class _ImportPanel extends StatefulWidget {
-  const _ImportPanel({super.key, required this.controller, this.onRead});
+  const _ImportPanel({
+    super.key,
+    required this.controller,
+    this.onRead,
+    this.images,
+    this.library,
+  });
   final ImportController controller;
   final ValueChanged<NovelKey>? onRead;
+  final ImageRepository? images;
+  final LibraryRepository? library;
   @override
   State<_ImportPanel> createState() => _ImportPanelState();
 }
 
-class _ImportPanelState extends State<_ImportPanel> {
+enum _ImportMenuAction { retry, discard }
+
+class _ImportPanelState extends State<_ImportPanel>
+    with SingleTickerProviderStateMixin {
   Set<String>? _discardIds;
-  bool _discardRemaining = false, _stopping = false;
+  int _discardCount = 0;
+  bool _stopping = false;
   final _discardFocus = FocusNode();
+  late final AnimationController _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _slide = BottomSheet.createAnimationController(this)..value = 1;
+  }
+
+  ImportController get c => widget.controller;
+  AppLocalizations get l => AppLocalizations.of(context);
 
   void _keepFiles() {
     setState(() => _discardIds = null);
@@ -215,7 +262,7 @@ class _ImportPanelState extends State<_ImportPanel> {
     if (_discardIds != null) {
       _keepFiles();
     } else {
-      widget.controller.dismiss();
+      c.dismiss();
     }
   }
 
@@ -223,92 +270,108 @@ class _ImportPanelState extends State<_ImportPanel> {
     if (_stopping) return;
     setState(() => _stopping = true);
     try {
-      await widget.controller.cancel();
+      await c.cancel();
     } finally {
       if (mounted) setState(() => _stopping = false);
     }
   }
 
-  Widget _stopButton(ImportController c, AppLocalizations l) => TextButton(
-    onPressed: _stopping ? null : _stop,
-    child: Text(
-      c.phase == ImportPhase.receiving ? l.importStopReceiving : l.importStop,
-    ),
+  ShioriPanelAction get _stopAction => ShioriPanelAction(
+    _stopping
+        ? l.importStopping
+        : c.phase == ImportPhase.receiving
+        ? l.importStopReceiving
+        : l.importStop,
+    _stopping ? null : _stop,
   );
 
-  Widget _discardButton(ImportController c, AppLocalizations l) {
-    final remaining =
-        c.items.length > 1 &&
-        c.items.any((item) => item.phase != ImportItemPhase.ready);
-    return TextButton(
-      focusNode: _discardFocus,
-      style: TextButton.styleFrom(
-        foregroundColor: Theme.of(context).colorScheme.error,
-      ),
-      onPressed: () => setState(() {
-        _discardIds = c.items.map((item) => item.candidate.id).toSet();
-        _discardRemaining = remaining;
-      }),
-      child: Text(remaining ? l.importDiscardRemaining : l.importDiscardFiles),
+  // Retrying an unchanged, unsupported file cannot resolve the problem.
+  // Keep the action available without presenting it as the next step.
+  bool get _needsReplacement =>
+      c.failedCount > 0 &&
+      c.items.every(
+        (item) =>
+            item.phase == ImportItemPhase.succeeded ||
+            item.phase == ImportItemPhase.failed &&
+                switch (item.problem) {
+                  ImportProblem.drm ||
+                  ImportProblem.fixedLayout ||
+                  ImportProblem.unsupported => true,
+                  _ => false,
+                },
+      );
+
+  Future<void> _more(BuildContext button) async {
+    final overlay = Overlay.of(button).context.findRenderObject()! as RenderBox;
+    final box = button.findRenderObject()! as RenderBox;
+    final anchor = box.localToGlobal(
+      box.size.bottomRight(Offset.zero),
+      ancestor: overlay,
     );
+    final action = await showMenu<_ImportMenuAction>(
+      context: button,
+      position: RelativeRect.fromRect(
+        anchor & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        if (c.panelOpen && _needsReplacement) ...[
+          ShioriMenuItem(
+            value: _ImportMenuAction.retry,
+            icon: Icons.refresh,
+            label: c.items.length == 1 ? l.importRetry : l.importRetryFailed,
+          ),
+          const PopupMenuDivider(),
+        ],
+        ShioriMenuItem(
+          value: _ImportMenuAction.discard,
+          icon: Icons.delete_outline,
+          label: c.succeededCount > 0
+              ? l.importDiscardRemaining
+              : l.importDiscardFiles,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || action == null || c.busy || c.items.isEmpty) return;
+    if (action == _ImportMenuAction.retry) {
+      if (_needsReplacement) await c.submit();
+      return;
+    }
+    // New files can still arrive during confirmation. Freeze the same scope
+    // for the count and for the controller's cleanup.
+    setState(() {
+      _discardIds = c.items.map((item) => item.candidate.id).toSet();
+      _discardCount = c.items.length - c.succeededCount;
+    });
   }
 
-  Widget _discardConfirmation(ImportController c, AppLocalizations l) {
-    final title = _discardRemaining
-        ? l.importDiscardRemainingTitle
-        : l.importDiscardTitle;
-    final scheme = Theme.of(context).colorScheme;
+  Widget _discardConfirmation() {
+    final title = l.importDiscardTitle(_discardCount);
     return Semantics(
       scopesRoute: true,
       explicitChildNodes: true,
       namesRoute: true,
       label: title,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: ShioriSpace.medium),
-            Text(l.importDiscardMessage),
-            const SizedBox(height: ShioriSpace.item),
-            Wrap(
-              alignment: _actionAlignment(context),
-              spacing: ShioriSpace.medium,
-              runSpacing: ShioriSpace.small,
-              children: [
-                TextButton(
-                  autofocus: true,
-                  onPressed: _keepFiles,
-                  child: Text(l.importKeepFiles),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: scheme.error,
-                    foregroundColor: scheme.onError,
-                  ),
-                  onPressed: c.busy || _stopping
-                      ? null
-                      : () {
-                          final ids = _discardIds!;
-                          setState(() => _discardIds = null);
-                          unawaited(c.discard(receiptIds: ids));
-                        },
-                  child: Text(l.importDiscardFiles),
-                ),
-              ],
-            ),
-          ],
+      child: _panel(title, Text(l.importDiscardMessage), [
+        ShioriPanelAction(l.importKeepFiles, _keepFiles, autofocus: true),
+        ShioriPanelAction(
+          l.importDiscardFiles,
+          c.busy || _stopping
+              ? null
+              : () {
+                  final ids = _discardIds!;
+                  setState(() => _discardIds = null);
+                  unawaited(c.discard(receiptIds: ids));
+                },
+          primary: true,
+          destructive: true,
         ),
-      ),
+      ]),
     );
   }
 
-  Widget _errorText(
-    BuildContext context,
-    ImportProblem problem,
-    AppLocalizations l,
-  ) => Text(
+  Widget _errorText(ImportProblem problem) => Text(
     _problemText(l, problem),
     key: const ValueKey('import-error'),
     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -318,28 +381,16 @@ class _ImportPanelState extends State<_ImportPanel> {
 
   @override
   void dispose() {
+    _slide.dispose();
     _discardFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
+    listenable: c,
     builder: (context, _) {
-      final c = widget.controller;
-      final l = AppLocalizations.of(context);
-      final desktop =
-          ShioriPanelScope.resolve(context) == ShioriPanelPresentation.dialog;
-      final content = Padding(
-        padding: const EdgeInsets.all(ShioriSpace.page),
-        child: c.discarding
-            ? ShioriTaskProgressBar(semanticsLabel: l.loading)
-            : _discardIds != null
-            ? _discardConfirmation(c, l)
-            : c.panelOpen
-            ? _panel(context, c, l)
-            : _banner(context, c, l),
-      );
+      final content = _view();
       return PopScope<void>(
         canPop: !c.busy && _discardIds == null,
         onPopInvokedWithResult: (_, _) => _dismiss(),
@@ -353,247 +404,299 @@ class _ImportPanelState extends State<_ImportPanel> {
             if (event is KeyDownEvent) _dismiss();
             return KeyEventResult.handled;
           },
-          child: desktop
-              ? Dialog(
-                  constraints: const BoxConstraints(
-                    maxWidth: ShioriLayout.panel,
-                  ),
-                  child: SingleChildScrollView(child: content),
-                )
-              : Align(
-                  alignment: Alignment.bottomCenter,
-                  child: SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.all(ShioriSpace.medium),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: ShioriLayout.panel,
-                          maxHeight: MediaQuery.sizeOf(context).height * .85,
-                        ),
-                        child: Material(
-                          elevation: 8,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              ShioriShape.sheet,
-                            ),
-                            side: BorderSide(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .outlineVariant
-                                  .withValues(alpha: .5),
-                            ),
-                          ),
-                          color: Theme.of(context).colorScheme.surface,
-                          surfaceTintColor: Colors.transparent,
-                          child: content,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+          child: ShioriPanelScope.isSheet(context) ? _sheet(content) : content,
         ),
       );
     },
   );
 
-  WrapAlignment _actionAlignment(BuildContext context) =>
-      ShioriPanelScope.resolve(context) == ShioriPanelPresentation.dialog
-      ? WrapAlignment.end
-      : WrapAlignment.start;
-
-  Widget _banner(
-    BuildContext context,
-    ImportController c,
-    AppLocalizations l,
-  ) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        c.items.isEmpty
-            ? l.importIncoming
-            : l.importPendingCount(
-                c.items
-                    .where((item) => item.phase != ImportItemPhase.succeeded)
-                    .length,
-              ),
-        style: Theme.of(context).textTheme.titleLarge,
+  // The import route must stay in place when work starts or a confirmation
+  // replaces the list. A drag can dismiss the current step, never a running job.
+  Widget _sheet(Widget content) => SafeArea(
+    bottom: false,
+    child: Align(
+      alignment: Alignment.bottomCenter,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).animate(_slide),
+        child: BottomSheet(
+          animationController: _slide,
+          enableDrag: !c.busy,
+          showDragHandle: !c.busy,
+          constraints: BoxConstraints(
+            maxWidth: ShioriLayout.panel,
+            maxHeight:
+                MediaQuery.sizeOf(context).height *
+                ShioriSheetSize.fitUpToTall.heightFactor!,
+          ),
+          onClosing: () {
+            if (c.busy || _discardIds != null) _slide.forward();
+            _dismiss();
+          },
+          builder: (context) => SafeArea(
+            top: false,
+            minimum: EdgeInsets.only(top: c.busy ? ShioriSpace.page : 0),
+            child: content,
+          ),
+        ),
       ),
-      if (c.batchProblem case final problem?) ...[
-        const SizedBox(height: ShioriSpace.small),
-        _errorText(context, problem, l),
-      ],
-      const SizedBox(height: ShioriSpace.medium),
-      Wrap(
-        alignment: _actionAlignment(context),
-        spacing: 12,
-        children: [
-          FilledButton(onPressed: c.open, child: Text(l.importReview)),
-          if (!c.busy)
-            TextButton(onPressed: c.dismiss, child: Text(l.importLater)),
-          if (c.busy)
-            _stopButton(c, l)
-          else if (c.items.isNotEmpty)
-            _discardButton(c, l),
-        ],
-      ),
-    ],
+    ),
   );
 
-  Widget _panel(BuildContext context, ImportController c, AppLocalizations l) {
-    if (c.choosingEncoding) return _encodingPanel(context, c, l);
-    if (c.phase == ImportPhase.receiving) return _receivingPanel(c, l);
-    if (c.items.isEmpty) return _emptyPanel(context, c, l);
-    if (c.items.length == 1) return _singlePanel(context, c, l);
-    return _batchPanel(context, c, l);
+  // In a short landscape window the title and action bar can consume
+  // nearly the full viewport at accessibility text sizes.
+  bool get _short {
+    final media = MediaQuery.of(context);
+    return media.size.height - media.viewPadding.vertical <
+        media.textScaler.scale(340);
   }
 
-  Widget _receivingPanel(ImportController c, AppLocalizations l) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(l.importReceiving),
-      const SizedBox(height: ShioriSpace.small),
-      ShioriTaskProgressBar(semanticsLabel: l.importReceiving),
-      const SizedBox(height: ShioriSpace.item),
-      Align(
-        alignment:
-            ShioriPanelScope.resolve(context) == ShioriPanelPresentation.dialog
-            ? Alignment.centerRight
-            : Alignment.centerLeft,
-        child: _stopButton(c, l),
-      ),
-    ],
+  Widget _panel(
+    String title,
+    Widget body,
+    List<ShioriPanelAction> actions, {
+    bool canDiscard = false,
+    bool list = false,
+  }) => ShioriActionPanel(
+    title: title,
+    trailing: canDiscard && !c.busy
+        ? Builder(
+            builder: (button) => IconButton(
+              key: const ValueKey('import-more'),
+              tooltip: l.moreActions,
+              focusNode: _discardFocus,
+              onPressed: () => _more(button),
+              icon: const Icon(Icons.more_horiz),
+            ),
+          )
+        : null,
+    scroll: _short
+        ? ShioriPanelScroll.withTitle
+        : list
+        ? ShioriPanelScroll.selfScrolling
+        : ShioriPanelScroll.body,
+    content: SizedBox(width: bookPanelContentWidth, child: body),
+    actions: actions,
   );
 
-  Widget _emptyPanel(
-    BuildContext context,
-    ImportController c,
-    AppLocalizations l,
-  ) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(l.importTitle, style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: ShioriSpace.medium),
-      if (c.problem case final problem?)
-        _errorText(context, problem, l)
-      else if (!c.busy)
-        Text(l.importHint),
-      if (!c.busy) const SizedBox(height: ShioriSpace.item),
-      if (!c.busy)
-        Wrap(
-          alignment: _actionAlignment(context),
-          spacing: ShioriSpace.medium,
-          runSpacing: ShioriSpace.small,
+  Widget _view() {
+    if (c.discarding) {
+      return _panel(
+        l.importDiscarding,
+        ShioriTaskProgressBar(semanticsLabel: l.importDiscarding),
+        const [],
+      );
+    }
+    if (_discardIds != null) return _discardConfirmation();
+    if (!c.panelOpen) {
+      return _panel(
+        c.items.isEmpty
+            ? l.importIncoming
+            : l.importPendingCount(c.items.length - c.succeededCount),
+        c.batchProblem == null
+            ? const SizedBox.shrink()
+            : _errorText(c.batchProblem!),
+        [
+          if (c.busy)
+            _stopAction
+          else
+            ShioriPanelAction(l.importLater, c.dismiss),
+          ShioriPanelAction(l.importReview, c.open, primary: true),
+        ],
+        canDiscard: c.items.isNotEmpty,
+      );
+    }
+    if (c.choosingEncoding) {
+      return _panel(
+        l.localTextPreview,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            FilledButton(onPressed: c.pick, child: Text(l.importChoose)),
-            TextButton(onPressed: c.dismiss, child: Text(l.importLater)),
+            if (c.importingItem case final current?) ...[
+              Text(
+                current.candidate.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: ShioriSpace.medium),
+            ],
+            TxtPreviewChoices(
+              preview: c.encodingPreview!,
+              onChoice: c.confirmEncoding,
+            ),
           ],
         ),
-    ],
-  );
-
-  /// Single staged file keeps the original compact flow: name, format notes,
-  /// manual encoding override, retry and read-now.
-  Widget _singlePanel(
-    BuildContext context,
-    ImportController c,
-    AppLocalizations l,
-  ) {
-    final item = c.items.single;
-    final done = item.phase == ImportItemPhase.succeeded;
-    final name = item.candidate.name;
-    return SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(l.importTitle, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: ShioriSpace.medium),
-          Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: ShioriSpace.medium),
-          if (c.phase == ImportPhase.importing) ...[
-            Text(_workLabel(c, l)),
-            const SizedBox(height: ShioriSpace.small),
-            ShioriTaskProgressBar(
-              value: _progressValue(c, item),
-              semanticsLabel: _workLabel(c, l),
-            ),
-          ] else if (done)
-            Text(
-              item.disposition == LocalBookImportDisposition.existing
-                  ? l.importAlreadyExists
-                  : l.importSuccess,
-            )
-          else if (c.problem case final problem?)
-            _errorText(context, problem, l)
-          else
-            Text(l.importHint),
-          if (!c.busy && !done && name.toLowerCase().endsWith('.epub'))
-            Text(l.importEpubSupport),
-          const SizedBox(height: ShioriSpace.item),
-          Wrap(
-            alignment: _actionAlignment(context),
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              if (!c.busy && !done)
-                FilledButton(
-                  onPressed: c.submit,
-                  child: Text(
-                    item.phase == ImportItemPhase.failed
-                        ? l.importRetry
-                        : l.importStart,
-                  ),
-                ),
-              if (done && !c.busy && widget.onRead != null)
-                FilledButton(
-                  onPressed: () =>
-                      widget.onRead!(item.result!.content.detail.summary.key),
-                  child: Text(l.localReadNow),
-                ),
-              if (done && !c.busy)
-                widget.onRead != null
-                    ? TextButton(onPressed: c.finish, child: Text(l.importDone))
-                    : FilledButton(
-                        onPressed: c.finish,
-                        child: Text(l.importDone),
-                      )
-              else if (c.busy)
-                _stopButton(c, l)
-              else ...[
-                TextButton(onPressed: c.dismiss, child: Text(l.importLater)),
-                _discardButton(c, l),
-              ],
-            ],
-          ),
+        [_stopAction],
+      );
+    }
+    if (c.phase == ImportPhase.receiving) {
+      return _panel(
+        l.importReceiving,
+        ShioriTaskProgressBar(semanticsLabel: l.importReceiving),
+        [_stopAction],
+      );
+    }
+    if (c.items.isEmpty) {
+      return _panel(
+        l.importTitle,
+        c.problem == null ? Text(l.importHint) : _errorText(c.problem!),
+        [
+          ShioriPanelAction(l.importCancel, c.dismiss),
+          ShioriPanelAction(l.importChoose, c.pick, primary: true),
         ],
-      ),
+      );
+    }
+    return c.items.length == 1 ? _single(c.items.single) : _batch();
+  }
+
+  Widget _single(ImportItemState item) {
+    final done = item.phase == ImportItemPhase.succeeded && !c.busy;
+    final existing = item.disposition == LocalBookImportDisposition.existing;
+    final failed = item.phase == ImportItemPhase.failed;
+    final summary = done ? item.result!.content.detail.summary : null;
+    final String title;
+    if (c.busy) {
+      title = l.importProcessing;
+    } else if (done) {
+      title = existing
+          ? l.importAlreadyExists
+          : (c.addToShelf ? l.importAddedToShelf : l.importSuccess);
+    } else {
+      title = failed ? l.importFailedTitle : l.importTitle;
+    }
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BookActionPreview(
+          title: summary?.title ?? _name(item),
+          subtitle: [
+            if (summary != null && summary.authors.isNotEmpty)
+              summary.authors.join(', '),
+            _metadata(item),
+          ].join(' · '),
+          cover: summary?.cover,
+          images: widget.images,
+        ),
+        if (c.busy) ...[
+          const SizedBox(height: ShioriSpace.item),
+          _progress(item),
+        ] else if (c.problem case final problem?) ...[
+          const SizedBox(height: ShioriSpace.item),
+          _errorText(problem),
+        ] else if (!done && c.addToShelf) ...[
+          const SizedBox(height: ShioriSpace.item),
+          Text(l.importShelfHint),
+        ],
+      ],
+    );
+    if (summary != null) {
+      Widget result(bool resume) => _panel(title, content, [
+        ShioriPanelAction(
+          l.importDone,
+          c.finish,
+          primary: widget.onRead == null,
+        ),
+        if (widget.onRead case final read?)
+          ShioriPanelAction(
+            resume ? l.detailContinue : l.localReadNow,
+            () => read(summary.key),
+            primary: true,
+          ),
+      ]);
+      if (existing && widget.library != null && widget.onRead != null) {
+        return _ExistingBook(
+          key: ObjectKey(item),
+          library: widget.library!,
+          novel: summary.key,
+          builder: result,
+        );
+      }
+      return result(false);
+    }
+    return _panel(title, content, [
+      if (c.busy)
+        _stopAction
+      else if (_needsReplacement)
+        ShioriPanelAction(l.importHandleLater, c.dismiss, primary: true)
+      else ...[
+        ShioriPanelAction(l.importLater, c.dismiss),
+        ShioriPanelAction(
+          failed ? l.importRetry : l.importStart,
+          c.submit,
+          primary: true,
+        ),
+      ],
+    ], canDiscard: true);
+  }
+
+  Widget _progress(ImportItemState? current) {
+    final reading = c.workStage == ImportWorkStage.reading;
+    final label = reading ? l.importFileReading : l.importBookProcessing;
+    final size = current?.candidate.size ?? 0;
+    final value = reading && size > 0
+        ? (c.copiedBytes / size).clamp(0.0, 1.0)
+        : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            ),
+            if (value != null)
+              Text(
+                '${(value * 100).floor()}%',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+        ),
+        const SizedBox(height: ShioriSpace.small),
+        ShioriTaskProgressBar(value: value, semanticsLabel: label),
+      ],
     );
   }
 
-  /// Whole-batch panel: fixed header and actions, independently scrolling
-  /// per-file list. Never depends on the single-file focus view.
-  Widget _batchPanel(
-    BuildContext context,
-    ImportController c,
-    AppLocalizations l,
-  ) {
-    final succeeded = c.succeededCount;
-    final failed = c.failedCount;
-    final total = c.items.length;
-    final pending = total - succeeded - failed;
+  Widget _batch() {
+    final total = c.items.length, failed = c.failedCount;
+    final pending = total - c.succeededCount - failed;
     final importing = c.phase == ImportPhase.importing;
     final current = c.importingItem;
-    final allDone = succeeded == total;
-    final fatalReason =
+    final allDone = c.succeededCount == total;
+    final ran = c.succeededCount > 0 || failed > 0;
+    final stopped =
         c.batchProblem == ImportProblem.storage ||
-            c.batchProblem == ImportProblem.parserUnavailable
-        ? c.batchProblem
-        : null;
-    final ran = succeeded > 0 || failed > 0;
-    final summary = c.existingCount == total
+        c.batchProblem == ImportProblem.parserUnavailable ||
+        pending > 0;
+    final String title;
+    if (importing) {
+      title = current == null
+          ? l.importBookProcessing
+          : l.importBatchProgress(c.items.indexOf(current) + 1, total);
+    } else if (allDone) {
+      title = l.importBatchComplete;
+    } else if (!ran) {
+      title = l.importBooksTitle;
+    } else if (stopped) {
+      title = l.importBatchStopped;
+    } else {
+      title = c.succeededCount > 0 ? l.importPartial : l.importFailedTitle;
+    }
+    final summary = !ran
+        ? [
+            l.importBatchReady(total),
+            if (c.items.every((e) => e.candidate.size > 0))
+              _formatSize(
+                c.items.fold<int>(0, (sum, e) => sum + e.candidate.size),
+              ),
+          ].join(' · ')
+        : c.existingCount == total
         ? l.importBatchAllExisting(total)
         : [
             if (c.createdCount > 0) l.importBatchCreated(c.createdCount),
@@ -601,252 +704,221 @@ class _ImportPanelState extends State<_ImportPanel> {
             if (failed > 0) l.importBatchFailed(failed),
             if (pending > 0) l.importBatchRemaining(pending),
           ].join(' · ');
-
-    final String title;
-    final String? counts;
-    if (importing) {
-      // A committed item has no active parser while its receipt is being
-      // acknowledged. Keep the panel busy until that asynchronous work ends.
-      title = current == null
-          ? l.importBookProcessing
-          : l.importBatchProgress(c.items.indexOf(current) + 1, total);
-      counts = null;
-    } else if (allDone) {
-      title = l.importBatchComplete;
-      counts = summary;
-    } else if (c.phase == ImportPhase.failed && ran) {
-      title = fatalReason != null
-          ? l.importBatchStopped
-          : l.importBatchComplete;
-      counts = summary;
-    } else if (ran) {
-      // Stopped earlier by the user; the run resumes with the same receipts.
-      title = l.importBatchStopped;
-      counts = summary;
-    } else {
-      title = l.importBatchReady(total);
-      counts = null;
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.titleLarge),
-        if (current != null) ...[
-          const SizedBox(height: ShioriSpace.tight),
-          Text(
-            current.candidate.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        if (counts != null) ...[
-          const SizedBox(height: ShioriSpace.tight),
-          Text(
-            counts,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        if (c.batchProblem case final problem?) ...[
-          const SizedBox(height: ShioriSpace.tight),
-          _errorText(context, problem, l),
-        ],
-        const SizedBox(height: ShioriSpace.small),
-        Flexible(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight:
-                  ShioriPanelScope.resolve(context) ==
-                      ShioriPanelPresentation.dialog
-                  ? MediaQuery.sizeOf(context).height * .5
-                  : double.infinity,
-            ),
-            child: ListView.builder(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
-              itemCount: total,
-              itemBuilder: (context, index) =>
-                  _ImportItemTile(item: c.items[index], l: l),
-            ),
-          ),
-        ),
-        if (importing) ...[
-          const SizedBox(height: ShioriSpace.small),
-          if (current != null) ...[
-            Text(_workLabel(c, l)),
-            const SizedBox(height: ShioriSpace.small),
-          ],
-          ShioriTaskProgressBar(
-            value: current == null ? null : _progressValue(c, current),
-            semanticsLabel: _workLabel(c, l),
-          ),
-        ],
-        const SizedBox(height: ShioriSpace.item),
-        Wrap(
-          alignment: _actionAlignment(context),
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            if (importing)
-              _stopButton(c, l)
-            else if (allDone)
-              FilledButton(onPressed: c.finish, child: Text(l.importDone))
-            else ...[
-              // Initial batches offer one confirmation; after a run, resume
-              // covers any remaining receipts, else retry the failures only.
-              FilledButton(
-                onPressed: c.submit,
-                child: Text(
-                  !ran
-                      ? l.importImportAll
-                      : pending > 0
-                      ? l.importResume
-                      : l.importRetryFailed,
-                ),
-              ),
-              TextButton(onPressed: c.dismiss, child: Text(l.importLater)),
-              _discardButton(c, l),
-            ],
-          ],
-        ),
-      ],
+    final showResults = ran && !importing && !allDone;
+    Widget row(ImportItemState item) => _ImportItemTile(
+      item: item,
+      images: widget.images,
+      showWaiting: showResults,
     );
-  }
-
-  /// Encoding confirmation names the TXT being imported so the choice is
-  /// visibly scoped to that file, never presented as a batch-wide setting.
-  Widget _encodingPanel(
-    BuildContext context,
-    ImportController c,
-    AppLocalizations l,
-  ) {
-    final current = c.importingItem;
-    return SingleChildScrollView(
-      child: Column(
+    final children = <Widget>[
+      if (!importing)
+        Text(
+          summary,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      if (c.batchProblem case final problem?)
+        Padding(
+          padding: const EdgeInsets.only(top: ShioriSpace.small),
+          child: _errorText(problem),
+        ),
+      if (showResults) ...[
+        for (final item in c.items.where(
+          (e) => e.phase == ImportItemPhase.failed,
+        ))
+          row(item),
+        for (final item in c.items.where(
+          (e) => e.phase == ImportItemPhase.ready,
+        ))
+          row(item),
+        for (final group in LocalBookImportDisposition.values)
+          if (c.items.any((e) => e.disposition == group))
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                group == LocalBookImportDisposition.created
+                    ? l.importBatchCreated(c.createdCount)
+                    : l.importBatchExisting(c.existingCount),
+              ),
+              children: [
+                for (final item in c.items.where((e) => e.disposition == group))
+                  row(item),
+              ],
+            ),
+      ] else
+        for (final item in c.items) row(item),
+    ];
+    Widget separator(int index) => !importing && index == 0
+        ? const SizedBox(height: ShioriSpace.small)
+        : const Divider(height: 1, indent: 44);
+    return _panel(
+      title,
+      Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l.importTitle, style: Theme.of(context).textTheme.titleLarge),
-          if (current != null) ...[
+          if (importing) ...[
+            if (current == null)
+              ShioriTaskProgressBar(semanticsLabel: l.importBookProcessing)
+            else
+              _progress(current),
             const SizedBox(height: ShioriSpace.medium),
-            Text(
-              current.candidate.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
           ],
-          const SizedBox(height: ShioriSpace.medium),
-          TxtPreviewChoices(
-            preview: c.encodingPreview!,
-            onChoice: c.confirmEncoding,
-          ),
-          const SizedBox(height: ShioriSpace.item),
-          Align(
-            alignment:
-                ShioriPanelScope.resolve(context) ==
-                    ShioriPanelPresentation.dialog
-                ? Alignment.centerRight
-                : Alignment.centerLeft,
-            child: _stopButton(c, l),
-          ),
+          if (_short)
+            for (final (index, child) in children.indexed) ...[
+              if (index > 0) separator(index - 1),
+              child,
+            ]
+          else
+            Flexible(
+              child: ListView.separated(
+                key: ValueKey((importing, showResults, allDone)),
+                primary: false,
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: children.length,
+                separatorBuilder: (_, index) => separator(index),
+                itemBuilder: (_, index) => children[index],
+              ),
+            ),
         ],
       ),
+      [
+        if (importing)
+          _stopAction
+        else if (allDone)
+          ShioriPanelAction(l.importDone, c.finish, primary: true)
+        else if (_needsReplacement)
+          ShioriPanelAction(l.importHandleLater, c.dismiss, primary: true)
+        else ...[
+          ShioriPanelAction(l.importLater, c.dismiss),
+          ShioriPanelAction(
+            !ran
+                ? l.importImportAll
+                : pending > 0
+                ? l.importResume
+                : l.importRetryFailed,
+            c.submit,
+            primary: true,
+          ),
+        ],
+      ],
+      canDiscard: !allDone,
+      list: true,
     );
-  }
-
-  String _workLabel(ImportController c, AppLocalizations l) =>
-      c.workStage == ImportWorkStage.reading
-      ? l.importFileReading
-      : l.importBookProcessing;
-
-  double? _progressValue(ImportController c, ImportItemState item) {
-    if (c.workStage != ImportWorkStage.reading) return null;
-    final size = item.candidate.size;
-    if (size <= 0) return null;
-    return (c.copiedBytes / size).clamp(0.0, 1.0);
   }
 }
 
-/// One staged file: icon + readable status (never color-only), ellipsized
-/// name, per-item error and a formatted size. No paths or receipt ids.
+final _bookExtension = RegExp(r'\.(txt|epub)$', caseSensitive: false);
+
+String _name(ImportItemState item) {
+  final name = item.candidate.name;
+  final stem = name.replaceFirst(_bookExtension, '');
+  return stem.trim().isEmpty ? name : stem;
+}
+
+String _metadata(ImportItemState item) {
+  final file = item.candidate;
+  final ext = _bookExtension.firstMatch(file.name)?.group(1);
+  return [
+    if (ext != null) ext.toUpperCase(),
+    if (file.size > 0) _formatSize(file.size),
+  ].join(' · ');
+}
+
 class _ImportItemTile extends StatelessWidget {
-  const _ImportItemTile({required this.item, required this.l});
+  const _ImportItemTile({
+    required this.item,
+    required this.images,
+    required this.showWaiting,
+  });
   final ImportItemState item;
-  final AppLocalizations l;
+  final ImageRepository? images;
+  final bool showWaiting;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final l = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final summary = item.result?.content.detail.summary;
     final status = switch (item.phase) {
-      ImportItemPhase.succeeded => (
-        Icons.check_circle,
+      ImportItemPhase.succeeded =>
         item.disposition == LocalBookImportDisposition.existing
             ? l.importItemExisting
             : l.importItemImported,
+      ImportItemPhase.importing => l.importItemImporting,
+      ImportItemPhase.failed => _problemText(
+        l,
+        item.problem ?? ImportProblem.unreadable,
       ),
-      ImportItemPhase.importing => (null, l.importItemImporting),
-      ImportItemPhase.failed => (
-        Icons.error_outline,
-        _problemText(l, item.problem ?? ImportProblem.unreadable),
-      ),
-      ImportItemPhase.ready => (Icons.radio_button_unchecked, l.importWaiting),
-    };
-    final color = switch (item.phase) {
-      ImportItemPhase.succeeded => scheme.primary,
-      ImportItemPhase.failed => scheme.error,
-      _ => scheme.onSurfaceVariant,
+      ImportItemPhase.ready => showWaiting ? l.importWaiting : _metadata(item),
     };
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: ShioriSpace.medium),
       child: Row(
         children: [
-          SizedBox(
-            width: 18,
-            height: 18,
-            child: status.$1 == null
-                ? const CircularProgressIndicator(strokeWidth: 2)
-                : Icon(status.$1, size: 18, color: color),
-          ),
-          const SizedBox(width: ShioriSpace.small),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  item.candidate.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  status.$2,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            child: BookActionPreview(
+              compact: true,
+              title: summary?.title ?? _name(item),
+              cover: summary?.cover,
+              images: images,
+              subtitle: status,
             ),
           ),
-          if (item.candidate.size > 0) ...[
+          if (item.phase != ImportItemPhase.ready) ...[
             const SizedBox(width: ShioriSpace.small),
-            Text(
-              _formatSize(item.candidate.size),
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            Icon(
+              switch (item.phase) {
+                ImportItemPhase.failed => Icons.error_outline,
+                ImportItemPhase.importing => Icons.menu_book_rounded,
+                _ => Icons.check_circle_outline,
+              },
+              size: 18,
+              color: item.phase == ImportItemPhase.failed
+                  ? colors.error
+                  : colors.primary,
             ),
           ],
         ],
       ),
     );
   }
+}
+
+class _ExistingBook extends StatefulWidget {
+  const _ExistingBook({
+    super.key,
+    required this.library,
+    required this.novel,
+    required this.builder,
+  });
+  final LibraryRepository library;
+  final NovelKey novel;
+  final Widget Function(bool resume) builder;
+  @override
+  State<_ExistingBook> createState() => _ExistingBookState();
+}
+
+class _ExistingBookState extends State<_ExistingBook> {
+  final _request = CancellationSource();
+  late final _progress = widget.library.getProgress(
+    widget.novel,
+    cancellation: _request.token,
+  );
+  @override
+  void dispose() {
+    _request.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Result<ReadingProgress?>>(
+    future: _progress,
+    builder: (_, snapshot) => widget.builder(switch (snapshot.data) {
+      Success(value: ReadingProgress()) => true,
+      _ => false,
+    }),
+  );
 }

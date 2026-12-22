@@ -1067,7 +1067,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importReceiving => 'Copying file…';
 
   @override
-  String get importProcessing => 'Importing book…';
+  String get importProcessing => 'Importing book';
 
   @override
   String get importFileReading => 'Reading file…';
@@ -1076,7 +1076,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importBookProcessing => 'Processing book…';
 
   @override
-  String get importSuccess => 'Book imported.';
+  String get importSuccess => 'Book imported';
+
+  @override
+  String get importShelfHint =>
+      'The book will be added to your shelf. The original file won’t change.';
+
+  @override
+  String get importAddedToShelf => 'Added to shelf';
+
+  @override
+  String get importPartial => 'Import incomplete';
+
+  @override
+  String get importFailedTitle => 'Import failed';
+
+  @override
+  String get importStopping => 'Stopping…';
+
+  @override
+  String get importDiscarding => 'Removing temporary copies…';
 
   @override
   String get importHint => 'Supports TXT (≤16 MiB) and EPUB (≤64 MiB).';
@@ -1109,20 +1128,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importStopReceiving => 'Stop receiving';
 
   @override
-  String get importDiscardFiles => 'Discard files';
+  String get importDiscardFiles => 'Discard import';
 
   @override
   String get importDiscardRemaining => 'Discard remaining files';
 
   @override
-  String get importDiscardTitle => 'Discard pending files?';
-
-  @override
-  String get importDiscardRemainingTitle => 'Discard remaining files?';
+  String importDiscardTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Discard these $count files?',
+      one: 'Discard this file?',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get importDiscardMessage =>
-      'This will remove Shiori’s temporary import copies. Original files and already imported books will not be affected.';
+      'Shiori will remove the temporary copies. Your original files and books already imported will be kept.';
 
   @override
   String get importKeepFiles => 'Keep files';
@@ -1137,15 +1161,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importItemImported => 'Imported';
 
   @override
-  String get importAlreadyExists =>
-      'Already in your library. No duplicate was created.';
+  String get importAlreadyExists => 'Already in your library';
 
   @override
-  String get importItemExisting => 'Already exists; no duplicate created';
+  String get importItemExisting => 'Already in library';
+
+  @override
+  String get importBooksTitle => 'Import books';
+
+  @override
+  String get importHandleLater => 'Later';
 
   @override
   String importBatchReady(int count) {
-    return 'Ready to import $count books';
+    return '$count files';
   }
 
   @override
@@ -1244,7 +1273,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importDrm =>
-      'This EPUB contains protected or encrypted content and cannot be imported.';
+      'This EPUB is protected. Choose an unencrypted edition.';
 
   @override
   String get importFixedLayout =>
@@ -1261,9 +1290,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get importParseTimeout =>
       'Processing this book took too long and was stopped. Try again, or split it into volumes before importing.';
-
-  @override
-  String get importEpubSupport => 'Supports EPUB text and images.';
 
   @override
   String localBooksCount(int count) {

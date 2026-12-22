@@ -6,7 +6,7 @@ import 'package:shiori/features/import/import_overlay.dart';
 import 'package:shiori/domain/contracts/local_book_decoder.dart';
 import 'package:shiori/domain/contracts/import_source.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
-import 'import_flow_test.dart' show PreviewDecoder;
+import 'import_flow_test.dart' show PreviewDecoder, openDiscard;
 import 'import_progress_test.dart'
     show Harness, cleanup, tick, strings, readFile, mount, shot;
 
@@ -122,12 +122,12 @@ void main() {
       var backs = 0;
       await mountNavigation(tester, h, () => backs++);
       final l = strings(tester);
-      await tester.tap(find.text(l.importDiscardFiles));
+      await openDiscard(tester);
       await tick(tester);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text(l.importDiscardTitle), findsNothing);
-      expect(find.text('Book.txt'), findsOneWidget);
+      expect(find.text(l.importDiscardTitle(1)), findsNothing);
+      expect(find.text('Book'), findsOneWidget);
       expect(h.controller.panelOpen, isTrue);
       expect(h.source.acked, isEmpty);
       expect(backs, 0);
@@ -191,16 +191,16 @@ void main() {
       var backs = 0;
       await mountNavigation(tester, h, () => backs++);
       final l = strings(tester);
-      await tester.tap(find.text(l.importDiscardFiles));
+      await openDiscard(tester);
       await tick(tester);
       expect(await gesture(tester, 'startBackGesture'), isFalse);
       await gesture(tester, 'cancelBackGesture');
       await tick(tester);
-      expect(find.text(l.importDiscardTitle), findsOneWidget);
+      expect(find.text(l.importDiscardTitle(1)), findsOneWidget);
       expect(await gesture(tester, 'startBackGesture'), isFalse);
       await gesture(tester, 'commitBackGesture');
       await tick(tester);
-      expect(find.text(l.importDiscardTitle), findsNothing);
+      expect(find.text(l.importDiscardTitle(1)), findsNothing);
       expect(h.controller.panelOpen, isTrue);
       expect(h.source.acked, isEmpty);
       expect(backs, 0);

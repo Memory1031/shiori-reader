@@ -90,22 +90,25 @@ class BookActionPreview extends StatelessWidget {
     this.subtitle,
     this.cover,
     this.images,
+    this.compact = false,
   });
 
   final String title;
   final String? subtitle;
   final MediaRef? cover;
   final ImageRepository? images;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final fallback = FileBookplate(title: title);
+    final width = compact ? 32.0 : 44.0;
     return Row(
       children: [
         SizedBox(
-          width: 44,
-          height: 44 / ShioriShape.coverRatio,
+          width: width,
+          height: width / ShioriShape.coverRatio,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(ShioriShape.cover),
             child: cover == null || images == null
@@ -125,7 +128,14 @@ class BookActionPreview extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: theme.textTheme.titleSmall),
+              Text(
+                title,
+                style: compact
+                    ? theme.textTheme.bodyMedium
+                    : theme.textTheme.titleSmall,
+                maxLines: compact ? 2 : null,
+                overflow: compact ? TextOverflow.ellipsis : null,
+              ),
               if (subtitle != null && subtitle!.isNotEmpty) ...[
                 const SizedBox(height: ShioriSpace.tight),
                 Text(subtitle!, style: theme.textTheme.bodySmall),

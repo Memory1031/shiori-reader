@@ -293,6 +293,7 @@ void main() {
       input.add([65, 66, 67, 68]);
       await tick(tester);
       expect(bar(tester).value, .5);
+      expect(find.text('50%'), findsOneWidget);
       await shot(tester, capture, 'phone-single-reading');
       input.add([69, 70, 71, 72]);
       await tick(tester);

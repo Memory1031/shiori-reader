@@ -9,11 +9,15 @@ class ShioriPanelAction {
     this.onPressed, {
     this.primary = false,
     this.destructive = false,
+    this.autofocus = false,
   });
   final String label;
   final VoidCallback? onPressed;
-  final bool primary, destructive;
+  final bool primary, destructive, autofocus;
 }
+
+/// The footer stays accessible even when the title must scroll with the body.
+enum ShioriPanelScroll { body, withTitle, selfScrolling }
 
 /// Action layout for a compact sheet or a standalone, centered dialog.
 /// Pass this panel directly as both builders of [showShioriPanel].
@@ -24,8 +28,13 @@ class ShioriActionPanel extends StatelessWidget {
     required this.content,
     required this.actions,
     this.onBack,
+    this.trailing,
+    this.scroll = ShioriPanelScroll.body,
   });
   final VoidCallback? onBack;
+  final Widget? trailing;
+
+  final ShioriPanelScroll scroll;
   final String title;
   final Widget content;
   final List<ShioriPanelAction> actions;
@@ -37,27 +46,53 @@ class ShioriActionPanel extends StatelessWidget {
       foregroundColor: theme.colorScheme.onError,
       backgroundColor: theme.colorScheme.error,
     );
+    Widget heading(Widget label) => trailing == null
+        ? label
+        : Row(
+            children: [
+              Expanded(child: label),
+              trailing!,
+            ],
+          );
     if (!ShioriPanelScope.isSheet(context)) {
       return AlertDialog(
         constraints: const BoxConstraints(maxWidth: ShioriLayout.panel),
-        title: Text(title),
-        scrollable: true,
+        title: heading(Text(title)),
+        scrollable: scroll != ShioriPanelScroll.selfScrolling,
         content: content,
         actions: [
           for (final action in actions)
             action.primary
                 ? FilledButton(
+                    autofocus: action.autofocus,
                     style: action.destructive ? destructive : null,
                     onPressed: action.onPressed,
                     child: Text(action.label),
                   )
                 : TextButton(
+                    autofocus: action.autofocus,
                     onPressed: action.onPressed,
                     child: Text(action.label),
                   ),
         ],
       );
     }
+    final header = Semantics(
+      header: true,
+      child: heading(
+        onBack == null
+            ? Text(title, style: theme.textTheme.titleLarge)
+            : Row(
+                children: [
+                  BackButton(onPressed: onBack),
+                  Expanded(
+                    child: Text(title, style: theme.textTheme.titleLarge),
+                  ),
+                ],
+              ),
+      ),
+    );
+    const gap = SizedBox(height: ShioriSpace.item);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         ShioriSpace.page,
@@ -69,21 +104,20 @@ class ShioriActionPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: onBack == null
-                ? Text(title, style: theme.textTheme.titleLarge)
-                : Row(
-                    children: [
-                      BackButton(onPressed: onBack),
-                      Expanded(
-                        child: Text(title, style: theme.textTheme.titleLarge),
-                      ),
-                    ],
-                  ),
+          if (scroll != ShioriPanelScroll.withTitle) ...[header, gap],
+          Flexible(
+            child: switch (scroll) {
+              ShioriPanelScroll.selfScrolling => content,
+              ShioriPanelScroll.body => SingleChildScrollView(child: content),
+              ShioriPanelScroll.withTitle => SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [header, gap, content],
+                ),
+              ),
+            },
           ),
-          const SizedBox(height: ShioriSpace.item),
-          Flexible(child: SingleChildScrollView(child: content)),
           const SizedBox(height: ShioriSpace.page),
           IntrinsicHeight(
             child: Row(
@@ -94,6 +128,7 @@ class ShioriActionPanel extends StatelessWidget {
                   Expanded(
                     child: action.primary
                         ? FilledButton(
+                            autofocus: action.autofocus,
                             style: action.destructive ? destructive : null,
                             onPressed: action.onPressed,
                             child: Text(
@@ -102,6 +137,7 @@ class ShioriActionPanel extends StatelessWidget {
                             ),
                           )
                         : OutlinedButton(
+                            autofocus: action.autofocus,
                             onPressed: action.onPressed,
                             child: Text(
                               action.label,

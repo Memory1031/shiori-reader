@@ -421,10 +421,16 @@
   "importReview": "查看",
   "importCancel": "取消",
   "importReceiving": "正在复制文件…",
-  "importProcessing": "正在导入书籍…",
+  "importProcessing": "正在导入",
   "importFileReading": "正在读取文件…",
   "importBookProcessing": "正在处理书籍…",
-  "importSuccess": "书籍已导入。",
+  "importSuccess": "导入完成",
+  "importShelfHint": "导入后，这本书会加入书架。原文件不受影响。",
+  "importAddedToShelf": "已添加到书架",
+  "importPartial": "部分书籍未能导入",
+  "importFailedTitle": "未能导入",
+  "importStopping": "正在停止…",
+  "importDiscarding": "正在清除待导入副本…",
   "importHint": "支持 TXT（≤16 MiB）和 EPUB（≤64 MiB）。",
   "importChoose": "选择文件",
   "importStart": "导入",
@@ -435,18 +441,22 @@
   "importResume": "继续导入",
   "importStop": "停止导入",
   "importStopReceiving": "停止接收",
-  "importDiscardFiles": "放弃文件",
+  "importDiscardFiles": "放弃导入",
   "importDiscardRemaining": "放弃剩余文件",
-  "importDiscardTitle": "放弃待导入文件？",
-  "importDiscardRemainingTitle": "放弃剩余文件？",
-  "importDiscardMessage": "将清理 Shiori 暂存的待导入文件。外部原文件和已经导入的书籍不受影响。",
+  "importDiscardTitle": "{count, plural, =1{放弃导入这个文件？} other{放弃导入这 {count} 个文件？}}",
+  "@importDiscardTitle": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "importDiscardMessage": "将清除 Shiori 中的待导入副本。原文件和已导入的书籍不会受到影响。",
   "importKeepFiles": "继续保留",
   "importWaiting": "等待导入",
   "importItemImporting": "正在导入",
   "importItemImported": "已导入",
-  "importAlreadyExists": "书籍已存在，未重复导入。",
-  "importItemExisting": "已存在，未重复导入",
-  "importBatchReady": "准备导入 {count} 本书",
+  "importAlreadyExists": "书籍已存在",
+  "importItemExisting": "已存在",
+  "importBooksTitle": "导入书籍",
+  "importHandleLater": "稍后处理",
+  "importBatchReady": "{count} 个文件",
   "@importBatchReady": {
     "placeholders": {
       "count": {
@@ -465,7 +475,7 @@
       }
     }
   },
-  "importBatchComplete": "本次导入已结束",
+  "importBatchComplete": "导入完成",
   "importBatchCreated": "新增 {count} 本",
   "@importBatchCreated": {
     "placeholders": {
@@ -521,12 +531,11 @@
   "importUseText": "使用此显示",
   "importEncodingAuto": "自动识别",
   "importEncodingInvalid": "无法完整读取文件中的文字。请检查原文件，或将它另存为 UTF-8 文本后重试。",
-  "importDrm": "这本 EPUB 含受保护或加密的内容，暂不支持导入。",
+  "importDrm": "这本 EPUB 受加密保护，请改用未加密的版本。",
   "importFixedLayout": "暂不支持固定版式 EPUB，请使用流式排版版本。",
   "importParseLimit": "书籍文件或内容过大，暂时无法导入。",
   "importParseStructureLimit": "TXT 的段落或章节过多，请分卷后导入。",
   "importParseTimeout": "处理这本书耗时过长，已停止导入。可以重试，或分卷后导入。",
-  "importEpubSupport": "支持 EPUB 图文阅读。",
   "localBooksCount": "{count} 本书",
   "@localBooksCount": {
     "placeholders": {
@@ -844,7 +853,7 @@
   },
   "importInboxFull": "收件箱已满（64 个文件 / 512 MiB）。请先在 Shiori 导入或放弃部分待处理文件，再重新分享。",
   "importPublicationUncertain": "文件可能已收下。请先在 Shiori 检查待导入文件，再决定是否重新分享。",
-  "importLater": "稍后",
+  "importLater": "稍后导入",
   "readerChapterProgressLoading": "章节进度加载中",
   "readerCurrentDocument": "当前文档",
   "readerDocumentPercent": "当前文档 {percent}%",

@@ -214,7 +214,8 @@ void main() {
         h.source.receive(size: LocalBookInputLimits.maxTxtBytes + 1);
         await h.controller.refresh();
         await tester.pump();
-        expect(find.text(l.importHint), findsOneWidget);
+        expect(find.text(l.importHint), findsNothing);
+        expect(find.text('TXT · 16 MB'), findsOneWidget);
         await shot(tester, capture, '$prefix-ready');
         await h.controller.submit();
         await tester.pump();

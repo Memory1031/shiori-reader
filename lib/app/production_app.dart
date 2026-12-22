@@ -409,6 +409,8 @@ class _ProductionAppState extends State<ProductionApp>
                 controller: _imports!,
                 navigatorKey: _navigator,
                 onRead: _readImported,
+                images: _images,
+                library: _library,
                 // Above the navigator, so shelf and local-file covers stay
                 // decoded across pages; the reader nests its own scope.
                 child: SourceImageDecodeScope(

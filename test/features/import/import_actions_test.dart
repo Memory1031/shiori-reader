@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/domain/contracts/import_source.dart';
+import 'import_flow_test.dart' show openDiscard;
 import 'import_progress_test.dart'
     show Harness, cleanup, mount, shot, strings, tick, readFile, commit;
 
@@ -29,13 +30,13 @@ void main() {
         h.controller.open();
         await tick(tester);
         expect(h.controller.items, hasLength(count));
-        expect(find.text('Book0.txt'), findsOneWidget);
+        expect(find.text('Book0'), findsOneWidget);
         expect(h.store.gates, isEmpty);
       },
     );
   }
 
-  for (final dismiss in ['keep', 'enter', 'escape', 'backdrop']) {
+  for (final dismiss in ['keep', 'enter', 'escape', 'backdrop', 'drag']) {
     testWidgets(
       '$dismiss closes only discard confirmation and preserves files',
       (tester) async {
@@ -46,9 +47,9 @@ void main() {
         h.controller.open();
         await mount(tester, h, capture);
         final l = strings(tester);
-        await tester.tap(find.text(l.importDiscardFiles));
+        await openDiscard(tester);
         await tick(tester);
-        expect(find.text(l.importDiscardTitle), findsOneWidget);
+        expect(find.text(l.importDiscardTitle(1)), findsOneWidget);
         expect(find.text(l.importDiscardMessage), findsOneWidget);
         expect(
           Focus.of(
@@ -70,10 +71,16 @@ void main() {
             await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           case 'backdrop':
             await tester.tapAt(const Offset(5, 5));
+          case 'drag':
+            await tester.drag(
+              find.text(l.importDiscardTitle(1)),
+              const Offset(0, 250),
+            );
+            await tester.pumpAndSettle();
         }
         await tick(tester);
-        expect(find.text(l.importDiscardTitle), findsNothing);
-        expect(find.text('Book.txt'), findsOneWidget);
+        expect(find.text(l.importDiscardTitle(1)), findsNothing);
+        expect(find.text('Book').hitTestable(), findsOneWidget);
         expect(h.controller.panelOpen, isTrue);
         expect(h.source.acked, isEmpty);
         expect(h.store.gates, isEmpty);
@@ -91,7 +98,7 @@ void main() {
       h.controller.open();
       await mount(tester, h, capture);
       final l = strings(tester);
-      await tester.tap(find.text(l.importDiscardFiles));
+      await openDiscard(tester);
       await tick(tester);
       h.source.stage('New');
       await h.controller.refresh();
@@ -124,7 +131,7 @@ void main() {
       h.controller.open();
       await mount(tester, h, capture);
       final l = strings(tester);
-      await tester.tap(find.text(l.importDiscardFiles));
+      await openDiscard(tester);
       await tick(tester);
       await tester.tap(find.text(l.importDiscardFiles));
       await tick(tester);
@@ -137,7 +144,7 @@ void main() {
       h.controller.open();
       await tick(tester);
       expect(find.text(l.importStorage), findsOneWidget);
-      await tester.tap(find.text(l.importDiscardFiles));
+      await openDiscard(tester);
       await tick(tester);
       expect(h.source.acked, ['A']);
       await tester.tap(find.text(l.importDiscardFiles));
@@ -168,7 +175,16 @@ void main() {
       final l = strings(tester);
       expect(h.controller.succeededCount, 1);
       expect(h.controller.failedCount, 1);
-      expect(find.text(l.importDiscardRemaining), findsOneWidget);
+      await mount(tester, h, capture, width: 320, scale: 1.6);
+      tester.view.physicalSize = const Size(320, 320);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Failed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Failed').hitTestable(), findsOneWidget);
+      expect(find.text(l.importRetryFailed).hitTestable(), findsOneWidget);
+      await mount(tester, h, capture);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('import-more')), findsOneWidget);
       await shot(tester, capture, 'import-actions-partial-result');
       await tester.tap(find.text(l.importLater));
       await tick(tester);
@@ -176,15 +192,36 @@ void main() {
       expect(h.store.saved, hasLength(1));
       h.controller.open();
       await tick(tester);
-      await tester.tap(find.text(l.importDiscardRemaining));
+      await openDiscard(tester, remaining: true);
       await tick(tester);
-      expect(find.text(l.importDiscardRemainingTitle), findsOneWidget);
+      expect(find.text(l.importDiscardTitle(1)), findsOneWidget);
       await tester.tap(find.text(l.importDiscardFiles));
       await tick(tester);
       expect(h.source.inbox, isEmpty);
       expect(h.store.saved, hasLength(1));
     },
   );
+
+  testWidgets('a protected file explains replacement without promoting retry', (
+    tester,
+  ) async {
+    final h = Harness();
+    cleanup(tester, h);
+    h.source.receive(name: 'Locked.epub', error: ImportProblem.drm);
+    await h.controller.start();
+    h.controller.open();
+    await mount(tester, h, GlobalKey());
+    final l = strings(tester);
+    expect(find.text(l.importDrm), findsOneWidget);
+    expect(find.text(l.importRetry), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('import-more')));
+    await tester.pumpAndSettle();
+    expect(find.text(l.importRetry), findsOneWidget);
+    await tester.tap(find.text(l.importDiscardFiles));
+    await tester.pumpAndSettle();
+    expect(find.text(l.importDiscardTitle(1)), findsOneWidget);
+    expect(h.source.acked, isEmpty);
+  });
 
   testWidgets(
     'importing has only stop and all completed files have only Done',
@@ -201,6 +238,10 @@ void main() {
       expect(find.text(l.importLater), findsNothing);
       expect(find.text(l.importDiscardFiles), findsNothing);
       expect(find.text(l.importStop), findsOneWidget);
+      expect(
+        tester.widget<BottomSheet>(find.byType(BottomSheet)).enableDrag,
+        isFalse,
+      );
       await readFile(tester, input);
       await commit(tester, h.store.gates.single);
       await run;
@@ -241,7 +282,7 @@ void main() {
         await h.controller.refresh();
         await tick(tester);
         await shot(tester, capture, '$prefix-batch');
-        await tester.tap(find.text(l.importDiscardFiles));
+        await openDiscard(tester);
         await tick(tester);
         await shot(tester, capture, '$prefix-confirmation');
         await tester.ensureVisible(find.text(l.importKeepFiles));

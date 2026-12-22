@@ -24,6 +24,17 @@ import 'package:shiori/l10n/generated/app_localizations.dart';
 
 import '../../widgets/reader/settings_test.dart' show Store;
 
+Future<void> openDiscard(WidgetTester tester, {bool remaining = false}) async {
+  final more = find.byKey(const ValueKey('import-more'));
+  final l = AppLocalizations.of(tester.element(more));
+  await tester.tap(more);
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.text(remaining ? l.importDiscardRemaining : l.importDiscardFiles),
+  );
+  await tester.pumpAndSettle();
+}
+
 /// Fake durable inbox: receipts survive until acknowledged, order is stable.
 class MemorySource implements ImportSource {
   final events = StreamController<ImportSourceEvent>.broadcast();
@@ -1203,7 +1214,7 @@ void main() {
     if (wide) {
       expect(rect.center.dy, closeTo(viewport.height / 2, 1));
     } else {
-      expect(rect.bottom, closeTo(viewport.height - ShioriSpace.medium, 1));
+      expect(rect.bottom, closeTo(viewport.height, 1));
     }
   }
 
@@ -1223,8 +1234,8 @@ void main() {
       await tester.runAsync(() => controller.submit());
       await tester.pumpAndSettle();
       expectResponsiveImport(tester);
-      expect(find.text('书籍已存在，未重复导入。'), findsOneWidget);
-      expect(find.text('书籍已导入。'), findsNothing);
+      expect(find.text('书籍已存在'), findsOneWidget);
+      expect(find.text('导入完成'), findsNothing);
       expect(find.text('重试'), findsNothing);
       await tester.tap(find.text('立即阅读'));
       expect(readKey, key);
@@ -1264,19 +1275,13 @@ void main() {
           )
           .first;
       expect(find.byType(Dialog), findsNothing);
-      expect(
-        tester.getRect(surface).bottom,
-        closeTo(844 - ShioriSpace.medium, 1),
-      );
+      expect(tester.getRect(surface).bottom, closeTo(844, 1));
       expect(find.text('Import finished'), findsOneWidget);
       expect(
         find.text('2 already exist. No books were added.'),
         findsOneWidget,
       );
-      expect(
-        find.text('Already exists; no duplicate created'),
-        findsNWidgets(2),
-      );
+      expect(find.text('Already in library'), findsNWidgets(2));
       expect(find.text('Read now'), findsNothing);
       expect(find.text('Retry failed'), findsNothing);
       expect(controller.createdCount, 0);
@@ -1301,10 +1306,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Reader position unchanged'), findsOneWidget);
       expect(find.text('1 个文件待导入'), findsOneWidget);
-      await tester.tap(find.text('放弃文件'));
+      await openDiscard(tester);
       await tester.pumpAndSettle();
       expect(source.acked, isEmpty);
-      await tester.tap(find.text('放弃文件'));
+      await tester.tap(find.text('放弃导入'));
       await tester.pumpAndSettle();
       expect(find.text('1 个文件待导入'), findsNothing);
       expect(source.inbox, isEmpty);
@@ -1314,9 +1319,9 @@ void main() {
       controller.open();
       await tester.pumpAndSettle();
       expect(find.text('重试'), findsOneWidget);
-      await tester.tap(find.text('放弃文件'));
+      await openDiscard(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('放弃文件'));
+      await tester.tap(find.text('放弃导入'));
       await tester.pumpAndSettle();
       expect(controller.phase, ImportPhase.idle);
       expect(source.inbox, isEmpty);
@@ -1372,7 +1377,7 @@ void main() {
       );
       controller.open();
       await tester.pumpAndSettle();
-      expect(find.text('Book.txt'), findsOneWidget);
+      expect(find.text('Book'), findsOneWidget);
     },
   );
   testWidgets(
@@ -1395,7 +1400,7 @@ void main() {
         find.byKey(const ValueKey('import-dismiss-barrier')),
         findsOneWidget,
       );
-      expect(find.text('稍后'), findsNothing);
+      expect(find.text('稍后导入'), findsNothing);
       await tester.runAsync(() async {
         source.cancelCopyGate = Completer<void>();
       });
@@ -1405,11 +1410,13 @@ void main() {
       expect(controller.busy, isTrue);
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, '停止接收'))
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, '正在停止…'),
+            )
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('停止接收'));
+      await tester.tap(find.text('正在停止…'));
       await tester.pump();
       expect(source.cancelCopyCalls, 1);
       await tester.runAsync(() async {
@@ -1512,13 +1519,15 @@ void main() {
           final l = AppLocalizations.of(
             tester.element(find.byType(ImportOverlay)),
           );
-          await tester.tap(find.text(l.importDiscardFiles));
+          await openDiscard(tester);
           await tester.pumpAndSettle();
           expect(find.text(l.importKeepFiles), findsOneWidget);
-          final keep = tester.widget<TextButton>(
-            find.widgetWithText(TextButton, l.importKeepFiles),
+          expect(
+            Focus.of(
+              tester.element(find.text(l.importKeepFiles)),
+            ).hasPrimaryFocus,
+            isTrue,
           );
-          expect(keep.autofocus, isTrue);
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(find.text(l.importKeepFiles), findsNothing);
@@ -1527,12 +1536,10 @@ void main() {
           expect(
             FocusManager.instance.primaryFocus,
             tester
-                .widget<TextButton>(
-                  find.widgetWithText(TextButton, l.importDiscardFiles),
-                )
+                .widget<IconButton>(find.byKey(const ValueKey('import-more')))
                 .focusNode,
           );
-          await tester.tap(find.text(l.importDiscardFiles));
+          await openDiscard(tester);
           await tester.pumpAndSettle();
           await tester.tapAt(const Offset(10, 10));
           await tester.pumpAndSettle();
@@ -1590,10 +1597,10 @@ void main() {
           controller.open();
           await pumpImportPanel(tester);
           await tester.pumpAndSettle();
-          await tester.tap(find.text('放弃文件'));
+          await openDiscard(tester);
           await tester.pumpAndSettle();
           expect(source.acked, isEmpty);
-          await tester.tap(find.text('放弃文件'));
+          await tester.tap(find.text('放弃导入'));
           await tester.pumpAndSettle();
           expect(source.inbox, isEmpty);
           expect(controller.items, isEmpty);
@@ -1708,7 +1715,7 @@ void main() {
       await tester.pumpAndSettle();
       controller.open();
       await tester.pumpAndSettle();
-      expect(find.text('Book.txt'), findsOneWidget);
+      expect(find.text('Book'), findsOneWidget);
       expect(find.text('导入'), findsOneWidget);
       expect(find.text('导入全部'), findsNothing);
       await tester.runAsync(() => controller.submit());
@@ -1734,16 +1741,16 @@ void main() {
       await tester.pumpAndSettle();
       controller.open();
       await tester.pumpAndSettle();
-      expect(find.text('准备导入 3 本书'), findsOneWidget);
+      expect(find.textContaining('3 个文件 · '), findsOneWidget);
       for (var i = 1; i <= 3; i++) {
-        expect(find.text('book0$i.txt'), findsOneWidget);
+        expect(find.text('book0$i'), findsOneWidget);
       }
       expect(find.text('导入全部'), findsOneWidget);
-      expect(find.text('稍后'), findsOneWidget);
-      expect(find.text('放弃文件'), findsOneWidget);
-      final first = tester.getTopLeft(find.text('book01.txt')).dy;
-      final second = tester.getTopLeft(find.text('book02.txt')).dy;
-      final third = tester.getTopLeft(find.text('book03.txt')).dy;
+      expect(find.text('稍后导入'), findsOneWidget);
+      expect(find.byKey(const ValueKey('import-more')), findsOneWidget);
+      final first = tester.getTopLeft(find.text('book01')).dy;
+      final second = tester.getTopLeft(find.text('book02')).dy;
+      final third = tester.getTopLeft(find.text('book03')).dy;
       expect(first < second, true);
       expect(second < third, true);
       expect(tester.takeException(), null);
@@ -1797,7 +1804,7 @@ void main() {
         expect(find.text('正在导入 2 / 3'), findsOneWidget);
         expect(find.text('已导入'), findsOneWidget); // a
         expect(find.text('正在导入'), findsOneWidget); // b row status
-        expect(find.text('等待导入'), findsOneWidget); // c
+        expect(find.text('TXT · 5 B'), findsOneWidget); // c
         expect(find.text('停止导入'), findsOneWidget);
         expect(tester.takeException(), null);
       } finally {
@@ -1808,7 +1815,7 @@ void main() {
         });
       }
       await tester.pumpAndSettle();
-      expect(find.text('本次导入已结束'), findsOneWidget);
+      expect(find.text('导入完成'), findsOneWidget);
       expect(find.text('新增 3 本'), findsOneWidget);
     });
 
@@ -1856,7 +1863,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         expect(controller.phase, ImportPhase.succeeded);
-        expect(find.text('本次导入已结束'), findsOneWidget);
+        expect(find.text('导入完成'), findsOneWidget);
         expect(find.text('新增 2 本'), findsOneWidget);
         expect(find.text('完成'), findsOneWidget);
         expect(source.acked, ['a', 'b']);
@@ -1884,10 +1891,20 @@ void main() {
         await tester.pumpAndSettle();
         await tester.runAsync(() => controller.submit());
         await tester.pumpAndSettle();
-        expect(find.text('本次导入已结束'), findsOneWidget);
+        expect(find.text('部分书籍未能导入'), findsOneWidget);
         expect(find.text('新增 1 本 · 已存在 1 本 · 失败 1 本'), findsOneWidget);
+        expect(find.text('已导入'), findsNothing);
+        expect(
+          tester.getTopLeft(find.text('broken')).dy,
+          lessThan(tester.getTopLeft(find.text('新增 1 本')).dy),
+        );
+        await tester.tap(find.text('新增 1 本'));
+        await tester.pumpAndSettle();
         expect(find.text('已导入'), findsOneWidget);
-        expect(find.text('已存在，未重复导入'), findsOneWidget);
+        await tester.ensureVisible(find.text('已存在 1 本'));
+        await tester.tap(find.text('已存在 1 本'));
+        await tester.pumpAndSettle();
+        expect(find.text('已存在'), findsOneWidget);
         expect(find.textContaining('失败 1 本'), findsOneWidget);
         expect(find.textContaining('内容与格式不符'), findsOneWidget);
         expect(find.text('重试失败项'), findsOneWidget);
@@ -1920,7 +1937,7 @@ void main() {
         }
       });
       await tester.pumpAndSettle();
-      expect(find.text('本次导入已结束'), findsOneWidget);
+      expect(find.text('导入完成'), findsOneWidget);
       expect(find.text('新增 3 本'), findsOneWidget);
       expect(source.acked, ['a', 'c', 'b']);
       expect(parses, 3); // Committed items never re-parse.
@@ -1966,7 +1983,7 @@ void main() {
       expect(find.textContaining('剩余 1 本未处理'), findsOneWidget);
       expect(find.text('等待导入'), findsOneWidget); // c never started
       expect(find.textContaining('内容与格式不符'), findsOneWidget); // a's own row
-      expect(find.text('本次导入已结束'), findsNothing);
+      expect(find.text('导入完成'), findsNothing);
       expect(tester.takeException(), null);
     });
 
@@ -2003,7 +2020,7 @@ void main() {
         await run;
       });
       await tester.pumpAndSettle();
-      expect(find.text('本次导入已结束'), findsOneWidget);
+      expect(find.text('导入完成'), findsOneWidget);
       expect(find.text('新增 2 本'), findsOneWidget);
       expect(source.acked, ['a', 'b']);
     });
@@ -2135,18 +2152,19 @@ void main() {
         await tester.pumpAndSettle();
         expectResponsiveImport(tester);
         expect(tester.takeException(), null);
-        expect(find.text('准备导入 64 本书'), findsOneWidget);
+        expect(find.textContaining('64 个文件 · '), findsOneWidget);
         expect(find.text('导入全部'), findsOneWidget);
         final actionPosition = tester.getRect(find.text('导入全部'));
         await tester.scrollUntilVisible(
-          find.text('book64.txt'),
+          find.text('book64'),
           200,
           scrollable: find.descendant(
             of: find.byType(ListView),
             matching: find.byType(Scrollable),
           ),
         );
-        expect(find.text('book64.txt').hitTestable(), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.text('book64').hitTestable(), findsOneWidget);
         expect(find.text('导入全部').hitTestable(), findsOneWidget);
         expect(tester.getRect(find.text('导入全部')), actionPosition);
         tester.view.physicalSize = const Size(320, 320);
@@ -2176,10 +2194,16 @@ void main() {
       await tester.pumpAndSettle();
       controller.open();
       await tester.pumpAndSettle();
+      expect(find.text('超长书名测试' * 30), findsOneWidget);
+      expect(tester.takeException(), null);
       await tester.runAsync(() => controller.submit());
       await tester.pumpAndSettle();
       expect(tester.takeException(), null);
-      expect(find.text(longName), findsOneWidget);
+      expect(find.text('bad'), findsOneWidget);
+      await tester.ensureVisible(find.text('新增 1 本'));
+      await tester.tap(find.text('新增 1 本'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture'), findsOneWidget);
       final strings = AppLocalizations.of(
         tester.element(find.byType(ImportOverlay)),
       );

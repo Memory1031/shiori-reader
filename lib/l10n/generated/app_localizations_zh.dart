@@ -967,7 +967,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importReceiving => '正在复制文件…';
 
   @override
-  String get importProcessing => '正在导入书籍…';
+  String get importProcessing => '正在导入';
 
   @override
   String get importFileReading => '正在读取文件…';
@@ -976,7 +976,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importBookProcessing => '正在处理书籍…';
 
   @override
-  String get importSuccess => '书籍已导入。';
+  String get importSuccess => '导入完成';
+
+  @override
+  String get importShelfHint => '导入后，这本书会加入书架。原文件不受影响。';
+
+  @override
+  String get importAddedToShelf => '已添加到书架';
+
+  @override
+  String get importPartial => '部分书籍未能导入';
+
+  @override
+  String get importFailedTitle => '未能导入';
+
+  @override
+  String get importStopping => '正在停止…';
+
+  @override
+  String get importDiscarding => '正在清除待导入副本…';
 
   @override
   String get importHint => '支持 TXT（≤16 MiB）和 EPUB（≤64 MiB）。';
@@ -1009,19 +1027,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importStopReceiving => '停止接收';
 
   @override
-  String get importDiscardFiles => '放弃文件';
+  String get importDiscardFiles => '放弃导入';
 
   @override
   String get importDiscardRemaining => '放弃剩余文件';
 
   @override
-  String get importDiscardTitle => '放弃待导入文件？';
+  String importDiscardTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '放弃导入这 $count 个文件？',
+      one: '放弃导入这个文件？',
+    );
+    return '$_temp0';
+  }
 
   @override
-  String get importDiscardRemainingTitle => '放弃剩余文件？';
-
-  @override
-  String get importDiscardMessage => '将清理 Shiori 暂存的待导入文件。外部原文件和已经导入的书籍不受影响。';
+  String get importDiscardMessage => '将清除 Shiori 中的待导入副本。原文件和已导入的书籍不会受到影响。';
 
   @override
   String get importKeepFiles => '继续保留';
@@ -1036,14 +1059,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importItemImported => '已导入';
 
   @override
-  String get importAlreadyExists => '书籍已存在，未重复导入。';
+  String get importAlreadyExists => '书籍已存在';
 
   @override
-  String get importItemExisting => '已存在，未重复导入';
+  String get importItemExisting => '已存在';
+
+  @override
+  String get importBooksTitle => '导入书籍';
+
+  @override
+  String get importHandleLater => '稍后处理';
 
   @override
   String importBatchReady(int count) {
-    return '准备导入 $count 本书';
+    return '$count 个文件';
   }
 
   @override
@@ -1052,7 +1081,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importBatchComplete => '本次导入已结束';
+  String get importBatchComplete => '导入完成';
 
   @override
   String importBatchCreated(int count) {
@@ -1125,7 +1154,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importEncodingInvalid => '无法完整读取文件中的文字。请检查原文件，或将它另存为 UTF-8 文本后重试。';
 
   @override
-  String get importDrm => '这本 EPUB 含受保护或加密的内容，暂不支持导入。';
+  String get importDrm => '这本 EPUB 受加密保护，请改用未加密的版本。';
 
   @override
   String get importFixedLayout => '暂不支持固定版式 EPUB，请使用流式排版版本。';
@@ -1138,9 +1167,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get importParseTimeout => '处理这本书耗时过长，已停止导入。可以重试，或分卷后导入。';
-
-  @override
-  String get importEpubSupport => '支持 EPUB 图文阅读。';
 
   @override
   String localBooksCount(int count) {
@@ -1677,7 +1703,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '文件可能已收下。请先在 Shiori 检查待导入文件，再决定是否重新分享。';
 
   @override
-  String get importLater => '稍后';
+  String get importLater => '稍后导入';
 
   @override
   String get readerChapterProgressLoading => '章节进度加载中';
