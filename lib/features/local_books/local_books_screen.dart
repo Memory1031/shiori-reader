@@ -20,6 +20,7 @@ import '../../shared/widgets/shiori_menu.dart';
 import '../../shared/widgets/shiori_segmented_control.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/shiori_feedback.dart';
+import '../bookshelf/desktop_shelf.dart';
 import '../bookshelf/library_controller.dart';
 import '../bookshelf/book_batch_actions.dart';
 import '../bookshelf/book_selection_controller.dart';
@@ -69,6 +70,7 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
   final _scroll = ScrollController();
   final _viewport = GlobalKey();
   LocalBookFormat? _filter;
+  bool _issuesOnly = false;
 
   late final LibraryController? _ownedLibrary = widget.libraryController == null
       ? (LibraryController(widget.library, localBooks: widget.management)
@@ -86,9 +88,26 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
       const AsyncSnapshot.waiting();
   List<LocalBookInfo> _lastBooks = const [];
   bool get _selecting => _batch.selection.active;
-  List<LocalBookInfo> get _shown => _filter == null
-      ? _lastBooks
-      : _lastBooks.where((book) => book.format == _filter).toList();
+  bool get _hasMultipleFormats =>
+      _lastBooks.any((book) => book.format != _lastBooks.first.format);
+
+  List<LocalBookInfo> get _shown {
+    if (_issuesOnly) {
+      return _lastBooks.where((b) => b.autoReparseIssue != null).toList();
+    }
+    return _filter == null
+        ? _lastBooks
+        : _lastBooks.where((b) => b.format == _filter).toList();
+  }
+
+  void _changeFilter({LocalBookFormat? format, bool issuesOnly = false}) {
+    setState(() {
+      _filter = format;
+      _issuesOnly = issuesOnly;
+    });
+    _visibleChanged();
+  }
+
   void _visibleChanged() => _batch.selection.updateVisible(
     _snapshot.data is Success
         ? _shown.map((b) => BookSelectionItem(b.key, b.title, format: b.format))
@@ -107,6 +126,10 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
         _snapshot = AsyncSnapshot.withData(ConnectionState.active, result);
         if (result case Success(:final value)) {
           _lastBooks = List.unmodifiable(value);
+          if (_issuesOnly && !value.any((b) => b.autoReparseIssue != null)) {
+            _issuesOnly = false;
+          }
+          if (_filter != null && !_hasMultipleFormats) _filter = null;
         }
         _visibleChanged();
         setState(() {});
@@ -185,8 +208,8 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text(l.localDeleteTitle),
-        content: Text(l.localDeleteMessage(info.title)),
+        title: Text(l.localFileDeleteTitle(info.title)),
+        content: Text(l.localFileDeleteMessage),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -198,7 +221,7 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
               foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: Text(l.localDeleteConfirm),
+            child: Text(l.localFileDeleteConfirm),
           ),
         ],
       ),
@@ -281,14 +304,9 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
   ) {
     final l = AppLocalizations.of(context);
     final books = _lastBooks;
-    final hasEpub = books.any((b) => b.format == LocalBookFormat.epub);
-    final hasTxt = books.any((b) => b.format == LocalBookFormat.txt);
-    final showFormatFilter = hasEpub && hasTxt || _filter != null;
+    final showFormatFilter = _hasMultipleFormats;
     final status = books.isEmpty ? null : _libraryStatus(context, books);
-    final filter = _filter;
-    final shown = filter == null
-        ? books
-        : books.where((b) => b.format == filter).toList();
+    final shown = _shown;
     final desktop = DesktopLayoutScope.useDesktopPage(context);
     final pointer = ShioriCapabilities.of(context).pointerFirst;
     final content = CustomScrollView(
@@ -307,14 +325,40 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
                   ).inset
                 : ShioriSpace.page;
             final usable = constraints.crossAxisExtent - 2 * inset;
-            final columns =
-                (usable /
-                        (desktop
-                            ? 194
-                            : MediaQuery.textScalerOf(context).scale(14) *
-                                  10.5))
-                    .floor()
-                    .clamp(1, 6);
+            final columns = desktop
+                ? desktopShelfListColumns(
+                    usable,
+                    MediaQuery.textScalerOf(context),
+                  )
+                : 1;
+            final listInset = desktop ? inset : inset - BookListItem.inset;
+            final selected = _batch.selection.selected;
+            Widget item(int index) {
+              final below = index + columns;
+              return _bookTile(
+                context,
+                shown[index],
+                desktop: desktop,
+                selected: _selecting
+                    ? selected.contains(shown[index].key)
+                    : null,
+                showDivider:
+                    below < shown.length &&
+                    !selected.contains(shown[below].key),
+              );
+            }
+
+            Widget row(BuildContext context, int index) {
+              if (columns == 1) return item(index);
+              final first = index * columns;
+              return DesktopBookPair(
+                first: IndexedSemantics(index: first, child: item(first)),
+                second: first + 1 < shown.length
+                    ? IndexedSemantics(index: first + 1, child: item(first + 1))
+                    : null,
+              );
+            }
+
             Widget fill(Widget child) => SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: desktop ? inset : 0),
               sliver: SliverFillRemaining(hasScrollBody: false, child: child),
@@ -343,52 +387,39 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
                       ),
                       sliver: SliverToBoxAdapter(child: status),
                     ),
+                  if (!_issuesOnly)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        inset,
+                        status == null ? ShioriSpace.small : 0,
+                        inset,
+                        ShioriSpace.small,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: showFormatFilter
+                            ? _formatFilter(context, books)
+                            : Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: desktop ? BookListItem.inset : 0,
+                                ),
+                                child: Text(
+                                  '${books.first.format.name.toUpperCase()} · ${l.localBooksCount(books.length)}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                      ),
+                    ),
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
-                      inset,
-                      status == null ? ShioriSpace.small : 0,
-                      inset,
-                      ShioriSpace.small,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: showFormatFilter
-                          ? _formatFilter(context, books)
-                          : Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: BookListItem.inset,
-                              ),
-                              child: Text(
-                                '${books.first.format.name.toUpperCase()} · ${l.localBooksCount(books.length)}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      inset,
+                      listInset,
                       0,
-                      inset,
+                      listInset,
                       ShioriSpace.section,
                     ),
                     sliver: SliverList.builder(
                       itemCount: (shown.length / columns).ceil(),
-                      itemBuilder: (context, index) => Row(
-                        spacing: ShioriSpace.small,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var col = 0; col < columns; col++)
-                            Expanded(
-                              child: index * columns + col < shown.length
-                                  ? _bookTile(
-                                      context,
-                                      shown[index * columns + col],
-                                      desktop: desktop,
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                        ],
-                      ),
+                      addSemanticIndexes: columns == 1,
+                      itemBuilder: row,
                     ),
                   ),
                 ],
@@ -471,9 +502,6 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
     final failed = _failure != null;
     final unfinished = books.where((b) => b.autoReparseIssue != null).length;
     final processing =
@@ -489,13 +517,41 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
         borderRadius: BorderRadius.circular(ShioriShape.card),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(ShioriSpace.item),
+        padding: EdgeInsets.symmetric(
+          horizontal: ShioriSpace.item,
+          vertical: unfinished > 0 && !processing && !showResult
+              ? ShioriSpace.tight
+              : ShioriSpace.item,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: ShioriSpace.small,
           children: [
             if (unfinished > 0)
-              Text(l.localAutoReparseUnfinished(unfinished), style: muted),
+              Row(
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: ShioriSpace.small),
+                  Expanded(
+                    child: Text(
+                      l.localAutoReparseUnfinished(unfinished),
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _changeFilter(issuesOnly: !_issuesOnly),
+                    child: Text(
+                      _issuesOnly ? l.localShowAll : l.localShowIssues,
+                    ),
+                  ),
+                ],
+              ),
             if (processing) _reparseProgress(context),
             if (showResult)
               Text(
@@ -559,50 +615,50 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
       LocalBookFormat.txt => 'TXT',
     };
     const formats = <LocalBookFormat?>[null, ...LocalBookFormat.values];
+    final control = ShioriSegmentedControl(
+      labels: formats.map(label).toList(),
+      counts: formats.map(count).toList(),
+      selectedIndex: formats.indexOf(_filter),
+      onChanged: _busy
+          ? null
+          : (index) => _changeFilter(format: formats[index]),
+    );
+    if (!DesktopLayoutScope.useDesktopPage(context)) return control;
     return Align(
-      alignment: DesktopLayoutScope.useDesktopPage(context)
-          ? AlignmentDirectional.centerStart
-          : Alignment.center,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 288),
-        child: ShioriSegmentedControl(
-          labels: [
-            for (final format in formats) '${label(format)} ${count(format)}',
-          ],
-          selectedIndex: formats.indexOf(_filter),
-          onChanged: _busy
-              ? null
-              : (index) {
-                  setState(() => _filter = formats[index]);
-                  _visibleChanged();
-                },
-        ),
-      ),
+      alignment: AlignmentDirectional.centerStart,
+      child: SizedBox(width: 288, child: control),
     );
   }
+
+  ReadingProgress? _progressOf(NovelKey key) =>
+      (widget.progressOf ?? _library.progressFor)(key);
 
   Widget _bookTile(
     BuildContext context,
     LocalBookInfo book, {
-    bool desktop = false,
+    required bool desktop,
+    required bool? selected,
+    required bool showDivider,
   }) {
     final l = AppLocalizations.of(context);
-    final progress = bookProgressLabel(
-      l,
-      widget.progressOf?.call(book.key)?.bookProgress,
-      descriptive: true,
-    );
+    final progress = _progressOf(book.key)?.bookProgress;
+    final date = book.importedAt.toLocal();
+    final material = MaterialLocalizations.of(context);
     final imported = l.localBooksImportedOn(
-      MaterialLocalizations.of(
-        context,
-      ).formatShortDate(book.importedAt.toLocal()),
+      date.year == DateTime.now().year
+          ? material.formatShortMonthDay(date)
+          : material.formatShortDate(date),
     );
     final active = _activeKey == book.key;
     Widget plate(Widget action) => LocalBookPlate(
       title: book.title,
       format: book.format.name.toUpperCase(),
       caption: imported,
-      progress: progress,
+      desktop: desktop,
+      progress: bookProgressLabel(l, progress, descriptive: true),
+      fraction: progress?.terminal == BookTerminalState.reading
+          ? progress?.fraction
+          : null,
       action: action,
       issue: book.autoReparseIssue == null
           ? null
@@ -614,10 +670,30 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
         placeholder: FileBookplate(title: book.title),
       ),
     );
-    final mobileAction = _selecting
-        ? BookSelectionCheck(
-            selected: _batch.selection.selected.contains(book.key),
-          )
+    void open() {
+      if (_selecting) {
+        _batch.selection.toggle(book.key);
+      } else {
+        widget.onRead(book.key);
+      }
+    }
+
+    final selectionLabel = _selecting
+        ? l.bookToggleSelection(book.title)
+        : null;
+    if (desktop) {
+      return DesktopLocalBookRow(
+        key: ValueKey(book.key),
+        showDivider: showDivider,
+        onRead: _busy ? null : open,
+        selected: selected,
+        selectionLabel: selectionLabel,
+        onMenu: (anchor) => _desktopMenu(context, book, anchor),
+        content: plate,
+      );
+    }
+    final mobileAction = selected != null
+        ? BookSelectionCheck(selected: selected)
         : active
         ? SizedBox.square(
             key: ValueKey(('local-book-reparsing', book.key)),
@@ -633,34 +709,12 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
             ),
           )
         : _bookMenu(context, book);
-    if (desktop) {
-      return DesktopLocalBookRow(
-        key: ValueKey(book.key),
-        onRead: _busy
-            ? null
-            : () => _selecting
-                  ? _batch.selection.toggle(book.key)
-                  : widget.onRead(book.key),
-        selected: _selecting
-            ? _batch.selection.selected.contains(book.key)
-            : null,
-        selectionLabel: _selecting ? l.bookToggleSelection(book.title) : null,
-        onMenu: (anchor) => _desktopMenu(context, book, anchor),
-        content: plate,
-      );
-    }
     return BookListItem(
-      minHeight: 88,
       key: ValueKey(book.key),
-      onTap: _busy
-          ? null
-          : () => _selecting
-                ? _batch.selection.toggle(book.key)
-                : widget.onRead(book.key),
-      selected: _selecting
-          ? _batch.selection.selected.contains(book.key)
-          : null,
-      selectionLabel: _selecting ? l.bookToggleSelection(book.title) : null,
+      showDivider: showDivider,
+      onTap: _busy ? null : open,
+      selected: selected,
+      selectionLabel: selectionLabel,
       child: plate(mobileAction),
     );
   }
@@ -687,50 +741,60 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
         at & Size.zero,
         Offset.zero & overlay.size,
       ),
-      items: [
-        ShioriMenuItem(
-          value: 'read',
-          label: widget.progressOf?.call(book.key) == null
-              ? l.detailStart
-              : l.detailContinue,
-          icon: Icons.menu_book_outlined,
-        ),
-        ShioriMenuItem(
-          value: 'details',
-          label: l.novelDetailsTitle,
-          icon: Icons.info_outline,
-          enabled: widget.onDetails != null,
-        ),
-        const PopupMenuDivider(),
-        ShioriMenuItem(
-          value: 'select',
-          label: l.bookMultiSelect,
-          icon: Icons.checklist,
-          enabled: _batch.canEnter,
-        ),
-        if (_canReparse)
-          ShioriMenuItem(
-            value: 'reparse',
-            label: l.localReparse,
-            icon: Icons.autorenew,
-          ),
-        if (_canReparse && book.format == LocalBookFormat.txt)
-          ShioriMenuItem(
-            value: 'review-text',
-            label: l.localTextDisplay,
-            icon: Icons.text_fields,
-          ),
-        ShioriMenuItem(
-          value: 'delete',
-          label: l.localDeleteConfirm,
-          icon: Icons.delete_outline,
-        ),
-      ],
+      items: _menuItems(l, book),
     );
     if (!mounted) return false;
+    if (action == null) return true;
+    _perform(action, book);
+    return false;
+  }
+
+  List<PopupMenuEntry<String>> _menuItems(
+    AppLocalizations l,
+    LocalBookInfo book,
+  ) => [
+    ShioriMenuItem(
+      value: 'read',
+      label: _progressOf(book.key) == null ? l.detailStart : l.detailContinue,
+      icon: Icons.menu_book_outlined,
+    ),
+    ShioriMenuItem(
+      value: 'details',
+      label: l.novelDetailsTitle,
+      icon: Icons.info_outline,
+      enabled: widget.onDetails != null,
+    ),
+    const PopupMenuDivider(),
+    ShioriMenuItem(
+      value: 'select',
+      label: l.bookMultiSelect,
+      icon: Icons.checklist,
+      enabled: _batch.canEnter,
+    ),
+    if (_canReparse)
+      ShioriMenuItem(
+        value: 'reparse',
+        label: l.localReparse,
+        icon: Icons.autorenew,
+      ),
+    if (_canReparse && book.format == LocalBookFormat.txt)
+      ShioriMenuItem(
+        value: 'review-text',
+        label: l.localTextDisplay,
+        icon: Icons.text_fields,
+      ),
+    const PopupMenuDivider(),
+    ShioriMenuItem(
+      value: 'delete',
+      destructive: true,
+      label: l.localDeleteBook,
+      icon: Icons.delete_outline,
+    ),
+  ];
+
+  void _perform(String action, LocalBookInfo book) {
+    if (_busy || _selecting) return;
     switch (action) {
-      case null:
-        return true;
       case 'read':
         widget.onRead(book.key);
       case 'details':
@@ -744,7 +808,6 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
       case 'select':
         _batch.enter(book.key);
     }
-    return false;
   }
 
   Widget _bookMenu(BuildContext context, LocalBookInfo book) {
@@ -755,24 +818,8 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
       icon: const Icon(Icons.more_horiz, size: 20),
       enabled: !_busy && !_selecting,
       tooltip: l.moreActions,
-      onSelected: (action) {
-        if (action == 'reparse') _reparse(book);
-        if (action == 'review-text') _reparse(book, reviewText: true);
-        if (action == 'delete') _delete(book);
-        if (action == 'select') _batch.enter(book.key);
-      },
-      itemBuilder: (_) => [
-        ShioriMenuItem(
-          value: 'select',
-          label: l.bookMultiSelect,
-          enabled: _batch.canEnter,
-        ),
-        if (_canReparse)
-          ShioriMenuItem(value: 'reparse', label: l.localReparse),
-        if (_canReparse && book.format == LocalBookFormat.txt)
-          ShioriMenuItem(value: 'review-text', label: l.localTextDisplay),
-        ShioriMenuItem(value: 'delete', label: l.localDeleteConfirm),
-      ],
+      onSelected: (action) => _perform(action, book),
+      itemBuilder: (_) => _menuItems(l, book),
     );
   }
 

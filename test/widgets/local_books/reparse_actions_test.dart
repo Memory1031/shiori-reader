@@ -69,6 +69,37 @@ void main() {
   });
 
   testWidgets(
+    'phone menu opens reading and details, deletion requires consent',
+    (tester) async {
+      final h = LocalHarness(tester, store: LocalStore(count: 1));
+      addTearDown(h.close);
+      await h.pump(width: 390, height: 844);
+      final book = h.store.books.single;
+      Future<void> choose(String label) async {
+        await tester.tap(
+          find.byKey(ValueKey(('local-book-actions', book.key))),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(h.l.localTextDisplay), findsNothing);
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await choose(h.l.detailStart);
+      expect(h.reads, 1);
+      await choose(h.l.novelDetailsTitle);
+      expect(h.details, 1);
+      await choose(h.l.localDeleteBook);
+      expect(find.text(h.l.localFileDeleteTitle(book.title)), findsOneWidget);
+      await tester.tap(find.text(h.l.importCancel));
+      await tester.pumpAndSettle();
+      expect(h.store.deletes, 0);
+      expect(h.reads, 1);
+      expect(find.text(book.title), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'TXT recovery previews only this book and hides advanced choices',
     (tester) async {
       final store = LocalStore(count: 2);
@@ -257,8 +288,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(h.l.bookSelectedCount(count)), findsOneWidget);
         expect(tester.getRect(first), before);
-        expect(tester.getRect(second).top, before.top);
-        expect(tester.getRect(second).left, greaterThan(before.right));
+        expect(tester.getRect(second).top, before.bottom);
+        expect(tester.getRect(second).left, before.left);
       }
       if (count == 3 && platform == TargetPlatform.android) {
         await tester.tap(find.widgetWithText(TextButton, 'TXT 1'));

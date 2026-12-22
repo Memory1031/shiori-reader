@@ -62,11 +62,11 @@ void main() {
       final row = tester.getRect(find.byType(DesktopLocalBookRow).first);
       final frameWidth = (viewport.width - 2 * ShioriLayout.gutter(width))
           .clamp(0, ShioriLayout.shelfList);
-      final columns = (frameWidth / 194).floor().clamp(1, 6);
+      final columns = width == 900 ? 1 : 2;
       expect(
         row.width,
         closeTo(
-          (frameWidth - ShioriSpace.small * (columns - 1)) / columns,
+          (frameWidth - ShioriSpace.section * (columns - 1)) / columns,
           .01,
         ),
       );
@@ -78,9 +78,17 @@ void main() {
           matching: find.byType(IconButton),
         ),
       );
-      expect(more.right, tile.right);
-      expect(more.top, tile.top);
-      expect(tester.getTopLeft(find.byType(LocalBookPlate).at(1)).dy, tile.top);
+      expect(more.center.dx, tile.right - kMinInteractiveDimension / 2);
+      expect(more.center.dy, tile.center.dy);
+      final second = tester.getRect(find.byType(DesktopLocalBookRow).at(1));
+      if (columns == 1) {
+        expect(second.top, row.bottom);
+        expect(second.left, row.left);
+      } else {
+        expect(second.top, row.top);
+        expect(second.left, row.right + ShioriSpace.section);
+        expect(second.bottom, row.bottom);
+      }
       expect(find.byKey(const ValueKey('local-library-summary')), findsNothing);
       for (final label in ['${h.l.localFilterAll} 45', 'TXT 22', 'EPUB 23']) {
         final filter = find.widgetWithText(TextButton, label);
@@ -355,11 +363,13 @@ void main() {
       await h.pump(shell: true);
       final page = tester.element(h.page);
       await menu(tester);
-      await tester.tap(find.text(h.l.localDeleteConfirm));
+      await tester.tap(find.text(h.l.localDeleteBook));
       await tester.pumpAndSettle();
       expect(h.store.deletes, 0);
+      expect(find.text(h.l.localFileDeleteTitle('Book')), findsOneWidget);
+      expect(find.text(h.l.localFileDeleteMessage), findsOneWidget);
       await tester.tap(
-        find.widgetWithText(FilledButton, h.l.localDeleteConfirm),
+        find.widgetWithText(FilledButton, h.l.localFileDeleteConfirm),
       );
       await tester.pumpAndSettle();
       expect(h.store.deletes, 1);
@@ -390,7 +400,7 @@ void main() {
     expect(find.byKey(const ValueKey('local-books-reparse-all')), findsNothing);
     await menu(tester);
     expect(find.text(h.l.localReparse), findsNothing);
-    expect(find.text(h.l.localDeleteConfirm), findsOneWidget);
+    expect(find.text(h.l.localDeleteBook), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     await h.close();

@@ -80,6 +80,31 @@ void main() {
             image.dispose();
           });
         }
+        await tester.tap(find.text('TXT 1'));
+        await tester.pumpAndSettle();
+        expect(find.text('Book'), findsNothing);
+        await tester.tap(find.text(h.l.localShowIssues));
+        await tester.pumpAndSettle();
+        expect(find.text('Book'), findsOneWidget);
+        expect(find.text(store.books[1].title), findsOneWidget);
+        expect(find.text(store.books[2].title), findsNothing);
+        expect(find.text('TXT 1'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('book-multi-select')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('book-selection-all')));
+        await tester.pumpAndSettle();
+        expect(find.text(h.l.bookSelectedCount(2)), findsOneWidget);
+        await tester.tap(find.text(h.l.localShowAll));
+        await tester.pumpAndSettle();
+        expect(find.text(store.books[2].title), findsOneWidget);
+        expect(find.text(h.l.bookSelectedCount(2)), findsOneWidget);
+        await tester.tap(find.text(h.l.localShowIssues));
+        await tester.pumpAndSettle();
+        store.updates.add(Success([store.books.last]));
+        await tester.pumpAndSettle();
+        expect(find.text(h.l.localShowAll), findsNothing);
+        expect(find.text(store.books.last.title), findsOneWidget);
+        expect(store.calls, isEmpty);
         await h.close();
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),

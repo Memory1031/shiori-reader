@@ -1130,6 +1130,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localBooksEmpty => '还没有导入本地书籍。';
 
   @override
+  String localFileDeleteTitle(String title) {
+    return '删除《$title》？';
+  }
+
+  @override
+  String get localFileDeleteMessage => '将删除应用内的书籍副本、阅读进度和书签。原始文件不会受到影响。';
+
+  @override
+  String get localFileDeleteConfirm => '删除书籍';
+
+  @override
   String get localDeleteTitle => '删除本地书籍？';
 
   @override
@@ -1805,33 +1816,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bookReparseCleanupPending => '新内容已保存，残留旧资源将于下次启动时清理。';
 
   @override
+  String get localShowIssues => '查看';
+
+  @override
+  String get localShowAll => '显示全部';
+
+  @override
   String localAutoReparseUnfinished(int count) {
-    return '$count 本书未能自动更新';
+    return '$count 本书需要处理';
   }
 
   @override
-  String get localAutoReparseApproximate => '已跳过：无法准确保留阅读位置';
+  String get localAutoReparseApproximate => '更新后阅读位置可能有偏差';
 
   @override
-  String get localAutoReparseEncoding => '已跳过：TXT 编码不确定';
+  String get localAutoReparseEncoding => '文字编码需要确认';
 
   @override
-  String get localAutoReparseOriginal => '失败：原件损坏';
+  String get localAutoReparseOriginal => '导入的文件已损坏';
 
   @override
-  String get localAutoReparseStorage => '暂缓：存储空间不足';
+  String get localAutoReparseStorage => '存储空间不足，已暂停更新';
 
   @override
-  String get localAutoReparseWrite => '等待重试：文件读写失败';
+  String get localAutoReparseWrite => '文件读写失败，等待重试';
 
   @override
-  String get localAutoReparseInterrupted => '等待重试：上次更新未正常完成';
+  String get localAutoReparseInterrupted => '上次更新中断，等待重试';
 
   @override
-  String get localAutoReparseTimeout => '等待重试：解析超时';
+  String get localAutoReparseTimeout => '解析超时，等待重试';
 
   @override
-  String get localAutoReparseOther => '自动更新失败，可手动重新解析';
+  String get localAutoReparseOther => '更新失败，可尝试重新解析';
 
   @override
   String get readerSearchBook => '搜索本书';

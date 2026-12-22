@@ -1269,6 +1269,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localBooksEmpty => 'No local books imported yet.';
 
   @override
+  String localFileDeleteTitle(String title) {
+    return 'Delete “$title”?';
+  }
+
+  @override
+  String get localFileDeleteMessage =>
+      'This removes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.';
+
+  @override
+  String get localFileDeleteConfirm => 'Delete book';
+
+  @override
   String get localDeleteTitle => 'Delete local book?';
 
   @override
@@ -2009,37 +2021,47 @@ class AppLocalizationsEn extends AppLocalizations {
       'Updated book saved. Remaining old files will be cleaned up at the next launch.';
 
   @override
+  String get localShowIssues => 'View';
+
+  @override
+  String get localShowAll => 'Show all';
+
+  @override
   String localAutoReparseUnfinished(int count) {
-    return '$count books could not update automatically';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count books need attention',
+      one: '1 book needs attention',
+    );
+    return '$_temp0';
   }
 
   @override
   String get localAutoReparseApproximate =>
-      'Skipped: could not preserve the exact reading position';
+      'Updating may shift your reading position';
 
   @override
-  String get localAutoReparseEncoding => 'Skipped: TXT encoding is uncertain';
+  String get localAutoReparseEncoding => 'Check the text encoding';
 
   @override
-  String get localAutoReparseOriginal => 'Failed: original file is damaged';
+  String get localAutoReparseOriginal => 'The imported file is damaged';
 
   @override
-  String get localAutoReparseStorage => 'Deferred: storage space is low';
+  String get localAutoReparseStorage => 'Update paused: not enough storage';
 
   @override
-  String get localAutoReparseWrite =>
-      'Waiting to retry: file read or write failed';
+  String get localAutoReparseWrite => 'File access failed. Waiting to retry';
 
   @override
   String get localAutoReparseInterrupted =>
-      'Waiting to retry: the previous update was interrupted';
+      'Update interrupted. Waiting to retry';
 
   @override
-  String get localAutoReparseTimeout => 'Waiting to retry: parsing timed out';
+  String get localAutoReparseTimeout => 'Parsing timed out. Waiting to retry';
 
   @override
-  String get localAutoReparseOther =>
-      'Automatic update failed; manual reparsing is available';
+  String get localAutoReparseOther => 'Update failed. Try reparsing';
 
   @override
   String get readerSearchBook => 'Search this book';

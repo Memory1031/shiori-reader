@@ -2210,6 +2210,24 @@ abstract class AppLocalizations {
   /// **'No local books imported yet.'**
   String get localBooksEmpty;
 
+  /// No description provided for @localFileDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete “{title}”?'**
+  String localFileDeleteTitle(String title);
+
+  /// No description provided for @localFileDeleteMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the copy in the app, your reading progress and bookmarks. The original file won’t be affected.'**
+  String get localFileDeleteMessage;
+
+  /// No description provided for @localFileDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete book'**
+  String get localFileDeleteConfirm;
+
   /// No description provided for @localDeleteTitle.
   ///
   /// In en, this message translates to:
@@ -3350,58 +3368,70 @@ abstract class AppLocalizations {
   /// **'Updated book saved. Remaining old files will be cleaned up at the next launch.'**
   String get bookReparseCleanupPending;
 
+  /// No description provided for @localShowIssues.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get localShowIssues;
+
+  /// No description provided for @localShowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all'**
+  String get localShowAll;
+
   /// No description provided for @localAutoReparseUnfinished.
   ///
   /// In en, this message translates to:
-  /// **'{count} books could not update automatically'**
+  /// **'{count, plural, =1{1 book needs attention} other{{count} books need attention}}'**
   String localAutoReparseUnfinished(int count);
 
   /// No description provided for @localAutoReparseApproximate.
   ///
   /// In en, this message translates to:
-  /// **'Skipped: could not preserve the exact reading position'**
+  /// **'Updating may shift your reading position'**
   String get localAutoReparseApproximate;
 
   /// No description provided for @localAutoReparseEncoding.
   ///
   /// In en, this message translates to:
-  /// **'Skipped: TXT encoding is uncertain'**
+  /// **'Check the text encoding'**
   String get localAutoReparseEncoding;
 
   /// No description provided for @localAutoReparseOriginal.
   ///
   /// In en, this message translates to:
-  /// **'Failed: original file is damaged'**
+  /// **'The imported file is damaged'**
   String get localAutoReparseOriginal;
 
   /// No description provided for @localAutoReparseStorage.
   ///
   /// In en, this message translates to:
-  /// **'Deferred: storage space is low'**
+  /// **'Update paused: not enough storage'**
   String get localAutoReparseStorage;
 
   /// No description provided for @localAutoReparseWrite.
   ///
   /// In en, this message translates to:
-  /// **'Waiting to retry: file read or write failed'**
+  /// **'File access failed. Waiting to retry'**
   String get localAutoReparseWrite;
 
   /// No description provided for @localAutoReparseInterrupted.
   ///
   /// In en, this message translates to:
-  /// **'Waiting to retry: the previous update was interrupted'**
+  /// **'Update interrupted. Waiting to retry'**
   String get localAutoReparseInterrupted;
 
   /// No description provided for @localAutoReparseTimeout.
   ///
   /// In en, this message translates to:
-  /// **'Waiting to retry: parsing timed out'**
+  /// **'Parsing timed out. Waiting to retry'**
   String get localAutoReparseTimeout;
 
   /// No description provided for @localAutoReparseOther.
   ///
   /// In en, this message translates to:
-  /// **'Automatic update failed; manual reparsing is available'**
+  /// **'Update failed. Try reparsing'**
   String get localAutoReparseOther;
 
   /// No description provided for @readerSearchBook.

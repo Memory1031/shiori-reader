@@ -17,6 +17,7 @@ class ShioriMenuItem<T> extends PopupMenuEntry<T> {
     required this.label,
     this.icon,
     this.enabled = true,
+    this.destructive = false,
     this.disabledReason,
   });
 
@@ -24,6 +25,7 @@ class ShioriMenuItem<T> extends PopupMenuEntry<T> {
   final String label;
   final IconData? icon;
   final bool enabled;
+  final bool destructive;
   final String? disabledReason;
 
   /// The entry's height where a pointer is the primary input.
@@ -48,9 +50,14 @@ class _ShioriMenuItemState<T> extends State<ShioriMenuItem<T>> {
   Widget build(BuildContext context) {
     final compact = ShioriCapabilities.of(context).pointerFirst;
     final icon = widget.icon;
+    final colors = Theme.of(context).colorScheme;
+    final destructive = widget.destructive && widget.enabled;
     final Widget label = !widget.enabled && widget.disabledReason != null
         ? Tooltip(message: widget.disabledReason!, child: Text(widget.label))
-        : Text(widget.label);
+        : Text(
+            widget.label,
+            style: destructive ? TextStyle(color: colors.error) : null,
+          );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: ShioriMenuItem.inset),
       // The item's ink lands on this clipped surface, concentric with the
@@ -75,7 +82,9 @@ class _ShioriMenuItemState<T> extends State<ShioriMenuItem<T>> {
                     Icon(
                       icon,
                       size: 20,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      color: destructive
+                          ? colors.error
+                          : colors.onSurfaceVariant,
                     ),
                     const SizedBox(width: ShioriSpace.medium),
                     Flexible(child: label),

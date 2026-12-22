@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/models/models.dart';
+import '../../shared/widgets/book_list_tile.dart';
+import '../bookshelf/desktop_shelf.dart';
+import '../bookshelf/shelf_progress.dart';
 
 /// One library plate. The artwork keeps its proportions; dates and repair
 /// messages may grow independently at large text sizes.
@@ -15,101 +18,58 @@ class LocalBookPlate extends StatelessWidget {
     required this.format,
     required this.caption,
     required this.action,
+    this.desktop = false,
     this.progress,
+    this.fraction,
     this.issue,
   });
   final Widget cover, action;
+  final bool desktop;
+  final double? fraction;
   final String title, format, caption;
   final String? progress, issue;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final artwork = Stack(
-      children: [
-        AspectRatio(aspectRatio: ShioriShape.coverRatio, child: cover),
-        PositionedDirectional(
-          start: ShioriSpace.small,
-          bottom: ShioriSpace.small,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: .52),
-              borderRadius: BorderRadius.circular(ShioriShape.tag),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              child: Text(
-                format,
-                style: ShioriType.of(
-                  context,
-                ).badge.copyWith(color: Colors.white),
-              ),
-            ),
-          ),
-        ),
-        PositionedDirectional(
-          top: 0,
-          end: 0,
-          child: Stack(
-            alignment: Alignment.center,
+    return BookListTile(
+      cover: cover,
+      title: title,
+      artworkWidth: desktop
+          ? DesktopBookRow.coverWidth
+          : BookListTile.coverWidth,
+      centerDetails: true,
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: ShioriSpace.tight,
+        children: [
+          Wrap(
+            spacing: ShioriSpace.small,
+            runSpacing: ShioriSpace.tight,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: theme.colorScheme.surface.withValues(alpha: .94),
-                ),
-                child: const SizedBox.square(dimension: 28),
-              ),
-              SizedBox.square(
-                dimension: kMinInteractiveDimension,
-                child: action,
-              ),
+              ShelfFormatTag(label: format),
+              Text(caption, style: theme.textTheme.bodySmall),
             ],
           ),
-        ),
-      ],
-    );
-    final details = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleMedium,
-        ),
-        const SizedBox(height: ShioriSpace.tight),
-        Text(caption, style: theme.textTheme.bodySmall),
-        if (progress != null) Text(progress!, style: theme.textTheme.bodySmall),
-        if (issue != null)
-          Text(
-            issue!,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.error,
+          if (progress != null)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 208),
+              child: ShelfProgress(label: progress, value: fraction),
             ),
-          ),
-      ],
-    );
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        if (bounds.maxWidth >= 240) {
-          return Row(
-            children: [
-              SizedBox(width: 96, child: artwork),
-              const SizedBox(width: ShioriSpace.item),
-              Expanded(child: details),
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            artwork,
-            const SizedBox(height: ShioriSpace.medium),
-            details,
-          ],
-        );
-      },
+          if (issue != null)
+            Text(
+              issue!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+        ],
+      ),
+      trailing: SizedBox(
+        width: kMinInteractiveDimension,
+        child: Center(child: action),
+      ),
     );
   }
 }

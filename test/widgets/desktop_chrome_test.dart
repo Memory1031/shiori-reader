@@ -138,14 +138,10 @@ void main() {
         expect(searchView.width, gridView.width);
         await section(HomeSection.localBooks, strings.localBooksTitle);
         record();
-        final local = tester.getRect(
-          find
-              .ancestor(
-                of: find.byType(DesktopLocalBookRow).first,
-                matching: find.byType(Row),
-              )
-              .first,
-        );
+        final localRows = find.byType(DesktopLocalBookRow);
+        final local = tester
+            .getRect(localRows.first)
+            .expandToInclude(tester.getRect(localRows.at(1)));
         await section(HomeSection.offline, strings.cacheTitle);
         record();
         final cache = tester.getRect(

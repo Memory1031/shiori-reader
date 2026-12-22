@@ -12,12 +12,14 @@ class DesktopLocalBookRow extends StatefulWidget {
     required this.onMenu,
     this.onRead,
     this.selected,
+    this.showDivider = true,
     this.selectionLabel,
   });
   final Widget Function(Widget action) content;
   final VoidCallback? onRead;
   final Future<bool> Function(Rect anchor) onMenu;
   final bool? selected;
+  final bool showDivider;
   final String? selectionLabel;
   @override
   State<DesktopLocalBookRow> createState() => _DesktopLocalBookRowState();
@@ -50,7 +52,8 @@ class _DesktopLocalBookRowState extends State<DesktopLocalBookRow> {
   Widget build(BuildContext context) => DesktopMenuShortcuts(
     onMenu: () => _openAtMore(keyboard: true),
     child: BookListItem(
-      minHeight: 88,
+      minHeight: 100,
+      showDivider: widget.showDivider,
       selected: widget.selected,
       selectionLabel: widget.selectionLabel,
       focusNode: _focus,

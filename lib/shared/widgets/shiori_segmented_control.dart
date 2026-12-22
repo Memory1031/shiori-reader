@@ -11,10 +11,12 @@ class ShioriSegmentedControl extends StatelessWidget {
     required this.selectedIndex,
     required this.onChanged,
     this.textStyle,
+    this.counts,
   });
 
   final TextStyle? textStyle;
   final List<String> labels;
+  final List<int>? counts;
   final int selectedIndex;
   final ValueChanged<int>? onChanged;
 
@@ -23,6 +25,7 @@ class ShioriSegmentedControl extends StatelessWidget {
     assert(
       labels.length >= 2 && selectedIndex >= 0 && selectedIndex < labels.length,
     );
+    assert(counts == null || counts!.length == labels.length);
     final theme = Theme.of(context), colors = theme.colorScheme;
     const inset = 3.0;
     final radius = BorderRadius.circular(ShioriShape.control - inset);
@@ -96,7 +99,25 @@ class ShioriSegmentedControl extends StatelessWidget {
                               ),
                           shape: RoundedRectangleBorder(borderRadius: radius),
                         ),
-                        child: Text(labels[i], textAlign: TextAlign.center),
+                        child: counts == null
+                            ? Text(labels[i], textAlign: TextAlign.center)
+                            : Text.rich(
+                                TextSpan(
+                                  text: labels[i],
+                                  children: [
+                                    TextSpan(
+                                      text: ' ${counts![i]}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w400,
+                                        color: onChanged == null
+                                            ? null
+                                            : colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
                       ),
                     ),
                   ),

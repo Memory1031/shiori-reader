@@ -102,7 +102,8 @@ void main() {
       final filter = tester.widget<ShioriSegmentedControl>(
         find.byType(ShioriSegmentedControl),
       );
-      expect(filter.labels[filter.selectedIndex], 'EPUB 23');
+      expect(filter.labels[filter.selectedIndex], 'EPUB');
+      expect(filter.counts![filter.selectedIndex], 23);
       await h.close();
     },
     variant: windows,
