@@ -129,6 +129,30 @@
   "readerExperimentAction": "视口实验",
   "@@locale": "zh",
   "accessRestrictedMessage": "此内容的访问受到限制。",
+  "detailChapterCount": "共 {count} 章",
+  "@detailChapterCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "detailEntryCount": "共 {count} 项",
+  "@detailEntryCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "detailCurrentChapter": "上次读到：{title}",
+  "@detailCurrentChapter": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "catalogTitle": "目录",
   "catalogRefresh": "刷新目录",
   "catalogLastFetched": "上次获取：{time}",

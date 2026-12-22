@@ -6,6 +6,7 @@ import '../../app/theme/shiori_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
+import 'detail_sections.dart';
 
 /// Gutter, frame and columns for desktop details laid out in [available]
 /// width, in a window [window] wide.
@@ -64,6 +65,7 @@ class DesktopDetail extends StatefulWidget {
     this.cover,
     this.info,
     this.tags,
+    this.location,
     this.read,
     this.shelf,
     this.actionNotes = const [],
@@ -86,13 +88,13 @@ class DesktopDetail extends StatefulWidget {
 
   /// Loading, stale and refresh failure notes across the frame.
   final List<Widget> notices;
-  final Widget? cover, info, tags, read, shelf, synopsis, catalog;
+  final Widget? cover, info, tags, location, read, shelf, synopsis, catalog;
 
   /// Notes about the reading and shelf actions, kept under them.
   final List<Widget> actionNotes;
 
   /// Cover width in one column.
-  static const singleCover = 120.0;
+  static const singleCover = DetailBookHeader.singleCover;
 
   /// From this frame width the side column is [ShioriLayout.detailSideWide].
   static const wideSide = 1000.0;
@@ -120,10 +122,10 @@ class _DesktopDetailState extends State<DesktopDetail> {
   Widget get _catalogPart =>
       KeyedSubtree(key: _catalog, child: widget.catalog!);
 
-  List<Widget> _tagsPart(double gap) => [
-    if (widget.tags case final tags?) ...[
-      SizedBox(height: gap),
-      KeyedSubtree(key: _tags, child: tags),
+  List<Widget> get _locationPart => [
+    if (widget.location case final location?) ...[
+      location,
+      const SizedBox(height: ShioriSpace.medium),
     ],
   ];
 
@@ -167,6 +169,7 @@ class _DesktopDetailState extends State<DesktopDetail> {
           children: [
             _coverPart,
             const SizedBox(height: ShioriSpace.page),
+            ..._locationPart,
             _readPart,
             const SizedBox(height: ShioriSpace.small),
             _shelfPart,
@@ -183,7 +186,10 @@ class _DesktopDetailState extends State<DesktopDetail> {
       slivers: [
         _inset([
           widget.info!,
-          ..._tagsPart(ShioriSpace.item),
+          if (widget.tags case final tags?) ...[
+            const SizedBox(height: ShioriSpace.small),
+            KeyedSubtree(key: _tags, child: tags),
+          ],
           ..._synopsisPart(context),
           const SizedBox(height: ShioriSpace.section),
         ]),
@@ -192,40 +198,22 @@ class _DesktopDetailState extends State<DesktopDetail> {
     ),
   );
 
-  /// The mobile header's arrangement on the frame: cover beside the text,
-  /// tags across below, then the actions in a row until space or text size
-  /// runs out.
   Widget _single(BuildContext context, double frame) {
     final scaler = MediaQuery.textScalerOf(context);
-    final stackHeader = frame < 340 || frame < 560 && scaler.scale(20) > 28;
-    final cover = SizedBox(
-      width: frame < 600 ? 104 : DesktopDetail.singleCover,
-      child: _coverPart,
-    );
     return SliverMainAxisGroup(
       slivers: [
         _inset([
           ...widget.notices,
-          if (stackHeader)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(child: cover),
-                const SizedBox(height: 24),
-                widget.info!,
-              ],
-            )
-          else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cover,
-                const SizedBox(width: 24),
-                Expanded(child: widget.info!),
-              ],
-            ),
-          ..._tagsPart(ShioriSpace.page),
-          const SizedBox(height: ShioriSpace.section),
+          DetailBookHeader.layout(
+            context,
+            width: frame,
+            cover: _coverPart,
+            info: widget.info!,
+            tags: widget.tags,
+            tagsKey: _tags,
+          ),
+          const SizedBox(height: ShioriSpace.page),
+          ..._locationPart,
           if (frame < 340 || scaler.scale(14) > 20)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

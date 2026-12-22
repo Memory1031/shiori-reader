@@ -28,9 +28,10 @@ class DetailScreen extends StatelessWidget {
     this.onShelfSnapshot,
     this.actionFailure,
     this.showPendingActions = true,
-    this.continueReading = false,
+    bool continueReading = false,
+    this.progress,
     this.isOnShelf = false,
-  });
+  }) : _continueReading = continueReading;
   final NovelKey novel;
   final NovelRepository repository;
   final ImageRepository? images;
@@ -40,7 +41,9 @@ class DetailScreen extends StatelessWidget {
   final ValueChanged<NovelSummary>? onShelfSnapshot;
   final AppFailure? actionFailure;
   final bool showPendingActions;
-  final bool continueReading, isOnShelf;
+  final ReadingProgress? progress;
+  final bool _continueReading, isOnShelf;
+  bool get continueReading => _continueReading || progress != null;
 
   @override
   Widget build(BuildContext context) => ControllerScope<DetailController>(
@@ -172,6 +175,7 @@ class DetailScreen extends StatelessWidget {
         repository: repository,
         onChapter: onChapter,
         onTarget: onTarget,
+        progress: progress,
       );
 
       final detail = loaded.value;
@@ -181,6 +185,9 @@ class DetailScreen extends StatelessWidget {
         cover: DetailCover(book: detail.summary, images: images),
         info: DetailBookInfo(detail: detail, authorLines: desktop ? 2 : null),
         tags: detail.tags.isEmpty ? null : DetailTags(tags: detail.tags),
+        location: progress == null
+            ? null
+            : DetailReadingPosition(progress: progress!),
         read: read(),
         shelf: shelf(context),
         actionNotes: actionNotes,

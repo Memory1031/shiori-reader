@@ -309,6 +309,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accessRestrictedMessage => '此内容的访问受到限制。';
 
   @override
+  String detailChapterCount(int count) {
+    return '共 $count 章';
+  }
+
+  @override
+  String detailEntryCount(int count) {
+    return '共 $count 项';
+  }
+
+  @override
+  String detailCurrentChapter(String title) {
+    return '上次读到：$title';
+  }
+
+  @override
   String get catalogTitle => '目录';
 
   @override

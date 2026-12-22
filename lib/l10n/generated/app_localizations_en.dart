@@ -329,6 +329,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accessRestrictedMessage => 'Access to this content is restricted.';
 
   @override
+  String detailChapterCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count chapters',
+      one: '1 chapter',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String detailEntryCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entries',
+      one: '1 entry',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String detailCurrentChapter(String title) {
+    return 'Last read: $title';
+  }
+
+  @override
   String get catalogTitle => 'Contents';
 
   @override

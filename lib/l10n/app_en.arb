@@ -130,6 +130,30 @@
   "readerExperimentAction": "Viewport experiment",
   "@@locale": "en",
   "accessRestrictedMessage": "Access to this content is restricted.",
+  "detailChapterCount": "{count, plural, =1{1 chapter} other{{count} chapters}}",
+  "@detailChapterCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "detailEntryCount": "{count, plural, =1{1 entry} other{{count} entries}}",
+  "@detailEntryCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "detailCurrentChapter": "Last read: {title}",
+  "@detailCurrentChapter": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "catalogTitle": "Contents",
   "catalogRefresh": "Refresh contents",
   "catalogLastFetched": "Last fetched: {time}",

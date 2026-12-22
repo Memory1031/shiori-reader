@@ -454,6 +454,80 @@ void expectFrame(DetailHarness h, {required bool columns}) {
 }
 
 void main() {
+  testWidgets(
+    'saved position drives the resume action and catalog marker by chapter key',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(390, 920)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final detail = book(
+        online,
+        text: 'Synopsis',
+        tagList: ['School', 'Summer'],
+      );
+      final repo = Requests(detail);
+      addTearDown(repo.detailEvents.close);
+      final catalog = catalogOf(online);
+      final chapter = catalog.flatChapters.elementAt(2);
+      final saved = ReadingProgress(
+        snapshot: detail.summary,
+        chapterKey: chapter.key,
+        chapterOrdinalSnapshot: 2,
+        chapterTitleSnapshot: (title: 'Night crossing', generatedLabel: null),
+        catalogRevision: catalog.revision,
+        position: ReaderPosition(
+          contentRevision: 'rev',
+          blockKey: 'block',
+          blockIndex: 0,
+          blockFraction: .4,
+          chapterFraction: .4,
+        ),
+        completed: false,
+        lastReadAt: DateTime.utc(2026),
+        bookProgress: BookProgressSnapshot(fraction: .3, chapterCount: 8),
+      );
+      NovelKey? resumed;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: shioriTheme(Brightness.light),
+          home: DetailScreen(
+            novel: online,
+            repository: repo,
+            progress: saved,
+            isOnShelf: true,
+            showPendingActions: false,
+            onRead: (key) => resumed = key,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.byType(DetailTags)).left,
+        tester.getRect(find.byType(DetailBookInfo)).left,
+      );
+      expect(find.text('Last read: Night crossing'), findsOneWidget);
+      expect(find.text('30%'), findsOneWidget);
+      expect(find.text('8 chapters'), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsNothing);
+      final row = find.byKey(ValueKey(('preview-chapter', chapter.key)));
+      await tester.ensureVisible(row);
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.byIcon(Icons.menu_book_rounded),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('detail-read')));
+      expect(resumed, online);
+      expect(repo.catalogs, [ReadMode.cacheOnly]);
+    },
+  );
+
   test('detail frames follow the shelf gutter and the standard sizes', () {
     const one = TextScaler.noScaling;
     // The shelf keeps its margins; both pages share one gutter.
@@ -634,16 +708,19 @@ void main() {
               ),
             )
           : null;
-      final future = novel == local
-          ? tester
-                .widget<FutureBuilder<Result<List<LocalNavigationEntry>>>>(
-                  find.byType(
-                    FutureBuilder<Result<List<LocalNavigationEntry>>>,
-                    skipOffstage: false,
-                  ),
-                )
-                .future
-          : null;
+      Future<dynamic>? navigationFuture() => tester
+          .widget<FutureBuilder<dynamic>>(
+            find.descendant(
+              of: find.byType(VolumePreview, skipOffstage: false),
+              matching: find.byWidgetPredicate(
+                (w) => w is FutureBuilder,
+                skipOffstage: false,
+              ),
+              skipOffstage: false,
+            ),
+          )
+          .future;
+      final future = novel == local ? navigationFuture() : null;
 
       Future<void> expectKept(String step, {required bool columns}) async {
         expect(h.layout.columns, columns, reason: step);
@@ -664,17 +741,7 @@ void main() {
             ),
             same(localPreview),
           );
-          expect(
-            tester
-                .widget<FutureBuilder<Result<List<LocalNavigationEntry>>>>(
-                  find.byType(
-                    FutureBuilder<Result<List<LocalNavigationEntry>>>,
-                    skipOffstage: false,
-                  ),
-                )
-                .future,
-            same(future),
-          );
+          expect(navigationFuture(), same(future));
         }
         expect(find.byType(DetailScreen), findsOneWidget);
         expect(find.byType(DesktopDetail), findsOneWidget);
@@ -946,7 +1013,7 @@ void main() {
   for (final novel in [online, local]) {
     final name = novel == local ? 'local' : 'online';
     testWidgets('$name preview rows tint past the section edge and keep '
-        'their text on it', (tester) async {
+        'a fixed slot for the current book icon', (tester) async {
       final h = DetailHarness(tester, Requests(book(novel)), novel: novel);
       final first = novel == local
           ? h.key(('preview-local', 0))
@@ -964,14 +1031,12 @@ void main() {
         await h.expectReachable(label);
         // The heading spans the section: the text column on its frame.
         final section = h.rect(
-          novel == local
-              ? find.text(h.l.catalogTitle)
-              : find
-                    .ancestor(
-                      of: find.text(h.l.catalogTitle),
-                      matching: find.byType(Row),
-                    )
-                    .first,
+          find
+              .ancestor(
+                of: find.text(h.l.catalogTitle),
+                matching: find.byType(Row),
+              )
+              .first,
         );
         final row = h.rect(first);
         expect(
@@ -983,7 +1048,7 @@ void main() {
           ),
         );
         expect(section.right, moreOrLessEquals(h.start + h.layout.frame));
-        expect(h.rect(label).left, moreOrLessEquals(section.left));
+        expect(h.rect(label).left, moreOrLessEquals(section.left + 28));
         expect(row.left, moreOrLessEquals(section.left - BookListItem.inset));
         expect(row.right, moreOrLessEquals(section.right + BookListItem.inset));
         // The tint stays in the gutter and off the side column.
@@ -1251,12 +1316,12 @@ void main() {
       expect(shelf.left, greaterThan(read.right));
       expect(read.left, header.left);
       expect(shelf.right, moreOrLessEquals(header.right));
-      // Preview rows keep their text on the page edge.
+      // The title inset stays stable when the current chapter changes.
       await tester.ensureVisible(find.text('Chapter 1'));
       await tester.pumpAndSettle();
       expect(
         h.rect(find.text('Chapter 1')).left,
-        moreOrLessEquals(header.left),
+        moreOrLessEquals(header.left + 28),
       );
       expect(
         h.rect(find.text(h.l.catalogTitle)).left,

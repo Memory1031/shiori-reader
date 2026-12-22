@@ -674,6 +674,24 @@ abstract class AppLocalizations {
   /// **'Access to this content is restricted.'**
   String get accessRestrictedMessage;
 
+  /// No description provided for @detailChapterCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 chapter} other{{count} chapters}}'**
+  String detailChapterCount(int count);
+
+  /// No description provided for @detailEntryCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 entry} other{{count} entries}}'**
+  String detailEntryCount(int count);
+
+  /// No description provided for @detailCurrentChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Last read: {title}'**
+  String detailCurrentChapter(String title);
+
   /// No description provided for @catalogTitle.
   ///
   /// In en, this message translates to:

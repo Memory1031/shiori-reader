@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiori/data/repositories/local_reading_repository.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/contracts/local_book_decoder.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/novel_detail/detail_sections.dart';
 import 'package:shiori/features/novel_detail/volume_preview.dart';
 
+import '../../data/local/local_reading_test.dart' show ForbiddenOnline;
+import '../reader/local_reading_test.dart' show MemoryBooks;
+import '../reader/logical_progress_test.dart' show splitBook;
 import 'catalog_test.dart' show app, catalog;
 import 'detail_test.dart' show Repo, detail;
 
@@ -65,6 +69,100 @@ class LocalPreviewRepo extends PreviewRepo
 }
 
 void main() {
+  testWidgets(
+    'local details mark only the owning nested EPUB entry and preserve its fragment',
+    (tester) async {
+      final book = splitBook();
+      final chapter = book.chapters.first;
+      final first = LocalNavigationEntry(
+        title: 'Same',
+        chapterKey: chapter.key,
+      );
+      final second = LocalNavigationEntry(
+        title: 'Same',
+        chapterKey: chapter.key,
+        blockKey: chapter.blocks[2].blockKey,
+      );
+      final content = LocalBookContent(
+        detail: book.detail,
+        catalog: book.catalog,
+        chapters: book.chapters,
+        readingOrder: book.readingOrder,
+        navigation: [
+          LocalNavigationEntry(
+            title: 'Volume',
+            chapterKey: chapter.key,
+            children: [first, second],
+          ),
+          book.navigation.last,
+        ],
+      );
+      final repo = LocalReadingRepository(
+        local: MemoryBooks(
+          LocalBookRecord(
+            content: content,
+            format: LocalBookFormat.epub,
+            importedAt: DateTime.utc(2026),
+          ),
+        ),
+        online: ForbiddenOnline(),
+      );
+      LocalNavigationEntry? tapped;
+      Future<void> show(
+        ChapterContent file,
+        int block, {
+        bool stale = false,
+      }) async {
+        final progress = ReadingProgress(
+          snapshot: book.detail.summary,
+          chapterKey: file.key,
+          chapterOrdinalSnapshot: book.chapters.indexOf(file),
+          catalogRevision: book.catalog.revision,
+          position: ReaderPosition(
+            contentRevision: stale ? 'old' : file.contentRevision,
+            blockKey: file.blocks[block].blockKey,
+            blockIndex: block,
+            blockFraction: 0,
+            chapterFraction: block / file.blocks.length,
+          ),
+          completed: false,
+          lastReadAt: DateTime.utc(2026),
+        );
+        await tester.pumpWidget(
+          page(
+            VolumePreview(
+              novel: progress.novelKey,
+              repository: repo,
+              progress: progress,
+              onTarget: (entry) => tapped = entry,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Finder row(int i) => find.byKey(ValueKey(('preview-local', i)));
+      final marker = find.byIcon(Icons.menu_book_rounded);
+      await show(chapter, 0);
+      expect(find.text('4 entries'), findsOneWidget);
+      expect(marker, findsOneWidget);
+      expect(find.descendant(of: row(1), matching: marker), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Same').first).dx,
+        greaterThan(tester.getTopLeft(find.text('Volume')).dx),
+      );
+      await show(chapter, 3);
+      expect(marker, findsOneWidget);
+      expect(find.descendant(of: row(2), matching: marker), findsOneWidget);
+      await tester.tap(row(2));
+      expect(tapped, same(second));
+      await show(book.chapters[1], 0);
+      expect(find.descendant(of: row(2), matching: marker), findsOneWidget);
+      await show(chapter, 3, stale: true);
+      expect(marker, findsNothing);
+    },
+  );
+
   testWidgets(
     'local detail previews NCX labels and preserves target position',
     (tester) async {

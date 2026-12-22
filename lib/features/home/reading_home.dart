@@ -366,7 +366,7 @@ class _ReadingHomeState extends State<ReadingHome> {
           ? _continue
           // The reader beneath already shows this book's progress.
           : (_) => Navigator.of(context).pop(),
-      continueReading: library.progressFor(key) != null,
+      progress: library.progressFor(key),
       isOnShelf: library.contains(key),
       actionFailure: library.writeFailure ?? library.shelfFailure,
       showPendingActions: false,
