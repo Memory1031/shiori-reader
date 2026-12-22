@@ -2008,6 +2008,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (_changing || _invalidated) return;
     final panel = panels.open<bool>(
       ReaderPanelPlacement.end,
+      size: ShioriSheetSize.fitUpToTall,
       semanticLabel: AppLocalizations.of(context).prefetchTitle,
       builder: (context, panel) => PrefetchPanel(
         cache: cache!,

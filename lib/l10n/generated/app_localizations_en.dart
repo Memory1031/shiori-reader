@@ -784,43 +784,88 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefetchTitle => 'Reading cache';
 
   @override
+  String get prefetchSettings => 'Cache settings';
+
+  @override
+  String get prefetchGlobal => 'Both settings apply to all online books.';
+
+  @override
   String get prefetchCurrent => 'Cache images in this article';
 
   @override
-  String get prefetchNext => 'Prepare the selected next article';
+  String get prefetchNext => 'Cache the next article in advance';
 
   @override
   String get prefetchChoose => 'Read next';
 
   @override
+  String get prefetchPick => 'Choose next article';
+
+  @override
+  String get prefetchReading => 'Reading';
+
+  @override
   String get prefetchNoTarget => 'No next article';
+
+  @override
+  String get prefetchNoOptions => 'No other articles available';
+
+  @override
+  String get prefetchUnavailable => 'Selected article unavailable';
+
+  @override
+  String get prefetchNextOff => 'Preloading off';
+
+  @override
+  String get prefetchOff => 'Automatic caching is off';
 
   @override
   String get prefetchPause => 'Pause';
 
   @override
-  String get prefetchResume => 'Continue / retry';
+  String get prefetchResume => 'Resume';
+
+  @override
+  String get prefetchMore => 'Continue';
 
   @override
   String get prefetchIdle => 'Not started';
 
   @override
-  String get prefetchRunning => 'Caching images and the next article';
+  String get prefetchRunning => 'Caching';
+
+  @override
+  String get prefetchImages => 'Images in this article';
+
+  @override
+  String get prefetchTarget => 'Selected next article';
+
+  @override
+  String get prefetchBoth =>
+      'Images in this article and the selected next article';
 
   @override
   String get prefetchPaused => 'Caching paused';
 
   @override
-  String get prefetchBudget =>
-      'Cache limit reached. Continue to save more content.';
+  String get prefetchBudget => 'Cache limit reached';
 
   @override
-  String get prefetchPartial =>
-      'Some content could not be cached. Retry to save it.';
+  String get prefetchPartial => 'Some content could not be cached';
 
   @override
-  String get prefetchComplete =>
-      'Caching finished. View saved chapters in Offline content.';
+  String prefetchFailures(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items failed',
+      one: '1 item failed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get prefetchComplete => 'Caching complete';
 
   @override
   String get prefetchSaveFailed => 'Could not save your choice. Please retry.';

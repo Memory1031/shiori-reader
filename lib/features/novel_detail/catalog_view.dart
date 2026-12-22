@@ -97,10 +97,15 @@ class CatalogView extends StatefulWidget {
     this.current,
     this.browsing,
     this.inReader = false,
+    this.chapterBuilder,
   });
   final Catalog catalog;
   final CatalogBrowsingState? browsing;
   final bool inReader;
+
+  /// Optional choice rows reuse the volume folds and lazy viewport without
+  /// applying the navigation list's optimistic selection.
+  final Widget Function(Chapter chapter, VoidCallback select)? chapterBuilder;
   final ChapterKey? current;
   final ValueChanged<ChapterKey> onSelect;
   @override
@@ -227,6 +232,9 @@ class _CatalogViewState extends State<CatalogView>
         );
       }
       final chapter = row as Chapter;
+      if (widget.chapterBuilder case final build?) {
+        return build(chapter, () => widget.onSelect(chapter.key));
+      }
       final activeKey = _selected ?? widget.current;
       final selected = chapter.key == activeKey;
       final nextRow = index + 1 < rows.length ? rows[index + 1] : null;
@@ -361,17 +369,23 @@ class _CatalogViewState extends State<CatalogView>
       }
       _origin = _identity(rows[anchor]);
       _endAnchor = restored != null && anchor > 0;
+      // A choice often follows the current article. Leave room above it for
+      // that row and the volume heading, without measuring the entire prefix.
+      final contextAbove = widget.chapterBuilder != null
+          ? bounds.maxHeight * .6
+          : _locating
+          ? bounds.maxHeight / 3
+          : 0.0;
       useCatalogScroll(
         ScrollController(
-          // A manual locate leaves context above the active chapter.
           initialScrollOffset:
-              restored?.offset ??
-              (_locating && anchor > 0 ? -bounds.maxHeight / 3 : 0),
+              restored?.offset ?? (anchor > 0 ? -contextAbove : 0),
           keepScrollOffset: browsing == null,
         ),
       );
       _locating = false;
     }
+    final trackCurrent = widget.inReader && widget.chapterBuilder == null;
     return catalogViewport(
       key: ValueKey((
         widget.catalog.novelKey,
@@ -381,8 +395,8 @@ class _CatalogViewState extends State<CatalogView>
         browsing == null ? null : _origin,
         widget.inReader ? catalogScroll : null,
       )),
-      currentIndex: widget.inReader ? match : null,
-      onLocate: !widget.inReader || (match < 0 && folded == null)
+      currentIndex: trackCurrent ? match : null,
+      onLocate: !trackCurrent || (match < 0 && folded == null)
           ? null
           : () {
               _locating = true;

@@ -51,39 +51,11 @@ BookListItem readingCatalogRow({
                       ),
                     ),
             )
-          : Container(
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              decoration: BoxDecoration(
-                color: selected
-                    ? colors.primary.withValues(alpha: .14)
-                    : colors.onSurface.withValues(alpha: .055),
-                borderRadius: BorderRadius.circular(ShioriShape.cover),
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  // Keep the number's width when the current chapter changes.
-                  Opacity(
-                    opacity: selected ? 0 : 1,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: ShioriSpace.tight,
-                      ),
-                      child: Text(
-                        '$ordinal'.padLeft(2, '0'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: active
-                              ? colors.primary
-                              : colors.onSurfaceVariant,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (selected) current,
-                ],
-              ),
+          : readingCatalogNumber(
+              context,
+              ordinal: ordinal,
+              selected: selected,
+              active: active,
             );
       return Stack(
         alignment: AlignmentDirectional.centerStart,
@@ -147,3 +119,46 @@ BookListItem readingCatalogRow({
     },
   ),
 );
+
+/// The current article replaces its number without changing the title inset.
+Widget readingCatalogNumber(
+  BuildContext context, {
+  required int ordinal,
+  bool selected = false,
+  bool active = false,
+}) {
+  final theme = Theme.of(context), colors = theme.colorScheme;
+  return Container(
+    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+    decoration: BoxDecoration(
+      color: selected
+          ? colors.primary.withValues(alpha: .14)
+          : colors.onSurface.withValues(alpha: .055),
+      borderRadius: BorderRadius.circular(ShioriShape.cover),
+    ),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        // Keep the number's width when the current chapter changes.
+        Opacity(
+          opacity: selected ? 0 : 1,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: ShioriSpace.tight,
+            ),
+            child: Text(
+              '$ordinal'.padLeft(2, '0'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: active ? colors.primary : colors.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        if (selected)
+          Icon(Icons.menu_book_rounded, size: 18, color: colors.primary),
+      ],
+    ),
+  );
+}

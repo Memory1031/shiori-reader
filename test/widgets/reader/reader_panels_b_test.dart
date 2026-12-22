@@ -287,10 +287,12 @@ class Epub {
 class Engine implements ReadingPrefetch {
   final _changes = StreamController<PrefetchState>.broadcast();
   var pauses = 0, resumes = 0, leaves = 0, enters = 0;
+  final choices = <ChapterKey?>[];
+  bool failSelection = false;
   @override
   var state = const PrefetchState(phase: PrefetchPhase.running);
 
-  void _emit(PrefetchState value) => _changes.add(state = value);
+  void emit(PrefetchState value) => _changes.add(state = value);
 
   @override
   Stream<PrefetchState> get changes => _changes.stream;
@@ -300,22 +302,53 @@ class Engine implements ReadingPrefetch {
   @override
   void position(int blockIndex) {}
   @override
-  Future<Result<void>> select(ChapterKey? target) async => const Success(null);
+  Future<Result<void>> select(ChapterKey? target) async {
+    choices.add(target);
+    if (failSelection) {
+      return Failure(
+        AppFailure(
+          kind: FailureKind.database,
+          operation: Operation.libraryWrite,
+        ),
+      );
+    }
+    emit(
+      PrefetchState(
+        phase: state.phase,
+        currentEnabled: state.currentEnabled,
+        nextEnabled: state.nextEnabled,
+        target: target,
+      ),
+    );
+    return const Success(null);
+  }
+
   @override
   Future<Result<void>> configure({
     required bool current,
     required bool next,
-  }) async => const Success(null);
+  }) async {
+    emit(
+      PrefetchState(
+        phase: state.phase,
+        currentEnabled: current,
+        nextEnabled: next,
+        target: state.target,
+      ),
+    );
+    return const Success(null);
+  }
+
   @override
   void pause() {
     pauses++;
-    _emit(const PrefetchState(phase: PrefetchPhase.paused));
+    emit(const PrefetchState(phase: PrefetchPhase.paused));
   }
 
   @override
   void resume() {
     resumes++;
-    _emit(const PrefetchState(phase: PrefetchPhase.running));
+    emit(const PrefetchState(phase: PrefetchPhase.running));
   }
 
   @override
@@ -1090,23 +1123,32 @@ void main() {
       await online.openPrefetch();
       expect(find.byType(BottomSheet), findsNothing);
       expect(inPanel(find.byType(PrefetchPanel)), findsOneWidget);
-      expect(
-        inPanel(find.text('Caching images and the next article')),
-        findsOneWidget,
-      );
+      expect(inPanel(find.text('Images in this article')), findsOneWidget);
 
+      expect(inPanel(find.text('Resume')), findsNothing);
       // Live state, while the panel stays open.
       await tester.tap(inPanel(find.text('Pause')));
       await tester.pumpAndSettle();
       expect(engine.pauses, 1);
+      expect(inPanel(find.text('Pause')), findsNothing);
       expect(inPanel(find.text('Caching paused')), findsOneWidget);
-      await tester.tap(inPanel(find.text('Continue / retry')));
+      await tester.tap(inPanel(find.text('Resume')));
       await tester.pumpAndSettle();
       expect(engine.resumes, 1);
-      expect(
-        inPanel(find.text('Caching images and the next article')),
-        findsOneWidget,
+      expect(inPanel(find.text('Images in this article')), findsOneWidget);
+
+      engine.emit(
+        const PrefetchState(phase: PrefetchPhase.partial, failures: 3),
       );
+      await tester.pumpAndSettle();
+      expect(inPanel(find.text('3 items failed')), findsOneWidget);
+      await tester.tap(inPanel(find.text('Retry')));
+      await tester.pumpAndSettle();
+      engine.emit(const PrefetchState(phase: PrefetchPhase.budget));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel(find.text('Continue')));
+      await tester.pumpAndSettle();
+      expect(engine.resumes, 3);
 
       // Esc closes it and leaves downloads alone.
       await key(tester, LogicalKeyboardKey.escape);
@@ -1148,6 +1190,75 @@ void main() {
       await online.close();
     }, variant: windows);
 
+    testWidgets(
+      'the picker keeps the current article and target distinct and only returns after saving',
+      (tester) async {
+        final online = Online(tester);
+        await online.pump();
+        await online.openPrefetch();
+        final engine = online.cache.engine;
+        final sheet = find.byType(PrefetchPanel);
+        final original = tester.widget<PrefetchPanel>(sheet);
+        final current = original.current;
+        final next = original.catalog!.flatChapters.firstWhere(
+          (c) => c.key != current,
+        );
+        final route = ModalRoute.of(tester.element(sheet));
+        final target = find.byKey(const ValueKey('prefetch-target'));
+        final option = find.byKey(ValueKey(next.key));
+        expect(option, findsNothing);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(ModalRoute.of(tester.element(sheet)), same(route));
+        await tester.tap(find.byKey(ValueKey(current)));
+        await tester.pumpAndSettle();
+        expect(engine.choices, isEmpty);
+        await key(tester, LogicalKeyboardKey.escape);
+        expect(target, findsOneWidget);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        engine.failSelection = true;
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(engine.state.target, isNull);
+        expect(option, findsOneWidget);
+        engine.failSelection = false;
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(engine.state.target, next.key);
+        expect(
+          find.descendant(of: target, matching: find.text(next.title)),
+          findsOneWidget,
+        );
+        expect(tester.widget<PrefetchPanel>(sheet).current, current);
+        final toggle = find.byKey(const ValueKey('prefetch-next'));
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(engine.state.nextEnabled, isFalse);
+        expect(engine.state.target, next.key);
+        expect(find.text('Preloading off'), findsOneWidget);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(engine.state.nextEnabled, isTrue);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: option,
+            matching: find.byIcon(Icons.check_rounded),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('No next article'));
+        await tester.pumpAndSettle();
+        expect(engine.state.target, isNull);
+        expect(engine.choices, [next.key, next.key, null]);
+        expect(ModalRoute.of(tester.element(sheet)), same(route));
+        await online.close();
+      },
+      variant: windows,
+    );
+
     testWidgets('keeps its sheet on phones', (tester) async {
       final online = Online(tester);
       await online.pump();
@@ -1160,8 +1271,24 @@ void main() {
       await tester.tap(find.text('Reading cache'));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsOneWidget);
-      expect(find.byType(PrefetchPanel), findsOneWidget);
+      final sheet = find.byType(PrefetchPanel);
+      expect(sheet, findsOneWidget);
       expect(panel, findsNothing);
+      final initial = tester.getSize(sheet).height;
+      final target = find.byKey(const ValueKey('prefetch-target'));
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sheet).height, greaterThan(initial));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sheet).height, initial);
+      expect(online.cache.engine.choices, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('prefetch-current')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('prefetch-next')));
+      await tester.pumpAndSettle();
+      expect(find.text('Automatic caching is off'), findsOneWidget);
+      expect(find.text('Pause'), findsNothing);
       await online.close();
     }, variant: android);
   });

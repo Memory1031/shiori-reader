@@ -1430,6 +1430,18 @@ abstract class AppLocalizations {
   /// **'Reading cache'**
   String get prefetchTitle;
 
+  /// No description provided for @prefetchSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache settings'**
+  String get prefetchSettings;
+
+  /// No description provided for @prefetchGlobal.
+  ///
+  /// In en, this message translates to:
+  /// **'Both settings apply to all online books.'**
+  String get prefetchGlobal;
+
   /// No description provided for @prefetchCurrent.
   ///
   /// In en, this message translates to:
@@ -1439,7 +1451,7 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchNext.
   ///
   /// In en, this message translates to:
-  /// **'Prepare the selected next article'**
+  /// **'Cache the next article in advance'**
   String get prefetchNext;
 
   /// No description provided for @prefetchChoose.
@@ -1448,11 +1460,47 @@ abstract class AppLocalizations {
   /// **'Read next'**
   String get prefetchChoose;
 
+  /// No description provided for @prefetchPick.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose next article'**
+  String get prefetchPick;
+
+  /// No description provided for @prefetchReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading'**
+  String get prefetchReading;
+
   /// No description provided for @prefetchNoTarget.
   ///
   /// In en, this message translates to:
   /// **'No next article'**
   String get prefetchNoTarget;
+
+  /// No description provided for @prefetchNoOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'No other articles available'**
+  String get prefetchNoOptions;
+
+  /// No description provided for @prefetchUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected article unavailable'**
+  String get prefetchUnavailable;
+
+  /// No description provided for @prefetchNextOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Preloading off'**
+  String get prefetchNextOff;
+
+  /// No description provided for @prefetchOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic caching is off'**
+  String get prefetchOff;
 
   /// No description provided for @prefetchPause.
   ///
@@ -1463,8 +1511,14 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchResume.
   ///
   /// In en, this message translates to:
-  /// **'Continue / retry'**
+  /// **'Resume'**
   String get prefetchResume;
+
+  /// No description provided for @prefetchMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get prefetchMore;
 
   /// No description provided for @prefetchIdle.
   ///
@@ -1475,8 +1529,26 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchRunning.
   ///
   /// In en, this message translates to:
-  /// **'Caching images and the next article'**
+  /// **'Caching'**
   String get prefetchRunning;
+
+  /// No description provided for @prefetchImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Images in this article'**
+  String get prefetchImages;
+
+  /// No description provided for @prefetchTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected next article'**
+  String get prefetchTarget;
+
+  /// No description provided for @prefetchBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'Images in this article and the selected next article'**
+  String get prefetchBoth;
 
   /// No description provided for @prefetchPaused.
   ///
@@ -1487,19 +1559,25 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchBudget.
   ///
   /// In en, this message translates to:
-  /// **'Cache limit reached. Continue to save more content.'**
+  /// **'Cache limit reached'**
   String get prefetchBudget;
 
   /// No description provided for @prefetchPartial.
   ///
   /// In en, this message translates to:
-  /// **'Some content could not be cached. Retry to save it.'**
+  /// **'Some content could not be cached'**
   String get prefetchPartial;
+
+  /// No description provided for @prefetchFailures.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item failed} other{{count} items failed}}'**
+  String prefetchFailures(int count);
 
   /// No description provided for @prefetchComplete.
   ///
   /// In en, this message translates to:
-  /// **'Caching finished. View saved chapters in Offline content.'**
+  /// **'Caching complete'**
   String get prefetchComplete;
 
   /// No description provided for @prefetchSaveFailed.

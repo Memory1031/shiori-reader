@@ -706,40 +706,81 @@ class AppLocalizationsZh extends AppLocalizations {
   String get prefetchTitle => '阅读缓存';
 
   @override
+  String get prefetchSettings => '缓存设置';
+
+  @override
+  String get prefetchGlobal => '这两项设置适用于所有在线书籍。';
+
+  @override
   String get prefetchCurrent => '缓存当前文章插图';
 
   @override
-  String get prefetchNext => '准备选定的后续文章';
+  String get prefetchNext => '提前缓存后续文章';
 
   @override
   String get prefetchChoose => '接下来阅读';
 
   @override
+  String get prefetchPick => '选择后续文章';
+
+  @override
+  String get prefetchReading => '正在阅读';
+
+  @override
   String get prefetchNoTarget => '不选择后续文章';
+
+  @override
+  String get prefetchNoOptions => '暂无其他可选文章';
+
+  @override
+  String get prefetchUnavailable => '所选文章暂不可用';
+
+  @override
+  String get prefetchNextOff => '已关闭预缓存';
+
+  @override
+  String get prefetchOff => '自动缓存已关闭';
 
   @override
   String get prefetchPause => '暂停';
 
   @override
-  String get prefetchResume => '继续缓存 / 重试';
+  String get prefetchResume => '继续';
+
+  @override
+  String get prefetchMore => '继续缓存';
 
   @override
   String get prefetchIdle => '尚未开始';
 
   @override
-  String get prefetchRunning => '正在缓存图片和后续文章';
+  String get prefetchRunning => '正在缓存';
+
+  @override
+  String get prefetchImages => '当前文章插图';
+
+  @override
+  String get prefetchTarget => '选定的后续文章';
+
+  @override
+  String get prefetchBoth => '当前文章插图和选定的后续文章';
 
   @override
   String get prefetchPaused => '缓存已暂停';
 
   @override
-  String get prefetchBudget => '已达到本次缓存上限，点击继续可缓存更多内容';
+  String get prefetchBudget => '已达到本次缓存上限';
 
   @override
-  String get prefetchPartial => '部分内容未能缓存，可重试';
+  String get prefetchPartial => '部分内容未能缓存';
 
   @override
-  String get prefetchComplete => '本次缓存已结束，可在「离线内容」查看已保存的章节';
+  String prefetchFailures(int count) {
+    return '$count 项缓存失败';
+  }
+
+  @override
+  String get prefetchComplete => '本次缓存已完成';
 
   @override
   String get prefetchSaveFailed => '未能保存选择，请重试';
