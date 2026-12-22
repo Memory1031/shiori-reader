@@ -6,7 +6,7 @@ import 'reader_bookmarks.dart';
 import 'reader_return_history.dart';
 import '../../shared/widgets/shiori_panel.dart';
 import '../../app/window_caption.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show SynchronousFuture, listEquals;
 import 'package:flutter/material.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
@@ -2645,7 +2645,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
           !_changing &&
           !_openingLink &&
           _leavingInsets == null,
-      searchTitle: _searchTitle,
+      searchHeading: _searchHeading,
       onSearchOpen: () {
         _search?.navigate = _navigateSearchHit;
       },

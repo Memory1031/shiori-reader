@@ -87,7 +87,7 @@ class ReaderContentView extends StatefulWidget {
     this.actions = const ReaderActions(),
     this.search,
     this.searchEnabled = true,
-    this.searchTitle,
+    this.searchHeading,
     this.onSearchOpen,
     this.articleContents = true,
     this.contentsSession,
@@ -134,8 +134,8 @@ class ReaderContentView extends StatefulWidget {
   final ReaderSearchController? search;
   final VoidCallback? onSearchOpen;
   final bool searchEnabled;
-  final Future<String?> Function(LocalSearchHit, CancellationToken)?
-  searchTitle;
+  final Future<ReaderSearchHeading> Function(LocalSearchHit, CancellationToken)?
+  searchHeading;
 
   /// Whether headings recognised inside the article form their own layer.
   final bool articleContents;
@@ -536,7 +536,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final source = widget.session;
     final panel = _openPanel<void>(
       ReaderPanelPlacement.end,
-      size: ShioriSheetSize.tall,
+      size: ShioriSheetSize.fitUpToTall,
       semanticLabel: AppLocalizations.of(context).readerSearchBook,
       builder: (context, panel) => ReaderSearchPanel(
         controller: state,
@@ -546,7 +546,10 @@ class _ReaderContentViewState extends State<ReaderContentView>
           panel.close();
           await panel.completed;
         },
-        titleFor: widget.searchTitle ?? (_, _) async => widget.content.title,
+        headingFor:
+            widget.searchHeading ??
+            (hit, _) async =>
+                (target: (hit.chapter, null), title: widget.content.title),
       ),
     );
     if (panel != null) {

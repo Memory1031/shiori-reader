@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'reader_commands.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/capabilities.dart';
+import 'reader_commands.dart';
+import 'reader_panel.dart';
 import 'reader_search_controller.dart';
 
 class ReaderSearchPanel extends StatefulWidget {
@@ -15,13 +17,14 @@ class ReaderSearchPanel extends StatefulWidget {
     required this.onClose,
     required this.accepts,
     required this.closeForNavigation,
-    required this.titleFor,
+    required this.headingFor,
   });
   final ReaderSearchController controller;
   final VoidCallback onClose;
   final bool Function() accepts;
   final Future<void> Function() closeForNavigation;
-  final Future<String?> Function(LocalSearchHit, CancellationToken) titleFor;
+  final Future<ReaderSearchHeading> Function(LocalSearchHit, CancellationToken)
+  headingFor;
   @override
   State<ReaderSearchPanel> createState() => _ReaderSearchPanelState();
 }
@@ -41,14 +44,17 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
   (double, TextScaler, TextStyle?)? _metrics;
   int _baseIndex = 0, _lastVisible = 0;
   bool _restoring = false;
-  final _titles = <(ChapterKey, int), Future<String?>>{};
-  final _titleRequest = CancellationSource();
+  final _headings = <(ChapterKey, int), Future<ReaderSearchHeading>>{};
+  final _headingRequest = CancellationSource();
   int _generation = -1, _fill = 0;
   bool _positioned = false;
+  double _previousHeight = 0;
+  late final bool _hasResultsOnOpen;
   ReaderSearchController get state => widget.controller;
   @override
   void initState() {
     super.initState();
+    _hasResultsOnOpen = state.loadedCount > 0;
     _generation = state.generation;
     state.addListener(_changed);
     state.focusRequest.addListener(_refocus);
@@ -65,7 +71,8 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
       _generation = state.generation;
       _fill = 0;
       _positioned = false;
-      _titles.clear();
+      _headings.clear();
+      _previousHeight = _viewport.currentContext?.size?.height ?? 0;
     } else {
       final first = _saveAnchor()?.$1;
       // Only replacing visible placeholders can change existing row heights.
@@ -177,14 +184,19 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
       );
     }
 
-    // A centered pair of native slivers restores an absolute result anchor
-    // without retaining heights or snippets for every previously visited row.
+    // Shrink-wrapping viewports cannot have a center. For a nonzero anchor
+    // keep both slivers so restoration needs no history of previous heights.
+    final fit =
+        _baseIndex == 0 &&
+        state.loadedCount <= ReaderSearchController.pageSize &&
+        ShioriPanelScope.isSheet(context);
     return KeyedSubtree(
       key: _listIdentity,
       child: CustomScrollView(
         key: const ValueKey('reader-search-results'),
         controller: _scroll,
-        center: _center,
+        shrinkWrap: fit,
+        center: fit ? null : _center,
         semanticChildCount: state.loadedCount,
         slivers: [
           SliverList(
@@ -216,7 +228,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
   void dispose() {
     state.removeListener(_changed);
     state.focusRequest.removeListener(_refocus);
-    _titleRequest.cancel();
+    _headingRequest.cancel();
     _focus.dispose();
     _scope.dispose();
     _input.dispose();
@@ -224,19 +236,20 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     super.dispose();
   }
 
-  Future<String?> _title(LocalSearchHit hit) {
+  Future<ReaderSearchHeading> _heading(LocalSearchHit hit) {
     final key = (hit.chapter, hit.blockIndex);
-    if (_titles.length >= 64 && !_titles.containsKey(key)) {
-      _titles.remove(_titles.keys.first);
+    if (_headings.length >= 64 && !_headings.containsKey(key)) {
+      _headings.remove(_headings.keys.first);
     }
-    return _titles.putIfAbsent(
+    return _headings.putIfAbsent(
       key,
-      () => widget.titleFor(hit, _titleRequest.token),
+      () => widget.headingFor(hit, _headingRequest.token),
     );
   }
 
   void _submit() {
     _fill = 0;
+    if (ShioriCapabilities.of(context).touchFirst) _focus.unfocus();
     unawaited(state.submit(_input.text));
   }
 
@@ -295,6 +308,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                 final compact = bounds.maxHeight < 4 * kMinInteractiveDimension;
                 final split = compact && bounds.maxWidth >= ShioriLayout.panel;
                 return Flex(
+                  mainAxisSize: split ? MainAxisSize.max : MainAxisSize.min,
                   direction: split ? Axis.horizontal : Axis.vertical,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -312,9 +326,15 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                       ),
                     ),
                     if (split) const VerticalDivider(width: 1),
-                    Expanded(
-                      child: SizedBox(
+                    Flexible(
+                      fit: split ? FlexFit.tight : FlexFit.loose,
+                      child: ConstrainedBox(
                         key: _viewport,
+                        constraints: BoxConstraints(
+                          minHeight: state.loading && state.loadedCount == 0
+                              ? _previousHeight
+                              : 0,
+                        ),
                         child: LayoutBuilder(builder: _results),
                       ),
                     ),
@@ -334,12 +354,28 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     required bool compact,
   }) {
     final l = AppLocalizations.of(context), theme = Theme.of(context);
+    final inlineStatus =
+        !compact &&
+        (state.loading ||
+            (state.loadedCount > 0 && !state.paused && state.error == null));
+    final draft =
+        state.draft.trim() != state.submitted && state.submitted.isNotEmpty;
     final close = IconButton(
       tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
       onPressed: widget.onClose,
-      icon: const Icon(Icons.close),
+      icon: const Icon(Icons.close, size: 21),
     );
+    final message = status == null
+        ? null
+        : Text(
+            status,
+            key: const ValueKey('reader-search-status'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          );
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (!compact)
           Padding(
@@ -352,9 +388,16 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    l.readerSearchBook,
-                    style: theme.textTheme.titleMedium,
+                  child: Wrap(
+                    spacing: ShioriSpace.medium,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        l.readerSearchBook,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      if (inlineStatus && message != null) message,
+                    ],
                   ),
                 ),
                 close,
@@ -363,34 +406,40 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
           ),
         Padding(
           key: const ValueKey('reader-search-field-row'),
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? ShioriSpace.small : ShioriSpace.page,
-            vertical: compact ? ShioriSpace.tight : ShioriSpace.small,
+          padding: EdgeInsets.fromLTRB(
+            compact ? ShioriSpace.small : ShioriSpace.page,
+            compact ? ShioriSpace.tight : ShioriSpace.small,
+            compact ? ShioriSpace.small : ShioriSpace.page,
+            compact
+                ? ShioriSpace.tight
+                : status == null
+                ? ShioriSpace.page
+                : ShioriSpace.medium,
           ),
           child: Row(
             children: [
               if (compact) close,
-              Expanded(child: _searchField(l)),
+              Expanded(child: _searchField(context, l)),
             ],
           ),
         ),
-        if (status != null)
+        if (message != null && !inlineStatus)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.page),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(
-                status,
-                key: const ValueKey('reader-search-status'),
-                style: theme.textTheme.bodySmall,
-              ),
+            padding: const EdgeInsets.fromLTRB(
+              ShioriSpace.page,
+              0,
+              ShioriSpace.page,
+              ShioriSpace.item,
             ),
+            child: message,
           ),
-        if (state.draft.trim() != state.submitted && state.submitted.isNotEmpty)
+        if (draft)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.page),
             child: Text(
               l.readerSearchDraft(state.submitted),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall,
             ),
           ),
@@ -398,68 +447,139 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
     );
   }
 
-  Widget _searchField(AppLocalizations l) => TextField(
-    key: const ValueKey('reader-search-input'),
-    controller: _input,
-    focusNode: _focus,
-    autofocus: true,
-    textInputAction: TextInputAction.search,
-    onSubmitted: (_) => _submit(),
-    onChanged: state.edit,
-    decoration: InputDecoration(
-      hintText: l.readerSearchHint,
-      suffixIcon: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_input.text.isNotEmpty)
-            IconButton(
-              tooltip: l.readerSearchClear,
-              icon: const Icon(Icons.clear),
-              onPressed: () {
-                _input.clear();
-                unawaited(state.clear());
-                _refocus();
-              },
-            ),
-          IconButton(
-            tooltip: l.readerSearchSubmit,
-            onPressed: _submit,
-            icon: const Icon(Icons.search),
-          ),
-        ],
+  Widget _searchField(BuildContext context, AppLocalizations l) {
+    final colors = Theme.of(context).colorScheme;
+    return TextField(
+      key: const ValueKey('reader-search-input'),
+      controller: _input,
+      focusNode: _focus,
+      autofocus:
+          !_hasResultsOnOpen || ShioriCapabilities.of(context).pointerFirst,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (_) => _submit(),
+      onChanged: state.edit,
+      decoration: InputDecoration(
+        hintText: l.readerSearchHint,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(ShioriShape.control),
+          borderSide: BorderSide(color: colors.primary.withValues(alpha: .35)),
+        ),
+        prefixIcon: IconButton(
+          tooltip: l.readerSearchSubmit,
+          onPressed: _submit,
+          icon: const Icon(Icons.search, size: 22),
+        ),
+        suffixIcon: _input.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: l.readerSearchClear,
+                icon: const Icon(Icons.cancel, size: 18),
+                onPressed: () {
+                  _input.clear();
+                  unawaited(state.clear());
+                  _refocus();
+                },
+              ),
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _result(BuildContext context, int index) {
-    final l = AppLocalizations.of(context), theme = Theme.of(context);
-    if (index == state.loadedCount) {
-      return SizedBox(
-        height: 64,
-        child: Center(
-          child: state.loading
-              ? const CircularProgressIndicator()
-              : state.canContinue || state.error != null
-              ? TextButton(
-                  onPressed: () => state.error != null
-                      ? unawaited(state.submit(state.submitted))
-                      : unawaited(
-                          state.loadAt(state.loadedCount, resume: true),
-                        ),
-                  child: Text(
-                    state.paused
-                        ? l.readerSearchResume
-                        : state.error != null
-                        ? l.readerSearchRetry
-                        : l.loadMoreAction,
+  Widget _groupHeader(BuildContext context, int index, LocalSearchHit hit) {
+    final previous = index == 0 ? null : state.hitAt(index - 1);
+    final current = _heading(hit);
+    final before = previous == null ? null : _heading(previous);
+    if (identical(current, before)) return const SizedBox.shrink();
+    return FutureBuilder<ReaderSearchHeading?>(
+      future: before == null
+          ? current
+          : current.then<ReaderSearchHeading?>(
+              (value) => before.then(
+                (other) => other.target == value.target ? null : value,
+              ),
+            ),
+      builder: (context, snapshot) {
+        final heading = snapshot.data;
+        if (heading == null && !snapshot.hasError) {
+          return const SizedBox.shrink();
+        }
+        final theme = Theme.of(context);
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.page),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (index != 0)
+                Divider(
+                  height: ShioriSpace.page,
+                  thickness: .5,
+                  color: theme.dividerColor,
+                ),
+              Semantics(
+                header: true,
+                child: Text(
+                  heading?.title ??
+                      AppLocalizations.of(context).readerLinkElsewhere,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.primary,
                   ),
-                )
-              : state.submitted.isNotEmpty
-              ? Text(l.readerSearchEnd, style: theme.textTheme.bodySmall)
-              : const SizedBox.shrink(),
+                ),
+              ),
+              const SizedBox(height: ShioriSpace.tight),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _footer(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    if (state.loading) {
+      if (state.loadedCount == 0) return const SizedBox.shrink();
+      return const Padding(
+        padding: EdgeInsets.all(ShioriSpace.medium),
+        child: Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
         ),
       );
     }
+    if (state.error != null || state.canContinue) {
+      return Center(
+        child: TextButton(
+          onPressed: () => state.error != null
+              ? unawaited(state.submit(state.submitted))
+              : unawaited(state.loadAt(state.loadedCount, resume: true)),
+          child: Text(
+            state.error != null
+                ? l.readerSearchRetry
+                : state.paused
+                ? l.readerSearchResume
+                : l.loadMoreAction,
+          ),
+        ),
+      );
+    }
+    if (state.loadedCount <= ReaderSearchController.pageSize) {
+      return SizedBox(height: state.loadedCount == 0 ? 0 : ShioriSpace.item);
+    }
+    return Padding(
+      padding: const EdgeInsets.all(ShioriSpace.item),
+      child: Center(
+        child: Text(
+          l.readerSearchEnd,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    );
+  }
+
+  Widget _result(BuildContext context, int index) {
+    if (index == state.loadedCount) return _footer(context);
     final hit = state.hitAt(index);
     if (hit == null) {
       return SizedBox(
@@ -467,79 +587,115 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
         child: Center(
           child: TextButton(
             onPressed: () => unawaited(state.loadAt(index, resume: true)),
-            child: Text(l.readerSearchRebuilding),
+            child: Text(AppLocalizations.of(context).readerSearchRebuilding),
           ),
         ),
       );
     }
-    return Semantics(
-      key: ValueKey('reader-search-result-$index'),
-      selected: state.selectedIndex == index,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: ShioriSpace.small,
-          vertical: ShioriSpace.tight,
-        ),
-        child: Material(
-          color: state.selectedIndex == index
-              ? theme.colorScheme.primary.withValues(alpha: .08)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(ShioriShape.control),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(ShioriShape.control),
-            onTap: state.navigating
-                ? null
-                : () => unawaited(
-                    state.select(
-                      index,
-                      accepts: widget.accepts,
-                      closePanel: widget.closeForNavigation,
-                    ),
-                  ),
-            child: Padding(
-              padding: const EdgeInsets.all(ShioriSpace.medium),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  FutureBuilder<String?>(
-                    future: _title(hit),
-                    builder: (context, title) => Text(
-                      title.data ?? l.readerLinkElsewhere,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                  ),
-                  if (hit is LocalSearchFootnoteHit)
-                    Text(
-                      l.readerSearchFootnote,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  const SizedBox(height: ShioriSpace.tight),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: hit.snippet.before),
-                        TextSpan(
-                          text: hit.snippet.match,
-                          style: TextStyle(
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                            color: theme.colorScheme.onPrimaryContainer,
+    final selected = state.selectedIndex == index;
+    final colors = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(ShioriShape.control);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _groupHeader(context, index, hit),
+        Semantics(
+          key: ValueKey('reader-search-result-$index'),
+          selected: selected,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.small),
+            child: Material(
+              color: selected
+                  ? colors.primary.withValues(alpha: .09)
+                  : Colors.transparent,
+              borderRadius: radius,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: state.navigating
+                    ? null
+                    : () => unawaited(
+                        state.select(
+                          index,
+                          accepts: widget.accepts,
+                          closePanel: widget.closeForNavigation,
+                        ),
+                      ),
+                child: Stack(
+                  alignment: AlignmentDirectional.centerStart,
+                  children: [
+                    if (selected)
+                      Container(
+                        width: 3,
+                        height: ShioriSpace.page,
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          borderRadius: BorderRadius.circular(
+                            ShioriShape.indicator,
                           ),
                         ),
-                        TextSpan(text: hit.snippet.after),
-                      ],
+                      ),
+                    Container(
+                      alignment: AlignmentDirectional.centerStart,
+                      constraints: const BoxConstraints(
+                        minHeight: kMinInteractiveDimension,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: ShioriSpace.medium,
+                        vertical: ShioriSpace.small,
+                      ),
+                      child: _snippet(context, hit),
                     ),
-                    maxLines: hit is LocalSearchFootnoteHit ? 2 : 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _snippet(BuildContext context, LocalSearchHit hit) {
+    final theme = Theme.of(context), colors = theme.colorScheme;
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (hit is LocalSearchFootnoteHit)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Container(
+                margin: const EdgeInsetsDirectional.only(
+                  end: ShioriSpace.small,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.onSurface.withValues(alpha: .07),
+                  borderRadius: BorderRadius.circular(ShioriShape.tag),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ShioriSpace.tight,
+                ),
+                child: Text(
+                  AppLocalizations.of(context).readerSearchFootnote,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ),
+          TextSpan(text: hit.snippet.before.trimLeft()),
+          TextSpan(
+            text: hit.snippet.match,
+            style: TextStyle(
+              backgroundColor: colors.primaryContainer,
+              color: colors.onPrimaryContainer,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          TextSpan(text: hit.snippet.after.trimRight()),
+        ],
       ),
+      style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }

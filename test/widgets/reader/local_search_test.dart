@@ -202,6 +202,75 @@ Future<void> fonts(WidgetTester tester) async {
 }
 
 void main() {
+  Future<void> settleSearch(
+    WidgetTester tester,
+    ReaderSearchController state,
+  ) async {
+    for (var i = 0; i < 200; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      if (!state.loading) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (!state.loading && !tester.binding.hasScheduledFrame) return;
+      }
+    }
+    fail('Search did not settle');
+  }
+
+  testWidgets(
+    'touch search dismisses the keyboard, reopens on the selected hit and refocuses on clear',
+    (tester) async {
+      final reader = await f.mount(
+        tester,
+        size: const Size(390, 844),
+        repositoryFactory: ReaderSearchRepository.new,
+      );
+      final state = search(reader, tester);
+      final input = find.byKey(const ValueKey('reader-search-input'));
+      final panel = find.byType(ReaderSearchPanel);
+      final row = find.byKey(const ValueKey('reader-search-result-0'));
+      bool focused() => tester.widget<TextField>(input).focusNode!.hasFocus;
+      Future<void> showPanel() async {
+        if (find.byType(ReaderTopBar).evaluate().isEmpty) {
+          await f.toggle(tester);
+        }
+        await tester.tap(find.byKey(const ValueKey('reader-search-open')));
+        await tester.pumpAndSettle();
+      }
+
+      await showPanel();
+      final initialHeight = tester.getSize(panel).height;
+      await tester.enterText(input, 'a 17');
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pump();
+      await settleSearch(tester, state);
+      expect(focused(), isFalse);
+      expect(state.totalMatches, 1);
+      expect(
+        tester.getSize(panel).height,
+        inExclusiveRange(initialHeight, 422),
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(state.selectedIndex, 0);
+      await showPanel();
+      expect(focused(), isFalse);
+      expect(tester.widget<TextField>(input).controller!.text, 'a 17');
+      expect(tester.widget<Semantics>(row).properties.selected, isTrue);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(focused(), isTrue);
+      expect(state.loadedCount, 0);
+      expect(tester.getSize(panel).height, initialHeight);
+      expect(state.canReturn.value, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets(
     'desktop search shortcut refocuses the modal input after tabbing away',
     (t) async {
@@ -775,6 +844,18 @@ void main() {
       final first = find.byKey(const ValueKey('reader-search-result-0'));
       final second = find.byKey(const ValueKey('reader-search-result-1'));
       expect(tester.getSize(first).height, lessThan(100));
+      final results = find.byKey(const ValueKey('reader-search-results'));
+      for (final title in ['toc later', 'a later']) {
+        expect(
+          find.descendant(
+            of: results,
+            matching: find.byWidgetPredicate(
+              (w) => w is Text && w.data == title,
+            ),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(
         tester.getTopLeft(second).dy - tester.getBottomLeft(first).dy,
         closeTo(0, .01),
@@ -816,24 +897,10 @@ void main() {
         );
         expect(scroll().offset, offset);
       }
-      Future<void> settleSearch() async {
-        for (var i = 0; i < 200; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 2)),
-          );
-          await tester.pump(const Duration(milliseconds: 20));
-          if (!state.loading) {
-            await tester.pump(const Duration(milliseconds: 100));
-            if (!state.loading && !tester.binding.hasScheduledFrame) return;
-          }
-        }
-        fail('Search did not settle');
-      }
-
       for (var page = 0; state.canContinue && page < 20; page++) {
         scroll().jumpTo(scroll().position.maxScrollExtent);
         await tester.pump();
-        await settleSearch();
+        await settleSearch(tester, state);
         expect(state.retainedHits, lessThanOrEqualTo(256));
       }
       expect(state.totalMatches, greaterThan(256));
@@ -854,7 +921,7 @@ void main() {
       expect(state.scrollPosition.floor(), anchor);
       scroll().jumpTo(scroll().position.minScrollExtent);
       await tester.pump();
-      await settleSearch();
+      await settleSearch(tester, state);
       expect(state.scrollPosition.floor(), 0);
       expect(state.hitAt(0), isNotNull);
       expect(state.retainedHits, lessThanOrEqualTo(256));
@@ -880,7 +947,8 @@ void main() {
         Future<String?> title(LocalSearchHit hit) => tester.runAsync<String?>(
           () => tester
               .widget<ReaderSearchPanel>(find.byType(ReaderSearchPanel))
-              .titleFor(hit, CancellationSource().token),
+              .headingFor(hit, CancellationSource().token)
+              .then((heading) => heading.title),
         );
         await submit(tester, state, 'a 0');
         final before = List.generate(state.loadedCount, state.hitAt)
@@ -917,7 +985,10 @@ void main() {
           find.byKey(const ValueKey('reader-search-input')),
         );
         final theme = Theme.of(input);
-        final fill = theme.inputDecorationTheme.fillColor!;
+        final decoration = (input.widget as TextField).decoration!
+            .applyDefaults(theme.inputDecorationTheme);
+        final fill = decoration.fillColor!;
+        expect(decoration.filled, isTrue);
         expect(
           fill,
           Color.lerp(
@@ -938,10 +1009,8 @@ void main() {
           );
         }
         expect(
-          (theme.inputDecorationTheme.focusedBorder! as OutlineInputBorder)
-              .borderSide
-              .color,
-          theme.colorScheme.primary,
+          decoration.focusedBorder!.borderSide.color,
+          theme.colorScheme.primary.withValues(alpha: .35),
         );
         expect(theme.textTheme.bodyLarge!.color, theme.colorScheme.onSurface);
         final appTheme = shioriTheme(theme.brightness);
@@ -1368,21 +1437,19 @@ void main() {
       expect(find.byType(ReaderSearchPanel), findsOneWidget);
       final status = find.byKey(const ValueKey('reader-search-status'));
       expect(status, findsNothing);
-      final size = tester.getSize(
-        find.byKey(const ValueKey('reader-search-results')),
-      );
+      final results = find.byKey(const ValueKey('reader-search-results'));
+      final input = find.byKey(const ValueKey('reader-search-input'));
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+      expect(tester.getSize(results).height, 0);
       tester.view.viewInsets = const FakeViewPadding(bottom: 280);
       await tester.pumpAndSettle();
       await submit(tester, state, 'later');
       expect(status, findsOneWidget);
       await f.snapshot(tester, reader, 'mobile-keyboard-search');
       expect(reader.position(tester), origin);
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('reader-search-results')))
-            .height,
-        lessThan(size.height),
-      );
+      expect(tester.getSize(results).height, greaterThanOrEqualTo(48));
+      expect(tester.getRect(results).bottom, lessThanOrEqualTo(520));
+      expect(tester.getRect(input).top, greaterThan(120));
       final panel = tester.widget<ReaderSearchPanel>(
         find.byType(ReaderSearchPanel),
       );

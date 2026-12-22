@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 
+/// A directory target identifies a group even when two chapters share a title.
+typedef ReaderSearchHeading = ({(ChapterKey, String?) target, String? title});
+
 enum ReaderSearchError { invalidQuery, tooLong, failed, expired }
 
 enum ReaderSearchDestination { failed, native, document, footnote }

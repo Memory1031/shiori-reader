@@ -47,11 +47,18 @@ extension _BookReaderSearch on _BookReaderScreenState {
     _searchNavigation?.complete(ReaderSearchDestination.failed);
   }
 
-  Future<String?> _searchTitle(
+  ReaderSearchHeading _namedHeading(LocalNavigationEntry entry) => (
+    target: (entry.chapterKey, entry.blockKey),
+    title: localNavigationTitle(entry, AppLocalizations.of(context)),
+  );
+
+  Future<ReaderSearchHeading> _searchHeading(
     LocalSearchHit hit,
     CancellationToken token,
-  ) async {
-    if (token.isCancelled || !mounted) return null;
+  ) {
+    if (!mounted || token.isCancelled) {
+      return SynchronousFuture((target: (hit.chapter, null), title: null));
+    }
     final section = _logicalIndex?.sectionAt(
       hit.chapter,
       ReaderPosition(
@@ -63,8 +70,16 @@ extension _BookReaderSearch on _BookReaderScreenState {
       ),
     );
     if (section != null) {
-      return localNavigationTitle(section.entry, AppLocalizations.of(context));
+      return SynchronousFuture(_namedHeading(section.entry));
     }
+    return _fallbackHeading(hit, token);
+  }
+
+  Future<ReaderSearchHeading> _fallbackHeading(
+    LocalSearchHit hit,
+    CancellationToken token,
+  ) async {
+    final target = (hit.chapter, null);
     var content = hit.chapter == _reader.chapter ? _reader.content : null;
     if (content == null) {
       final loaded = await widget.repository.loadChapter(
@@ -72,7 +87,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
         mode: ReadMode.cacheOnly,
         cancellation: token,
       );
-      if (!mounted || token.isCancelled) return null;
+      if (!mounted || token.isCancelled) return (target: target, title: null);
       if (loaded is Success<LoadResult<ChapterContent>>) {
         content = loaded.value.value;
       }
@@ -95,14 +110,18 @@ extension _BookReaderSearch on _BookReaderScreenState {
         }
       }
       if (named != null) {
-        return localNavigationTitle(named, AppLocalizations.of(context));
+        return _namedHeading(named);
       }
     }
-    return content?.title ??
-        _catalog.loaded?.value.flatChapters
-            .where((c) => c.key == hit.chapter)
-            .firstOrNull
-            ?.title;
+    return (
+      target: target,
+      title:
+          content?.title ??
+          _catalog.loaded?.value.flatChapters
+              .where((c) => c.key == hit.chapter)
+              .firstOrNull
+              ?.title,
+    );
   }
 
   int _searchOffset(LocalSearchHit hit) => switch (hit) {
