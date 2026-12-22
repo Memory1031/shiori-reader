@@ -35,13 +35,13 @@ class UserDatabase extends _$UserDatabase {
   }
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
     // Never silently recreate user or cache files on an unknown version.
     onUpgrade: (m, from, to) async {
-      if (from < 1 || from > 9 || to != 10) {
+      if (from < 1 || from > 10 || to != 11) {
         throw StateError('Unsupported database version');
       }
       await transaction(() async {
@@ -81,11 +81,26 @@ class UserDatabase extends _$UserDatabase {
           await m.createTable(userBookmarks);
           await m.createIndex(bookmarksBook);
         }
-        await m.createTable(readingStatisticsState);
-        await m.createTable(readingStatisticsDays);
-        await m.createTable(readingStatisticsBooks);
-        await m.createIndex(statisticsBook);
-        await m.createTable(readingStatisticsCheckpoints);
+        if (from < 10) {
+          await m.createTable(readingStatisticsState);
+          await m.createTable(readingStatisticsDays);
+          await m.createTable(readingStatisticsBooks);
+          await m.createIndex(statisticsBook);
+          await m.createTable(readingStatisticsCheckpoints);
+        }
+        if (from >= 2) {
+          // Retain explicit targets. A NULL target now means opt out for
+          // this chapter, distinct from no row (follow the reader order).
+          await m.alterTable(TableMigration(prefetchChoices));
+          await m.addColumn(
+            prefetchSettings,
+            prefetchSettings.autoNoticePending,
+          );
+        }
+        await customStatement(
+          'INSERT INTO prefetch_settings(id,current_enabled,next_enabled,auto_notice_pending) '
+          'VALUES(1,1,1,1) ON CONFLICT(id) DO UPDATE SET auto_notice_pending=next_enabled',
+        );
         await repairOnlineOwnership();
         await _checkIntegrity();
         // Commit DDL and the version together; Drift's subsequent assignment

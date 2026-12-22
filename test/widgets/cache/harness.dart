@@ -32,7 +32,12 @@ class CachePrefetch implements ReadingPrefetch {
   @override
   Stream<PrefetchState> get changes => events.stream;
   @override
-  Future<void> enter(ChapterContent content, Catalog? catalog) async {}
+  Future<void> enter(
+    ChapterContent content,
+    Catalog? catalog, {
+    ChapterKey? successor,
+    bool autoReady = false,
+  }) async {}
   @override
   void position(int blockIndex) {}
   @override

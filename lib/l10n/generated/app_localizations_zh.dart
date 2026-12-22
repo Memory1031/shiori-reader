@@ -712,31 +712,73 @@ class AppLocalizationsZh extends AppLocalizations {
   String get prefetchGlobal => '这两项设置适用于所有在线书籍。';
 
   @override
-  String get prefetchCurrent => '缓存当前文章插图';
+  String get prefetchCurrent => '缓存当前章节插图';
 
   @override
-  String get prefetchNext => '提前缓存后续文章';
+  String get prefetchNext => '提前缓存后续章节';
 
   @override
-  String get prefetchChoose => '接下来阅读';
+  String get prefetchChoose => '提前缓存章节';
 
   @override
-  String get prefetchPick => '选择后续文章';
+  String get prefetchAutomatic => '自动';
+
+  @override
+  String get prefetchFollow => '自动缓存下一章';
+
+  @override
+  String get prefetchManual => '手动指定';
+
+  @override
+  String get prefetchManualPick => '手动选择章节';
+
+  @override
+  String get prefetchNone => '本章关闭';
+
+  @override
+  String get prefetchAutoTarget => '自动缓存';
+
+  @override
+  String get prefetchWaiting => '即将提前缓存下一章';
+
+  @override
+  String get prefetchNoNext => '已是最后一章';
+
+  @override
+  String get prefetchOrderPending => '等待读取目录';
+
+  @override
+  String get prefetchAutoHint => '自动缓存下一章正文和前 4 张插图。';
+
+  @override
+  String get prefetchManualHint => '缓存所选章节的正文和全部插图。';
+
+  @override
+  String get prefetchScopeHint => '提前缓存所选章节的正文和全部插图，翻页时仍按目录顺序阅读。';
+
+  @override
+  String get prefetchNotice => '将自动缓存下一章正文和前 4 张插图，可能使用流量。';
+
+  @override
+  String get prefetchTurnOff => '关闭';
+
+  @override
+  String get prefetchPick => '选择提前缓存章节';
 
   @override
   String get prefetchReading => '正在阅读';
 
   @override
-  String get prefetchNoTarget => '不选择后续文章';
+  String get prefetchNoTarget => '仅本章不提前缓存';
 
   @override
-  String get prefetchNoOptions => '暂无其他可选文章';
+  String get prefetchNoOptions => '暂无其他可选章节';
 
   @override
-  String get prefetchUnavailable => '所选文章暂不可用';
+  String get prefetchUnavailable => '所选章节暂不可用';
 
   @override
-  String get prefetchNextOff => '已关闭预缓存';
+  String get prefetchNextOff => '已关闭提前缓存';
 
   @override
   String get prefetchOff => '自动缓存已关闭';
@@ -757,13 +799,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get prefetchRunning => '正在缓存';
 
   @override
-  String get prefetchImages => '当前文章插图';
+  String get prefetchImages => '当前章节插图';
 
   @override
-  String get prefetchTarget => '选定的后续文章';
+  String get prefetchTarget => '后续章节';
 
   @override
-  String get prefetchBoth => '当前文章插图和选定的后续文章';
+  String get prefetchBoth => '当前章节插图和后续章节';
 
   @override
   String get prefetchPaused => '缓存已暂停';

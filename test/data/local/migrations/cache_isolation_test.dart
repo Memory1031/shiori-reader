@@ -39,7 +39,7 @@ void main() {
           "INSERT INTO progress_sessions(source_id,novel_id,generation,sequence) VALUES('s','n',4,7)",
         );
         await db.users.customStatement(
-          'INSERT INTO prefetch_settings VALUES(1,1,0)',
+          'INSERT INTO prefetch_settings(id,current_enabled,next_enabled) VALUES(1,1,0)',
         );
         final original = File('${paths.localBooks.path}/sentinel/original');
         await original.parent.create(recursive: true);

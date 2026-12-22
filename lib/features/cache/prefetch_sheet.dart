@@ -229,33 +229,48 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
               .firstOrNull;
     final target = volume?.chapters.firstWhere((c) => c.key == state.target);
     final available =
-        state.target != null ||
+        state.mode != PrefetchMode.automatic ||
         volumes.any((v) => v.chapters.any((c) => c.key != widget.current));
-    final title = !available
-        ? l.prefetchNoOptions
-        : state.target == null
-        ? l.prefetchPick
-        : target?.title ?? l.prefetchUnavailable;
-    final muted = !state.nextEnabled || !available;
+    final automatic = state.mode == PrefetchMode.automatic;
+    final label = !state.nextEnabled
+        ? l.prefetchNextOff
+        : switch (state.mode) {
+            PrefetchMode.automatic => l.prefetchAutomatic,
+            PrefetchMode.manual => l.prefetchManual,
+            PrefetchMode.disabled => l.prefetchNone,
+          };
+    final title =
+        target?.title ??
+        (state.mode == PrefetchMode.disabled
+            ? l.prefetchPick
+            : !automatic
+            ? l.prefetchUnavailable
+            : widget.catalog == null
+            ? l.prefetchOrderPending
+            : widget.catalog!.flatChapters.lastOrNull?.key == widget.current
+            ? l.prefetchNoNext
+            : l.prefetchNoOptions);
+    final muted = !state.nextEnabled || target == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(
+            Flexible(
               child: Text(l.prefetchChoose, style: theme.textTheme.titleSmall),
             ),
-            if (!state.nextEnabled)
-              Flexible(
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  heightFactor: 1,
-                  child: Text(
-                    l.prefetchNextOff,
-                    style: theme.textTheme.bodySmall,
-                  ),
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.end,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: muted
+                      ? theme.colorScheme.onSurfaceVariant
+                      : theme.colorScheme.primary,
                 ),
               ),
+            ),
           ],
         ),
         const SizedBox(height: ShioriSpace.small),
@@ -304,6 +319,13 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
                 : () => setState(() => _choosing = true),
           ),
         ),
+        if (state.nextEnabled && target != null) ...[
+          const SizedBox(height: ShioriSpace.small),
+          Text(
+            automatic ? l.prefetchAutoHint : l.prefetchManualHint,
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
       ],
     );
   }
@@ -316,6 +338,11 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
         ? PrefetchPhase.idle
         : state.phase;
     final (icon, title, action) = switch (phase) {
+      PrefetchPhase.waiting => (
+        Icons.schedule_rounded,
+        l.prefetchWaiting,
+        null,
+      ),
       PrefetchPhase.running => (
         Icons.downloading_rounded,
         l.prefetchRunning,
@@ -412,16 +439,86 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
   Widget _choices(BuildContext context, PrefetchState state) {
     final l = AppLocalizations.of(context), theme = Theme.of(context);
     final catalog = widget.catalog;
-    Widget choice(Chapter? chapter, VoidCallback select) {
-      final current = chapter?.key == widget.current;
-      final chosen = chapter?.key == state.target;
+    final colors = theme.colorScheme;
+    Widget modeOption(PrefetchMode mode, String title, VoidCallback select) {
+      final chosen = state.mode == mode;
+      return Semantics(
+        key: ValueKey(
+          mode == PrefetchMode.automatic ? 'prefetch-auto' : 'prefetch-none',
+        ),
+        checked: chosen,
+        inMutuallyExclusiveGroup: true,
+        child: InkWell(
+          onTap: _saving
+              ? null
+              : chosen
+              ? _back
+              : select,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.all(ShioriSpace.medium),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: chosen ? colors.primary : null,
+                      fontWeight: chosen ? FontWeight.w600 : null,
+                    ),
+                  ),
+                ),
+                if (chosen) ...[
+                  const SizedBox(width: ShioriSpace.small),
+                  Icon(Icons.check_rounded, size: 20, color: colors.primary),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final options = Material(
+      color: colors.onSurface.withValues(alpha: .05),
+      borderRadius: BorderRadius.circular(ShioriShape.control),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          modeOption(
+            PrefetchMode.automatic,
+            l.prefetchFollow,
+            () => _save(engine.useAutomatic, selection: true),
+          ),
+          Divider(
+            height: 1,
+            thickness: .5,
+            indent: ShioriSpace.medium,
+            endIndent: ShioriSpace.medium,
+            color: theme.dividerColor,
+          ),
+          modeOption(
+            PrefetchMode.disabled,
+            l.prefetchNoTarget,
+            () => _select(null),
+          ),
+        ],
+      ),
+    );
+
+    Widget choice(Chapter chapter, Chapter? next, VoidCallback select) {
+      final current = chapter.key == widget.current;
+      final manual = state.mode == PrefetchMode.manual;
+      final chosen = manual && chapter.key == state.target;
+      final suggested =
+          state.mode == PrefetchMode.automatic &&
+          chapter.key == state.successor;
       return BookListItem(
-        key: chapter == null
-            ? const ValueKey('prefetch-none')
-            : ValueKey(chapter.key),
+        key: ValueKey(chapter.key),
         minHeight: kMinInteractiveDimension,
         selected: chosen,
-        showDivider: false,
+        showDivider: next != null && !(manual && next.key == state.target),
         backgroundColor: Colors.transparent,
         onTap: current || _saving
             ? null
@@ -430,63 +527,120 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
             : select,
         child: Row(
           children: [
-            if (chapter != null) ...[
-              ExcludeSemantics(
-                child: readingCatalogNumber(
-                  context,
-                  ordinal: chapter.ordinal + 1,
-                  selected: current,
-                  active: chosen,
-                ),
+            ExcludeSemantics(
+              child: readingCatalogNumber(
+                context,
+                ordinal: chapter.ordinal + 1,
+                selected: current,
+                active: chosen,
               ),
-              const SizedBox(width: ShioriSpace.medium),
-            ],
+            ),
+            const SizedBox(width: ShioriSpace.medium),
             Expanded(
               child: Text(
-                chapter?.title ?? l.prefetchNoTarget,
+                chapter.title,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: current
-                      ? theme.colorScheme.onSurfaceVariant
+                      ? colors.onSurfaceVariant
                       : chosen
-                      ? theme.colorScheme.primary
+                      ? colors.primary
                       : null,
                 ),
               ),
             ),
-            if (current || chosen) const SizedBox(width: ShioriSpace.small),
+            if (current || chosen || suggested)
+              const SizedBox(width: ShioriSpace.small),
             if (current)
               Text(l.prefetchReading, style: theme.textTheme.bodySmall)
+            else if (suggested)
+              Text(
+                l.prefetchAutoTarget,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.primary,
+                ),
+              )
             else if (chosen)
-              Icon(
-                Icons.check_rounded,
-                size: 20,
-                color: theme.colorScheme.primary,
-              ),
+              Icon(Icons.check_rounded, size: 20, color: colors.primary),
           ],
         ),
       );
     }
 
+    final manualHeader = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        ShioriSpace.medium,
+        0,
+        ShioriSpace.medium,
+        ShioriSpace.item,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l.prefetchManualPick, style: theme.textTheme.titleMedium),
+          const SizedBox(height: ShioriSpace.tight),
+          Text(l.prefetchScopeHint, style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          choice(null, () => _select(null)),
-          const SizedBox(height: ShioriSpace.small),
-          if (catalog != null && catalog.flatChapters.isNotEmpty)
-            Expanded(
-              child: CatalogView(
-                catalog: catalog,
-                current: state.target ?? widget.current,
-                inReader: true,
-                chapterBuilder: choice,
-                onSelect: _select,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final split =
+              bounds.maxHeight < 6 * kMinInteractiveDimension &&
+              bounds.maxWidth >= ShioriLayout.panel;
+          final list = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Even on a very short window keep a chapter row reachable.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: (bounds.maxHeight - kMinInteractiveDimension)
+                      .clamp(0, bounds.maxHeight),
+                ),
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!split) ...[
+                        options,
+                        const SizedBox(height: ShioriSpace.medium * 2),
+                      ],
+                      manualHeader,
+                    ],
+                  ),
+                ),
               ),
-            ),
-        ],
+              if (catalog != null && catalog.flatChapters.isNotEmpty)
+                Expanded(
+                  child: CatalogView(
+                    catalog: catalog,
+                    current: state.target ?? widget.current,
+                    inReader: true,
+                    chapterBuilder: choice,
+                    onSelect: _select,
+                  ),
+                ),
+            ],
+          );
+          if (!split) return list;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: bounds.maxWidth * .4,
+                child: SingleChildScrollView(primary: false, child: options),
+              ),
+              const VerticalDivider(width: ShioriSpace.medium * 2),
+              Expanded(child: list),
+            ],
+          );
+        },
       ),
     );
   }

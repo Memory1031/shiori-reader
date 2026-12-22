@@ -112,7 +112,7 @@ Presentation 依赖领域契约，通过显式注入获得服务。应用根拥�
 
 | 位置 | Schema | 内容 |
 | --- | --- | --- |
-| `users/users.sqlite` | v10 | bookshelf、reading_progress、progress_sessions、prefetch_choices、prefetch_settings、local_books、local_chapter_revisions、progress_catalogs、local_reparse_attempts、user_bookmarks、bookmark_versions、reading_statistics_state / days / books / checkpoints |
+| `users/users.sqlite` | v11 | bookshelf、reading_progress、progress_sessions、prefetch_choices、prefetch_settings、local_books、local_chapter_revisions、progress_catalogs、local_reparse_attempts、user_bookmarks、bookmark_versions、reading_statistics_state / days / books / checkpoints |
 | `disposable/cache.sqlite` | v2 | novel_cache、catalog_cache、chapter_cache、image_cache、image_owners |
 | 平台 preferences | 独立 codec | readerSettings v4、appSettings v3 |
 | `users/update-preferences.json` | v1 | 更新渠道、自动检查开关、检查时间与限流期限 |
@@ -147,7 +147,7 @@ preferences 使用独立 JSON key，Store 串行写入，读取等待已排队�
 
 ### 迁移与生成
 
-保留 `lib/data/local/database/schemas/user/` v1 / v2 / v3 / v4 / v5 / v6 / v7 / v8 / v9 / v10 和 cache v1 / v2 快照。schema、记录 codec、parser 版本、偏好版本、进度 generation 互不替代。
+保留 `lib/data/local/database/schemas/user/` v1 / v2 / v3 / v4 / v5 / v6 / v7 / v8 / v9 / v10 / v11 和 cache v1 / v2 快照。schema、记录 codec、parser 版本、偏好版本、进度 generation 互不替代。
 
 v8 升级一次性将有有效进度而无书架的在线作品无损补入书架，保留原位置及已有收藏时间；仅有目录或预取选择、没有书架和进度的孤立记录清理，保留会话代次保护，不联网，也不在每次启动重复扫描。
 
@@ -191,7 +191,11 @@ v4 仅添加活动 bundle、解析版本、维护标记及章节版本索引，�
 
 ### 有限预取
 
-先处理当前页附近前 4 / 后 1 张图片，再处理当前章剩余图片，最后才处理用户选定的下一章。最多提前一章，不靠 ordinal 推断下一卷，不创建下一章进度会话。
+在线阅读默认按阅读器实际向前翻页的顺序提前缓存一章。首个确认的阅读位置稳定 3 秒后开始；章节进度达到 80% 或已显示末页时立即开始。未取得目录或没有下一章时不推断目标。预览和预取结果不触发下一轮预取，也不创建阅读进度。
+
+先取当前阅读位置起的 4 张和之前最近的 1 张插图，目标就绪后优先取其完整正文，再处理当前章其余插图和目标插图。自动模式只取目标开头 4 张，手动指定则取全部。全局开关不清除按章节保存的选择，手动指定不改变翻页顺序。
+
+用户库 v11 的 `prefetch_choices` 按来源、作品和当前章节保存覆盖项：无记录表示自动，`target_id` 为空值表示本章禁用，具体章节 ID 表示手动指定。升级保留已有目标和开关，首次使用自动预取时提示流量影响。
 
 进程后台预算 64MiB / 200 次 HTTP 尝试，调度全局并发 2、后台 1、同源启动间隔至少 500ms，重试和跳转也计预算。前台请求优先。遇到限额、访问限制或 429 暂停，用户显式恢复才开始新预算，不无限循环补下载。具体请求规则见[网络](architecture.md)。
 

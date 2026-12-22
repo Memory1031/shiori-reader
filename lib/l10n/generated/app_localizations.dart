@@ -1445,25 +1445,109 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchCurrent.
   ///
   /// In en, this message translates to:
-  /// **'Cache images in this article'**
+  /// **'Cache images in this chapter'**
   String get prefetchCurrent;
 
   /// No description provided for @prefetchNext.
   ///
   /// In en, this message translates to:
-  /// **'Cache the next article in advance'**
+  /// **'Cache the next chapter in advance'**
   String get prefetchNext;
 
   /// No description provided for @prefetchChoose.
   ///
   /// In en, this message translates to:
-  /// **'Read next'**
+  /// **'Chapter to cache'**
   String get prefetchChoose;
+
+  /// No description provided for @prefetchAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get prefetchAutomatic;
+
+  /// No description provided for @prefetchFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache next chapter automatically'**
+  String get prefetchFollow;
+
+  /// No description provided for @prefetchManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get prefetchManual;
+
+  /// No description provided for @prefetchManualPick.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a chapter manually'**
+  String get prefetchManualPick;
+
+  /// No description provided for @prefetchNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Off for this chapter'**
+  String get prefetchNone;
+
+  /// No description provided for @prefetchAutoTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-cache'**
+  String get prefetchAutoTarget;
+
+  /// No description provided for @prefetchWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting to preload'**
+  String get prefetchWaiting;
+
+  /// No description provided for @prefetchNoNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Last chapter reached'**
+  String get prefetchNoNext;
+
+  /// No description provided for @prefetchOrderPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for contents'**
+  String get prefetchOrderPending;
+
+  /// No description provided for @prefetchAutoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Caches the full text and first 4 images of the next chapter.'**
+  String get prefetchAutoHint;
+
+  /// No description provided for @prefetchManualHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Caches the full text and all images of the selected chapter.'**
+  String get prefetchManualHint;
+
+  /// No description provided for @prefetchScopeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Caches the selected chapter\'s text and all images. Page order stays unchanged.'**
+  String get prefetchScopeHint;
+
+  /// No description provided for @prefetchNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-cache next text and 4 images. Data charges may apply.'**
+  String get prefetchNotice;
+
+  /// No description provided for @prefetchTurnOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off'**
+  String get prefetchTurnOff;
 
   /// No description provided for @prefetchPick.
   ///
   /// In en, this message translates to:
-  /// **'Choose next article'**
+  /// **'Choose chapter to cache'**
   String get prefetchPick;
 
   /// No description provided for @prefetchReading.
@@ -1475,19 +1559,19 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchNoTarget.
   ///
   /// In en, this message translates to:
-  /// **'No next article'**
+  /// **'Off for this chapter only'**
   String get prefetchNoTarget;
 
   /// No description provided for @prefetchNoOptions.
   ///
   /// In en, this message translates to:
-  /// **'No other articles available'**
+  /// **'No other chapters available'**
   String get prefetchNoOptions;
 
   /// No description provided for @prefetchUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'Selected article unavailable'**
+  /// **'Selected chapter unavailable'**
   String get prefetchUnavailable;
 
   /// No description provided for @prefetchNextOff.
@@ -1535,19 +1619,19 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchImages.
   ///
   /// In en, this message translates to:
-  /// **'Images in this article'**
+  /// **'Images in this chapter'**
   String get prefetchImages;
 
   /// No description provided for @prefetchTarget.
   ///
   /// In en, this message translates to:
-  /// **'Selected next article'**
+  /// **'Next chapter'**
   String get prefetchTarget;
 
   /// No description provided for @prefetchBoth.
   ///
   /// In en, this message translates to:
-  /// **'Images in this article and the selected next article'**
+  /// **'Images in this chapter and the next chapter'**
   String get prefetchBoth;
 
   /// No description provided for @prefetchPaused.

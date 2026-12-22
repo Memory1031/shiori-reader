@@ -933,6 +933,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
 
   void _invalidateBook(NovelKey key, {bool removed = false}) {
     if (!mounted || key != widget.chapter.novelKey || _invalidated) return;
+    _prefetchDelay?.cancel();
     _navigationGeneration++;
     _clearReturnHistory();
     unawaited(_search?.invalidate());
@@ -986,11 +987,97 @@ class _BookReaderScreenState extends State<BookReaderScreen>
           onPosition: widget.offline
               ? null
               : (position) {
-                  if (_allowRemote) _cache?.prefetch?.position(position);
+                  if (!_allowRemote || _reader.chapter != key) return;
+                  _cache?.prefetch?.position(position);
+                  _confirmPrefetch();
                 },
         )
         ..onStart()
         ..addListener(_changed);
+  Timer? _prefetchDelay;
+  (ReaderController, String)? _prefetchBasis;
+  bool _autoReady = false;
+
+  // Only confirmed samples from the active controller reach here. Preview
+  // sessions begin reporting after the chapter transition commits.
+  void _confirmPrefetch() {
+    final position = _reader.currentPosition;
+    if (position == null ||
+        _autoReady ||
+        _cache?.prefetch == null ||
+        !_foreground ||
+        _invalidated ||
+        !_allowRemote) {
+      return;
+    }
+    void ready() {
+      _prefetchDelay?.cancel();
+      _prefetchDelay = null;
+      _autoReady = true;
+      unawaited(_syncPrefetch());
+    }
+
+    if (_reader.currentPageIsLast || position.chapterFraction >= .8) {
+      ready();
+    } else {
+      _prefetchDelay ??= Timer(const Duration(seconds: 3), ready);
+    }
+  }
+
+  Future<void> _syncPrefetch() async {
+    final engine = _cache?.prefetch, reader = _reader, content = reader.content;
+    if (engine == null || content == null || _invalidated || !_allowRemote) {
+      return;
+    }
+    final basis = (reader, content.contentRevision);
+    if (_prefetchBasis != basis) {
+      _prefetchDelay?.cancel();
+      _prefetchDelay = null;
+      _prefetchBasis = basis;
+      _autoReady = false;
+    }
+    await engine.enter(
+      content,
+      _catalog.loaded?.value,
+      successor: _adjacent(1),
+      autoReady: _autoReady,
+    );
+    if (!mounted ||
+        _invalidated ||
+        reader != _reader ||
+        !_foreground ||
+        _route?.isCurrent == false) {
+      return;
+    }
+    final state = engine.state;
+    if (!state.noticePending ||
+        !state.nextEnabled ||
+        state.mode != PrefetchMode.automatic ||
+        state.target == null) {
+      return;
+    }
+    final l = AppLocalizations.of(context);
+    ShioriFeedback.show(
+      context,
+      message: l.prefetchNotice,
+      actionLabel: l.prefetchTurnOff,
+      onAction: () async {
+        final result = await engine.configure(
+          current: engine.state.currentEnabled,
+          next: false,
+        );
+        if (mounted && result is Failure<void>) {
+          ShioriFeedback.show(
+            context,
+            message: l.prefetchSaveFailed,
+            kind: ShioriFeedbackKind.error,
+          );
+        }
+      },
+    );
+    unawaited(engine.acknowledgeNotice());
+  }
+
   void _changed() {
     if (_invalidated) return;
     if (_reader.status != ReaderStatus.ready &&
@@ -1016,11 +1103,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         if (pending.restoreAttempt == attempt) _rejectPending(pending);
       });
     }
-    if (_allowRemote && _reader.content != null) {
-      unawaited(
-        _cache?.prefetch?.enter(_reader.content!, _catalog.loaded?.value),
-      );
-    }
+    unawaited(_syncPrefetch());
     if (mounted) setState(() {});
   }
 
@@ -1085,6 +1168,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       unawaited(_preferences.flush());
     }
     _titleRequest.cancel();
+    _prefetchDelay?.cancel();
     if (!widget.offline) _cache?.prefetch?.leave();
     WidgetsBinding.instance.removeObserver(this);
     if (_pending case final pending?) _close(pending);
@@ -1113,6 +1197,8 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
+      _prefetchDelay?.cancel();
+      _prefetchDelay = null;
       unawaited(_search?.suspend());
       _searchNavigation?.complete(ReaderSearchDestination.failed);
       _navigationGeneration++;
@@ -1121,6 +1207,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     if (!widget.offline) {
       _cache?.prefetch?.active(state == AppLifecycleState.resumed);
+      if (state == AppLifecycleState.resumed) _confirmPrefetch();
     }
   }
 
@@ -1704,11 +1791,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     });
     if (operation.pageTurn) _chrome.value = false;
     _close(previous);
-    if (_allowRemote && reader.content != null) {
-      unawaited(
-        _cache?.prefetch?.enter(reader.content!, _catalog.loaded?.value),
-      );
-    }
+    unawaited(_syncPrefetch());
     reader.readMode = _allowRemote ? ReadMode.cacheFirst : ReadMode.cacheOnly;
     reader.activateProgress();
     if (operation.confirmation?.isCompleted == false) {
@@ -2010,12 +2093,17 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       ReaderPanelPlacement.end,
       size: ShioriSheetSize.fitUpToTall,
       semanticLabel: AppLocalizations.of(context).prefetchTitle,
-      builder: (context, panel) => PrefetchPanel(
-        cache: cache!,
-        catalog: _catalog.loaded?.value,
-        current: source.chapter,
-        onClose: ShioriPanelScope.isSheet(context) ? null : () => panel.close(),
-        onManage: () => panel.close(true),
+      builder: (context, panel) => ListenableBuilder(
+        listenable: _catalogChanges,
+        builder: (context, _) => PrefetchPanel(
+          cache: cache!,
+          catalog: _catalog.loaded?.value,
+          current: source.chapter,
+          onClose: ShioriPanelScope.isSheet(context)
+              ? null
+              : () => panel.close(),
+          onManage: () => panel.close(true),
+        ),
       ),
     );
     if (panel == null) return;

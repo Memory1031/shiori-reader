@@ -166,6 +166,7 @@ class ReaderController extends ScopedController {
   ReaderRestoreStatus restoreStatus = ReaderRestoreStatus.loading;
   (ReaderPosition, bool)? _sample;
   ReaderPosition? get currentPosition => _sample?.$1;
+  bool get currentPageIsLast => _sample?.$2 == true;
   bool _restoring = false;
   bool _openingProgress = false;
 

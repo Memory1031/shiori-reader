@@ -790,28 +790,74 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefetchGlobal => 'Both settings apply to all online books.';
 
   @override
-  String get prefetchCurrent => 'Cache images in this article';
+  String get prefetchCurrent => 'Cache images in this chapter';
 
   @override
-  String get prefetchNext => 'Cache the next article in advance';
+  String get prefetchNext => 'Cache the next chapter in advance';
 
   @override
-  String get prefetchChoose => 'Read next';
+  String get prefetchChoose => 'Chapter to cache';
 
   @override
-  String get prefetchPick => 'Choose next article';
+  String get prefetchAutomatic => 'Auto';
+
+  @override
+  String get prefetchFollow => 'Cache next chapter automatically';
+
+  @override
+  String get prefetchManual => 'Manual';
+
+  @override
+  String get prefetchManualPick => 'Choose a chapter manually';
+
+  @override
+  String get prefetchNone => 'Off for this chapter';
+
+  @override
+  String get prefetchAutoTarget => 'Auto-cache';
+
+  @override
+  String get prefetchWaiting => 'Waiting to preload';
+
+  @override
+  String get prefetchNoNext => 'Last chapter reached';
+
+  @override
+  String get prefetchOrderPending => 'Waiting for contents';
+
+  @override
+  String get prefetchAutoHint =>
+      'Caches the full text and first 4 images of the next chapter.';
+
+  @override
+  String get prefetchManualHint =>
+      'Caches the full text and all images of the selected chapter.';
+
+  @override
+  String get prefetchScopeHint =>
+      'Caches the selected chapter\'s text and all images. Page order stays unchanged.';
+
+  @override
+  String get prefetchNotice =>
+      'Auto-cache next text and 4 images. Data charges may apply.';
+
+  @override
+  String get prefetchTurnOff => 'Turn off';
+
+  @override
+  String get prefetchPick => 'Choose chapter to cache';
 
   @override
   String get prefetchReading => 'Reading';
 
   @override
-  String get prefetchNoTarget => 'No next article';
+  String get prefetchNoTarget => 'Off for this chapter only';
 
   @override
-  String get prefetchNoOptions => 'No other articles available';
+  String get prefetchNoOptions => 'No other chapters available';
 
   @override
-  String get prefetchUnavailable => 'Selected article unavailable';
+  String get prefetchUnavailable => 'Selected chapter unavailable';
 
   @override
   String get prefetchNextOff => 'Preloading off';
@@ -835,14 +881,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefetchRunning => 'Caching';
 
   @override
-  String get prefetchImages => 'Images in this article';
+  String get prefetchImages => 'Images in this chapter';
 
   @override
-  String get prefetchTarget => 'Selected next article';
+  String get prefetchTarget => 'Next chapter';
 
   @override
-  String get prefetchBoth =>
-      'Images in this article and the selected next article';
+  String get prefetchBoth => 'Images in this chapter and the next chapter';
 
   @override
   String get prefetchPaused => 'Caching paused';

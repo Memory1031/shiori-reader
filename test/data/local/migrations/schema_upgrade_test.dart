@@ -54,6 +54,9 @@ void seed(File file, String kind, int version) {
       db.execute('UPDATE reading_progress SET summary_json=?', [summary]);
       if (version >= 2) {
         db.execute('INSERT INTO prefetch_settings VALUES(1,0,1)');
+        db.execute(
+          "INSERT INTO prefetch_choices VALUES('s','n','chapter','chosen')",
+        );
       }
     } else {
       db.execute(
@@ -120,6 +123,13 @@ class FaultV10 extends UserDatabase {
       FaultMigrator(this, 'reading_statistics_checkpoints');
 }
 
+class FaultV11 extends UserDatabase {
+  FaultV11(super.executor);
+  @override
+  Future<void> repairOnlineOwnership() =>
+      throw StateError('Injected error after prefetch migration');
+}
+
 class FaultCache extends CacheDatabase {
   FaultCache(super.executor);
   @override
@@ -172,7 +182,7 @@ void main() {
             .data
             .values
             .single,
-        10,
+        11,
       );
       await retry.close();
     },
@@ -201,7 +211,7 @@ void main() {
       await retry.close();
     },
   );
-  for (final version in [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+  for (final version in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     test(
       'retained user v$version snapshot upgrades and preserves every old field',
       () async {
@@ -214,7 +224,7 @@ void main() {
               .data
               .values
               .single,
-          10,
+          11,
         );
         final library = LocalLibraryRepository(db);
         final shelf =
@@ -241,6 +251,10 @@ void main() {
         await db.close();
         final after = rows(file);
         for (final name in before.keys) {
+          if (name == 'prefetch_settings') {
+            final settings = (after[name] as List).single as Map;
+            expect(settings.remove('auto_notice_pending'), 1);
+          }
           if (name == 'progress_sessions') {
             for (final row in (after[name] as List)) {
               if (version < 8) {
@@ -259,6 +273,39 @@ void main() {
       },
     );
   }
+  test(
+    'v10 opt-out choices are nullable only after a successful upgrade',
+    () async {
+      final file = File('${root.path}/users.sqlite');
+      seed(file, 'user', 10);
+      final raw = sql.sqlite3.open(file.path);
+      raw.execute('UPDATE prefetch_settings SET next_enabled=0');
+      raw.close();
+      final before = rows(file);
+      final broken = FaultV11(NativeDatabase(file));
+      await expectLater(
+        broken.customSelect('SELECT 1').get(),
+        throwsA(anything),
+      );
+      await broken.close();
+      expect(rows(file), before);
+      final db = UserDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      final prefs = await db
+          .customSelect('SELECT * FROM prefetch_settings')
+          .getSingle();
+      expect(prefs.read<int>('auto_notice_pending'), 0);
+      expect(prefs.read<int>('next_enabled'), 0);
+      await db.customStatement(
+        "INSERT INTO prefetch_choices VALUES('s','n','another',NULL)",
+      );
+      expect(
+        (await db.customSelect('SELECT target_id FROM prefetch_choices').get())
+            .map((r) => r.data['target_id']),
+        unorderedEquals(['chosen', null]),
+      );
+    },
+  );
   test('v5 to v6 failure preserves progress and permits retry', () async {
     final file = File('${root.path}/users.sqlite');
     seed(file, 'user', 5);
@@ -281,6 +328,12 @@ void main() {
     await retry.close();
     for (final name in before.keys) {
       final actual = rows(file)[name];
+      if (name == 'prefetch_settings') {
+        expect(
+          ((actual as List).single as Map).remove('auto_notice_pending'),
+          1,
+        );
+      }
       if (name == 'progress_sessions') {
         for (final row in actual as List) {
           expect((row as Map).remove('removal_generation'), 0);

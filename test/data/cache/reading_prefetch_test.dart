@@ -46,6 +46,10 @@ Catalog catalog([
 
 class Novels implements NovelRepository {
   final calls = <ChapterKey>[];
+  int imageCount = 2;
+  void Function()? onLoad;
+  Completer<void>? gate;
+  final cancellations = <CancellationToken>[];
   @override
   Future<Result<LoadResult<ChapterContent>>> loadChapter(
     ChapterKey key, {
@@ -53,9 +57,12 @@ class Novels implements NovelRepository {
     required CancellationToken cancellation,
   }) async {
     calls.add(key);
+    cancellations.add(cancellation);
+    onLoad?.call();
+    await gate?.future;
     return Success(
       LoadResult(
-        value: content(key.chapterId, 2),
+        value: content(key.chapterId, imageCount),
         origin: LoadOrigin.remote,
         fetchedAt: DateTime.utc(2026),
       ),
@@ -508,6 +515,169 @@ void main() {
       expect(images.calls, hasLength(6));
     },
   );
+  test(
+    'automatic uses only the confirmed successor and its first four images; the same manual target completes the set',
+    () async {
+      final here = content('volume1'), next = key('translation2');
+      novels.imageCount = 7;
+      await engine.enter(here, catalog(), successor: next);
+      await settle(engine);
+      expect(engine.state.phase, PrefetchPhase.waiting);
+      expect(engine.state.target, next);
+      expect(novels.calls, isEmpty);
+      await engine.enter(here, catalog(), successor: next, autoReady: true);
+      await settle(engine);
+      expect(images.calls, [for (var i = 0; i < 4; i++) 'translation2-$i']);
+      expect(engine.state.mode, PrefetchMode.automatic);
+      await engine.select(next);
+      await settle(engine);
+      expect(engine.state.mode, PrefetchMode.manual);
+      expect(images.calls, [for (var i = 0; i < 7; i++) 'translation2-$i']);
+      expect(novels.calls, [next]);
+      expect(
+        await users.customSelect('SELECT * FROM reading_progress').get(),
+        isEmpty,
+      );
+      expect(
+        await users.customSelect('SELECT * FROM prefetch_choices').get(),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'successor text takes priority over distant images, followed by the current article and then the preview',
+    () async {
+      int? startedAt;
+      novels.onLoad = () => startedAt = images.calls.length;
+      await engine.enter(
+        content('volume1', 10),
+        catalog(),
+        successor: key('translation2'),
+        autoReady: true,
+      );
+      await settle(engine);
+      expect(startedAt, 4);
+      expect(images.calls, [
+        for (var i = 0; i < 10; i++) 'volume1-$i',
+        'translation2-0',
+        'translation2-1',
+      ]);
+    },
+  );
+
+  test(
+    'opt-out survives reopening and applies only to its source; automatic follows refreshed order',
+    () async {
+      await LocalLibraryRepository(users).putBookshelf(
+        BookshelfEntry(
+          snapshot: NovelSummary(key: book, title: 'Owned'),
+          addedAt: DateTime.utc(2026),
+        ),
+        cancellation: CancellationSource().token,
+      );
+      final here = content('volume1'), next = key('translation2');
+      await engine.enter(here, catalog(), successor: next);
+      await settle(engine);
+      expect(await engine.select(null), isA<Success>());
+      await settle(engine);
+      engine.leave();
+      await engine.enter(here, catalog(), successor: next, autoReady: true);
+      await settle(engine);
+      expect(engine.state.mode, PrefetchMode.disabled);
+      expect(novels.calls, isEmpty);
+      await engine.enter(
+        content('translation2'),
+        catalog(),
+        successor: key('special'),
+        autoReady: true,
+      );
+      await settle(engine);
+      expect(novels.calls, [key('special')]);
+      await engine.enter(here, catalog(), successor: next, autoReady: true);
+      await settle(engine);
+      await engine.useAutomatic();
+      await settle(engine);
+      expect(engine.state.target, next);
+      expect(
+        await users.customSelect('SELECT * FROM prefetch_choices').get(),
+        isEmpty,
+      );
+      await engine.enter(
+        here,
+        catalog(['volume1', 'volume3']),
+        successor: key('volume3'),
+        autoReady: true,
+      );
+      await settle(engine);
+      expect(novels.calls, [key('special'), next, key('volume3')]);
+      await engine.enter(here, catalog(['volume1']), autoReady: true);
+      await settle(engine);
+      expect(engine.state.target, isNull);
+    },
+  );
+
+  test(
+    'an obsolete automatic response cannot supply images for the new manual choice',
+    () async {
+      final started = Completer<void>();
+      novels.gate = Completer<void>();
+      novels.onLoad = () => started.complete();
+      await engine.enter(
+        content('volume1'),
+        catalog(),
+        successor: key('translation2'),
+        autoReady: true,
+      );
+      await started.future;
+      novels.onLoad = null;
+      await engine.select(key('special'));
+      expect(novels.cancellations.first.isCancelled, isTrue);
+      novels.gate!.complete();
+      await settle(engine);
+      expect(images.calls, ['special-0', 'special-1']);
+      expect(engine.state.target, key('special'));
+    },
+  );
+
+  test(
+    'pausing and disabling prevent automatic work; an upgrade notice is acknowledged once',
+    () async {
+      await users.customStatement(
+        'INSERT INTO prefetch_settings VALUES(1,1,1,1)',
+      );
+      final here = content('volume1');
+      await engine.enter(here, catalog(), successor: key('translation2'));
+      await settle(engine);
+      expect(engine.state.noticePending, isTrue);
+      await engine.acknowledgeNotice();
+      engine.pause();
+      await engine.enter(
+        here,
+        catalog(),
+        successor: key('translation2'),
+        autoReady: true,
+      );
+      await engine.configure(current: true, next: false);
+      engine.resume();
+      await settle(engine);
+      engine.leave();
+      await engine.enter(
+        here,
+        catalog(),
+        successor: key('translation2'),
+        autoReady: true,
+      );
+      await settle(engine);
+      expect(engine.state.noticePending, isFalse);
+      expect(engine.state.nextEnabled, isFalse);
+      expect(novels.calls, isEmpty);
+      await engine.configure(current: true, next: true);
+      await settle(engine);
+      expect(novels.calls, [key('translation2')]);
+    },
+  );
+
   test('disabled current and next persist and never request images', () async {
     await engine.configure(current: false, next: false);
     await engine.enter(content('volume1', 6), catalog());

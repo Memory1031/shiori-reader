@@ -296,9 +296,55 @@ class Engine implements ReadingPrefetch {
 
   @override
   Stream<PrefetchState> get changes => _changes.stream;
+  final ready = <ChapterKey>[];
   @override
-  Future<void> enter(ChapterContent content, Catalog? catalog) async =>
-      enters++;
+  Future<void> enter(
+    ChapterContent content,
+    Catalog? catalog, {
+    ChapterKey? successor,
+    bool autoReady = false,
+  }) async {
+    enters++;
+    if (autoReady && successor != null) ready.add(successor);
+    emit(
+      PrefetchState(
+        phase: state.phase,
+        successor: successor,
+        mode: state.mode,
+        target: state.mode == PrefetchMode.automatic ? successor : state.target,
+        currentEnabled: state.currentEnabled,
+        nextEnabled: state.nextEnabled,
+        noticePending: state.noticePending,
+      ),
+    );
+  }
+
+  @override
+  Future<void> acknowledgeNotice() async {
+    emit(
+      PrefetchState(
+        phase: state.phase,
+        mode: state.mode,
+        target: state.target,
+        successor: state.successor,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<void>> useAutomatic() async {
+    emit(
+      PrefetchState(
+        phase: state.phase,
+        successor: state.successor,
+        target: state.successor,
+        currentEnabled: state.currentEnabled,
+        nextEnabled: state.nextEnabled,
+      ),
+    );
+    return const Success(null);
+  }
+
   @override
   void position(int blockIndex) {}
   @override
@@ -318,6 +364,8 @@ class Engine implements ReadingPrefetch {
         currentEnabled: state.currentEnabled,
         nextEnabled: state.nextEnabled,
         target: target,
+        successor: state.successor,
+        mode: target == null ? PrefetchMode.disabled : PrefetchMode.manual,
       ),
     );
     return const Success(null);
@@ -334,6 +382,8 @@ class Engine implements ReadingPrefetch {
         currentEnabled: current,
         nextEnabled: next,
         target: state.target,
+        successor: state.successor,
+        mode: state.mode,
       ),
     );
     return const Success(null);
@@ -1123,7 +1173,10 @@ void main() {
       await online.openPrefetch();
       expect(find.byType(BottomSheet), findsNothing);
       expect(inPanel(find.byType(PrefetchPanel)), findsOneWidget);
-      expect(inPanel(find.text('Images in this article')), findsOneWidget);
+      expect(
+        inPanel(find.text('Images in this chapter and the next chapter')),
+        findsOneWidget,
+      );
 
       expect(inPanel(find.text('Resume')), findsNothing);
       // Live state, while the panel stays open.
@@ -1135,7 +1188,7 @@ void main() {
       await tester.tap(inPanel(find.text('Resume')));
       await tester.pumpAndSettle();
       expect(engine.resumes, 1);
-      expect(inPanel(find.text('Images in this article')), findsOneWidget);
+      expect(inPanel(find.text('Images in this chapter')), findsOneWidget);
 
       engine.emit(
         const PrefetchState(phase: PrefetchPhase.partial, failures: 3),
@@ -1220,12 +1273,14 @@ void main() {
         engine.failSelection = true;
         await tester.tap(option);
         await tester.pumpAndSettle();
-        expect(engine.state.target, isNull);
+        expect(engine.state.target, next.key);
+        expect(engine.state.mode, PrefetchMode.automatic);
         expect(option, findsOneWidget);
         engine.failSelection = false;
         await tester.tap(option);
         await tester.pumpAndSettle();
         expect(engine.state.target, next.key);
+        expect(engine.state.mode, PrefetchMode.manual);
         expect(
           find.descendant(of: target, matching: find.text(next.title)),
           findsOneWidget,
@@ -1249,11 +1304,35 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(find.text('No next article'));
+        await tester.tap(find.byKey(const ValueKey('prefetch-none')));
         await tester.pumpAndSettle();
         expect(engine.state.target, isNull);
         expect(engine.choices, [next.key, next.key, null]);
+        expect(engine.state.mode, PrefetchMode.disabled);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('prefetch-auto')));
+        await tester.pumpAndSettle();
+        expect(engine.state.mode, PrefetchMode.automatic);
+        expect(engine.state.target, next.key);
         expect(ModalRoute.of(tester.element(sheet)), same(route));
+        await online.close();
+      },
+      variant: windows,
+    );
+
+    testWidgets(
+      'the upgrade notice can turn off next-article traffic while leaving current images enabled',
+      (tester) async {
+        final online = Online(tester);
+        final engine = online.cache.engine;
+        engine.state = const PrefetchState(noticePending: true);
+        await online.pump();
+        expect(engine.state.noticePending, isFalse);
+        await tester.tap(find.text('Turn off'));
+        await tester.pumpAndSettle();
+        expect(engine.state.nextEnabled, isFalse);
+        expect(engine.state.currentEnabled, isTrue);
         await online.close();
       },
       variant: windows,

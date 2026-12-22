@@ -951,19 +951,24 @@ void main() {
   test('v2 migration retains shelf and prefetch settings', () async {
     await store.close();
     await db.close();
-    final sql = File('lib/data/local/database/users.drift')
-        .readAsStringSync()
-        .replaceAll(' book_progress TEXT,', '')
-        .replaceAll(
-          ' removal_generation INTEGER NOT NULL DEFAULT 0 CHECK(removal_generation >= 0),',
-          '',
-        )
-        .split('CREATE TABLE local_books')
-        .first;
+    final snapshot =
+        jsonDecode(
+              File(
+                'lib/data/local/database/schemas/user/drift_schema_v2.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
     final old = UserDatabase(
       NativeDatabase.memory(
         setup: (raw) {
-          raw.execute(sql);
+          for (final entity in snapshot['fixed_sql'] as List) {
+            raw.execute(
+              (entity['sql'] as List).singleWhere(
+                    (s) => s['dialect'] == 'sqlite',
+                  )['sql']
+                  as String,
+            );
+          }
           raw.execute("INSERT INTO bookshelf VALUES('s','n','keep',1,1)");
           raw.execute('INSERT INTO prefetch_settings VALUES(1,1,0)');
           raw.execute('PRAGMA user_version=2');

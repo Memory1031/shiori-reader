@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
@@ -105,7 +106,9 @@ class CatalogView extends StatefulWidget {
 
   /// Optional choice rows reuse the volume folds and lazy viewport without
   /// applying the navigation list's optimistic selection.
-  final Widget Function(Chapter chapter, VoidCallback select)? chapterBuilder;
+  /// The next chapter is null at the end of a volume.
+  final Widget Function(Chapter chapter, Chapter? next, VoidCallback select)?
+  chapterBuilder;
   final ChapterKey? current;
   final ValueChanged<ChapterKey> onSelect;
   @override
@@ -179,6 +182,8 @@ class _CatalogViewState extends State<CatalogView>
                 ? 0
                 : afterVolume
                 ? ShioriSpace.small
+                : widget.chapterBuilder != null
+                ? ShioriSpace.medium * 2
                 : ShioriSpace.item,
             bottom: collapsed ? 0 : ShioriSpace.small - BookListItem.gap,
           ),
@@ -232,12 +237,16 @@ class _CatalogViewState extends State<CatalogView>
         );
       }
       final chapter = row as Chapter;
+      final nextRow = index + 1 < rows.length ? rows[index + 1] : null;
       if (widget.chapterBuilder case final build?) {
-        return build(chapter, () => widget.onSelect(chapter.key));
+        return build(
+          chapter,
+          nextRow is Chapter ? nextRow : null,
+          () => widget.onSelect(chapter.key),
+        );
       }
       final activeKey = _selected ?? widget.current;
       final selected = chapter.key == activeKey;
-      final nextRow = index + 1 < rows.length ? rows[index + 1] : null;
       void select() {
         setState(() => _selected = chapter.key);
         widget.onSelect(chapter.key);
@@ -383,6 +392,12 @@ class _CatalogViewState extends State<CatalogView>
           keepScrollOffset: browsing == null,
         ),
       );
+      if (widget.chapterBuilder != null && restored == null && anchor > 0) {
+        final scroll = catalogScroll!;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _alignChoices(scroll),
+        );
+      }
       _locating = false;
     }
     final trackCurrent = widget.inReader && widget.chapterBuilder == null;
@@ -411,5 +426,40 @@ class _CatalogViewState extends State<CatalogView>
       row: buildRow,
       padding: const EdgeInsets.only(bottom: 4),
     );
+  }
+
+  // The picker opens around its target. Snap the top to the nearest laid-out
+  // row boundary without pushing the target below the viewport.
+  void _alignChoices(ScrollController scroll) {
+    if (!mounted || scroll != catalogScroll || !scroll.hasClients) return;
+    final before = precedingRows, after = followingRows;
+    final following = after is RenderSliverPadding ? after.child : after;
+    if (before is! RenderSliverMultiBoxAdaptor ||
+        following is! RenderSliverMultiBoxAdaptor) {
+      return;
+    }
+    final target = following.firstChild;
+    if (target == null) return;
+    final position = scroll.position;
+    final space = position.viewportDimension - target.size.height;
+    var best = 0.0;
+    for (
+      var row = before.firstChild;
+      row != null;
+      row = before.childAfter(row)
+    ) {
+      final offset = RenderAbstractViewport.of(
+        row,
+      ).getOffsetToReveal(row, 0).offset;
+      if (-offset > space) break;
+      if ((offset - position.pixels).abs() < (best - position.pixels).abs()) {
+        best = offset;
+      }
+    }
+    final aligned = best.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (aligned != position.pixels) scroll.jumpTo(aligned);
   }
 }

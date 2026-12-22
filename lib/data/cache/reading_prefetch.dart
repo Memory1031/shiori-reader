@@ -6,8 +6,8 @@ import '../local/database/user_database.dart';
 import '../network/background_work.dart';
 import 'cache_policy.dart';
 
-/// One reader and one explicitly chosen successor. Never derives relationships
-/// from ordinals and never writes progress or opens another reading route.
+/// One active article and at most one successor. Only a confirmed reader
+/// supplies an automatic destination; downloaded content never advances it.
 class LocalReadingPrefetch implements ReadingPrefetch {
   LocalReadingPrefetch({
     required this.users,
@@ -46,7 +46,26 @@ class LocalReadingPrefetch implements ReadingPrefetch {
   Stream<PrefetchState> get changes => _events.stream;
   ChapterContent? _content, _next;
   Catalog? _catalog;
-  ChapterKey? _target;
+  ChapterKey? _successor, _manual;
+  PrefetchMode _mode = PrefetchMode.automatic;
+  bool _autoReady = false, _noticePending = false, _textFailed = false;
+  ChapterKey? get _target => switch (_mode) {
+    PrefetchMode.automatic => _successor,
+    PrefetchMode.manual => _manual,
+    PrefetchMode.disabled => null,
+  };
+  bool get _waiting =>
+      _nextEnabled &&
+      _mode == PrefetchMode.automatic &&
+      _successor != null &&
+      !_autoReady;
+
+  void _retireTarget() {
+    _cancel?.cancel();
+    _next = null;
+    _textFailed = false;
+  }
+
   int _epoch = 0, _block = 0, _failures = 0;
   // Request order is separate so repeated chapter notifications keep work alive.
   int _enterEpoch = 0;
@@ -66,7 +85,6 @@ class LocalReadingPrefetch implements ReadingPrefetch {
       _closed = false,
       _loading = false;
   final _attempted = <MediaRef>{};
-  final _texts = <ChapterKey>{};
   final _near = <MediaRef, MediaLease>{};
   CancellationSource? _cancel;
   Future<void>? _running;
@@ -74,6 +92,9 @@ class LocalReadingPrefetch implements ReadingPrefetch {
     if (_closed) return;
     _state = PrefetchState(
       phase: phase,
+      mode: _mode,
+      successor: _successor,
+      noticePending: _noticePending,
       target: _target,
       currentEnabled: _currentEnabled,
       nextEnabled: _nextEnabled,
@@ -93,8 +114,19 @@ class LocalReadingPrefetch implements ReadingPrefetch {
       (_catalog?.flatChapters.any((c) => c.key == key) ?? false);
 
   @override
-  Future<void> enter(ChapterContent content, Catalog? catalog) async {
+  Future<void> enter(
+    ChapterContent content,
+    Catalog? catalog, {
+    ChapterKey? successor,
+    bool autoReady = false,
+  }) async {
     if (_closed) return;
+    if (_content?.key != content.key ||
+        _content?.contentRevision != content.contentRevision) {
+      _cancel?.cancel();
+      _block = 0;
+      _releaseFar(all: true);
+    }
     final requestEpoch = ++_enterEpoch;
     _enteringBook = content.key.novelKey;
     final int bookGeneration;
@@ -113,24 +145,29 @@ class LocalReadingPrefetch implements ReadingPrefetch {
     }
     if (_closed || requestEpoch != _enterEpoch) return;
     _enteringBook = null;
-    if (_bookEpoch == bookGeneration &&
+    final same =
+        _bookEpoch == bookGeneration &&
         _content?.key == content.key &&
-        _content?.contentRevision == content.contentRevision) {
-      _catalog = catalog;
-      if (_target != null && catalog != null && !_valid(_target!)) {
-        await select(null);
+        _content?.contentRevision == content.contentRevision;
+    final oldTarget = _target;
+    _catalog = catalog;
+    _content = content;
+    _successor = successor != null && _valid(successor) ? successor : null;
+    _autoReady = autoReady;
+    if (same) {
+      if (_manual != null && catalog != null && !_valid(_manual!)) {
+        await useAutomatic();
+        return;
       }
+      if (_target != oldTarget) _retireTarget();
       _start();
       return;
     }
-    _cancel?.cancel();
+    _retireTarget();
     final epoch = ++_epoch;
-    _content = content;
     _bookEpoch = bookGeneration;
-    _catalog = catalog;
-    _next = null;
-    _target = null;
-    _block = 0;
+    _mode = PrefetchMode.automatic;
+    _manual = null;
     _loading = true;
     try {
       final settings = await users
@@ -144,18 +181,34 @@ class LocalReadingPrefetch implements ReadingPrefetch {
           .getSingleOrNull();
       if (_closed || epoch != _epoch) return;
       final bookCurrent = await _bookCurrent();
-      if (_closed || epoch != _epoch || !bookCurrent) return;
+      if (_closed || epoch != _epoch) return;
+      if (!bookCurrent) {
+        leave();
+        return;
+      }
       _currentEnabled = settings?.read<int>('current_enabled') != 0;
       _nextEnabled = settings?.read<int>('next_enabled') != 0;
+      _noticePending = settings?.read<int>('auto_notice_pending') == 1;
       if (choice != null) {
-        final key = ChapterKey(
-          novelKey: content.key.novelKey,
-          chapterId: choice.read<String>('target_id'),
-        );
-        if (catalog == null || _valid(key)) _target = key;
+        final id = choice.readNullable<String>('target_id');
+        if (id == null) {
+          _mode = PrefetchMode.disabled;
+        } else {
+          final key = ChapterKey(novelKey: content.key.novelKey, chapterId: id);
+          if (_catalog == null || _valid(key)) {
+            _mode = PrefetchMode.manual;
+            _manual = key;
+          } else {
+            await useAutomatic();
+          }
+        }
       }
     } catch (_) {
-      if (!_closed && epoch == _epoch) _failures++;
+      if (!_closed && epoch == _epoch) {
+        // Never start automatic traffic with unread preferences.
+        _currentEnabled = _nextEnabled = false;
+        _failures++;
+      }
     } finally {
       if (epoch == _epoch) {
         _loading = false;
@@ -171,7 +224,7 @@ class LocalReadingPrefetch implements ReadingPrefetch {
   }
 
   Set<MediaRef> _nearby() =>
-      _content == null ? {} : _ordered(_content!, _block).take(5).toSet();
+      _content == null ? {} : _ordered(_content!, _block).nearby.toSet();
   void _releaseFar({bool all = false}) {
     final keep = all ? <MediaRef>{} : _nearby();
     for (final key in _near.keys.toList()) {
@@ -180,7 +233,15 @@ class LocalReadingPrefetch implements ReadingPrefetch {
   }
 
   @override
-  Future<Result<void>> select(ChapterKey? target) async {
+  Future<Result<void>> select(ChapterKey? target) => _choose(
+    target == null ? PrefetchMode.disabled : PrefetchMode.manual,
+    target,
+  );
+
+  @override
+  Future<Result<void>> useAutomatic() => _choose(PrefetchMode.automatic, null);
+
+  Future<Result<void>> _choose(PrefetchMode mode, ChapterKey? target) async {
     final content = _content;
     if (content == null || target != null && !_valid(target)) {
       return Failure(
@@ -200,7 +261,7 @@ class LocalReadingPrefetch implements ReadingPrefetch {
           Variable(content.key.novelKey.sourceId.value),
           Variable(content.key.novelKey.novelId),
         ];
-        if (target == null) {
+        if (mode == PrefetchMode.automatic) {
           await users.customUpdate(
             'DELETE FROM prefetch_choices WHERE source_id=? AND novel_id=? AND chapter_id=?',
             variables: _identity(content.key),
@@ -214,7 +275,7 @@ class LocalReadingPrefetch implements ReadingPrefetch {
             'ON CONFLICT(source_id,novel_id,chapter_id) DO UPDATE SET target_id=excluded.target_id',
             variables: [
               ..._identity(content.key),
-              Variable(target.chapterId),
+              Variable<String>(target?.chapterId),
               ...identity,
               ...identity,
             ],
@@ -226,10 +287,17 @@ class LocalReadingPrefetch implements ReadingPrefetch {
         }
       });
       if (epoch == _epoch && !_closed) {
-        _cancel?.cancel();
-        _target = target;
-        _next = null;
+        final previous = _target;
+        _mode = mode;
+        _manual = target;
+        if (_target != previous) {
+          _retireTarget();
+        } else if (mode == PrefetchMode.automatic) {
+          // Stop a manual image tail without re-fetching the same text.
+          _cancel?.cancel();
+        }
         _start();
+        if (_running != null) _emit(_state.phase);
       }
       return const Success(null);
     } catch (_) {
@@ -243,13 +311,27 @@ class LocalReadingPrefetch implements ReadingPrefetch {
   }
 
   @override
+  Future<void> acknowledgeNotice() async {
+    if (!_noticePending || _closed) return;
+    _noticePending = false;
+    _emit(_state.phase);
+    try {
+      await users.customStatement(
+        'UPDATE prefetch_settings SET auto_notice_pending=0 WHERE id=1',
+      );
+    } catch (_) {
+      // A failed acknowledgement can show the notice on the next launch.
+    }
+  }
+
+  @override
   Future<Result<void>> configure({
     required bool current,
     required bool next,
   }) async {
     try {
       await users.customStatement(
-        'INSERT INTO prefetch_settings VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET current_enabled=excluded.current_enabled,next_enabled=excluded.next_enabled',
+        'INSERT INTO prefetch_settings(id,current_enabled,next_enabled) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET current_enabled=excluded.current_enabled,next_enabled=excluded.next_enabled',
         [current ? 1 : 0, next ? 1 : 0],
       );
       _currentEnabled = current;
@@ -279,7 +361,7 @@ class LocalReadingPrefetch implements ReadingPrefetch {
   void resume() {
     budget.reset();
     _attempted.clear();
-    _texts.clear();
+    _textFailed = false;
     _failures = 0;
     _paused = false;
     _start();
@@ -303,14 +385,17 @@ class LocalReadingPrefetch implements ReadingPrefetch {
     _enteringBook = null;
     _epoch++;
     _content = null;
-    _next = null;
-    _cancel?.cancel();
+    _retireTarget();
+    _manual = _successor = null;
+    _mode = PrefetchMode.automatic;
     _releaseFar(all: true);
     _emit(PrefetchPhase.idle);
   }
 
   void _start() {
-    if (_closed || _loading || _content == null) return;
+    if (_closed || _loading || _enteringBook != null || _content == null) {
+      return;
+    }
     if (_paused || !_active) {
       _emit(PrefetchPhase.paused);
       return;
@@ -326,18 +411,19 @@ class LocalReadingPrefetch implements ReadingPrefetch {
     });
   }
 
-  List<MediaRef> _ordered(ChapterContent content, int block) {
+  ({Iterable<MediaRef> nearby, Iterable<MediaRef> rest}) _ordered(
+    ChapterContent content,
+    int block,
+  ) {
     final before = <MediaRef>[], after = <MediaRef>[];
     for (var i = 0; i < content.blocks.length; i++) {
       final item = content.blocks[i];
       (i < block ? before : after).addAll(item.mediaRefs);
     }
-    return [
-      ...after.take(4),
-      ...before.reversed.take(1),
-      ...after.skip(4),
-      ...before.reversed.skip(1),
-    ];
+    return (
+      nearby: after.take(4).followedBy(before.reversed.take(1)),
+      rest: after.skip(4).followedBy(before.reversed.skip(1)),
+    );
   }
 
   bool _stopFailure(AppFailure failure) => {
@@ -353,46 +439,58 @@ class LocalReadingPrefetch implements ReadingPrefetch {
           _emit(PrefetchPhase.budget);
           return;
         }
-        final refs = _currentEnabled
-            ? _ordered(_content!, _block)
-            : <MediaRef>[];
-        MediaRef? ref = refs.where((r) => !_attempted.contains(r)).firstOrNull;
+        final refs = _currentEnabled ? _ordered(_content!, _block) : null;
+        MediaRef? pending(Iterable<MediaRef> items) =>
+            items.where((r) => !_attempted.contains(r)).firstOrNull;
+        // Prioritize nearby illustrations, then the text a forward turn needs.
+        MediaRef? ref = refs == null ? null : pending(refs.nearby);
+        final target = _nextEnabled && !_waiting ? _target : null;
         if (ref == null &&
-            _nextEnabled &&
-            _target != null &&
-            _valid(_target!)) {
-          final target = _target!;
-          if (_next == null && _texts.add(target)) {
-            final result = await BackgroundWork(budget).run(
-              () => novels.loadChapter(
-                target,
-                mode: ReadMode.cacheFirst,
-                cancellation: cancel.token,
-              ),
-            );
-            if (cancel.token.isCancelled || epoch != _epoch) return;
-            if (result case Success(:final value)) {
-              _next = value.value;
-            } else if (result case Failure(:final failure)) {
-              _failures++;
-              if (_stopFailure(failure)) {
-                pause();
-                return;
-              }
+            target != null &&
+            _next == null &&
+            !_textFailed &&
+            _valid(target)) {
+          final result = await BackgroundWork(budget).run(
+            () => novels.loadChapter(
+              target,
+              mode: ReadMode.cacheFirst,
+              cancellation: cancel.token,
+            ),
+          );
+          if (cancel.token.isCancelled || epoch != _epoch) return;
+          if (result case Success(:final value)) {
+            _next = value.value;
+          } else if (result case Failure(:final failure)) {
+            _textFailed = true;
+            _failures++;
+            if (_stopFailure(failure)) {
+              pause();
+              return;
             }
           }
-          if (_next != null) {
-            ref = _ordered(
-              _next!,
-              0,
-            ).where((r) => !_attempted.contains(r)).firstOrNull;
-          }
+          continue;
+        }
+        if (refs != null) ref ??= pending(refs.rest);
+        if (ref == null && target != null && _next?.key == target) {
+          final illustrations = _next!.blocks.expand(
+            (block) => block.mediaRefs,
+          );
+          ref = pending(
+            _mode == PrefetchMode.automatic
+                ? illustrations.take(4)
+                : illustrations,
+          );
         }
         if (ref == null) {
-          _emit(_failures > 0 ? PrefetchPhase.partial : PrefetchPhase.complete);
+          _emit(
+            _waiting
+                ? PrefetchPhase.waiting
+                : _failures > 0
+                ? PrefetchPhase.partial
+                : PrefetchPhase.complete,
+          );
           return;
         }
-        _attempted.add(ref);
         final result = await BackgroundWork(budget).run(
           () => images.load(
             ref!,
@@ -400,6 +498,11 @@ class LocalReadingPrefetch implements ReadingPrefetch {
             cancellation: cancel.token,
           ),
         );
+        if (cancel.token.isCancelled || epoch != _epoch) {
+          if (result case Success(:final value)) await value.value.close();
+          return;
+        }
+        _attempted.add(ref);
         if (result case Success(:final value)) {
           if (value.value.persistence != MediaPersistence.persistedLocal) {
             _failures++;
@@ -407,9 +510,7 @@ class LocalReadingPrefetch implements ReadingPrefetch {
             pause();
             return;
           }
-          if (!cancel.token.isCancelled &&
-              epoch == _epoch &&
-              _nearby().contains(ref)) {
+          if (_nearby().contains(ref)) {
             await _near.remove(ref)?.close();
             _near[ref] = value.value;
           } else {
@@ -425,6 +526,7 @@ class LocalReadingPrefetch implements ReadingPrefetch {
         }
       }
     } catch (_) {
+      if (cancel.token.isCancelled || epoch != _epoch) return;
       _failures++;
       _emit(PrefetchPhase.partial);
     }

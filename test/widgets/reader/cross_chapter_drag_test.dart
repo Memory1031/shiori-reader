@@ -193,13 +193,22 @@ class Images implements ImageRepository {
 }
 
 class Prefetch implements ReadingPrefetch {
+  @override
+  PrefetchState get state => const PrefetchState();
   final positions = <int>[];
+  final ready = <(ChapterKey, ChapterKey)>{};
   final entries = <ChapterKey>[];
   @override
   void position(int blockIndex) => positions.add(blockIndex);
   @override
-  Future<void> enter(ChapterContent content, Catalog? catalog) async {
+  Future<void> enter(
+    ChapterContent content,
+    Catalog? catalog, {
+    ChapterKey? successor,
+    bool autoReady = false,
+  }) async {
     entries.add(content.key);
+    if (autoReady && successor != null) ready.add((content.key, successor));
   }
 
   @override
@@ -455,6 +464,66 @@ void main() {
       },
     );
   }
+  for (final nearEnd in [true, false]) {
+    testWidgets(
+      'automatic prefetch waits for stable reading unless a confirmed position is near the end: $nearEnd',
+      (tester) async {
+        final h = Harness();
+        final here = h.key(0);
+        final body = h.repository.contents[here] = ChapterContent(
+          key: here,
+          title: 'Long article',
+          blocks: [
+            for (var i = 0; i < 40; i++)
+              ParagraphBlock(text: 'Section $i ${"paragraph " * 60}'),
+          ],
+        );
+        await h.open(tester);
+        expect(h.cache.prefetch.ready, isEmpty);
+        await tester.pump(const Duration(seconds: 1));
+        if (nearEnd) {
+          active(tester).viewportController!.restore(
+            ReaderPosition(
+              contentRevision: body.contentRevision,
+              blockKey: body.blocks[36].blockKey,
+              blockIndex: 36,
+              blockFraction: 0,
+              chapterFraction: .9,
+            ),
+          );
+          await tester.pumpAndSettle();
+        } else {
+          expect(h.cache.prefetch.ready, isEmpty);
+          await tester.pump(const Duration(seconds: 2));
+        }
+        expect(h.cache.prefetch.ready, {(here, h.key(1))});
+        expect(h.library.sessions, 1);
+        await h.close(tester);
+      },
+    );
+  }
+  testWidgets(
+    'a quick switch cancels the previous wait and only the committed one-page article is eligible',
+    (tester) async {
+      final h = Harness();
+      h.repository.contents[h.key(0)] = ChapterContent(
+        key: h.key(0),
+        title: 'Opening',
+        blocks: [
+          for (var i = 0; i < 30; i++)
+            ParagraphBlock(text: 'Page $i ${"page " * 60}'),
+        ],
+      );
+      await h.open(tester);
+      active(tester).actions.nextChapter!();
+      await tester.pumpAndSettle();
+      expect(active(tester).content.key, h.key(1));
+      expect(h.cache.prefetch.ready, {(h.key(1), h.key(2))});
+      await tester.pump(const Duration(seconds: 4));
+      expect(h.cache.prefetch.ready, {(h.key(1), h.key(2))});
+      await h.close(tester);
+    },
+  );
   testWidgets(
     'passive ready is inert, cache only, bounded, and discrete input reuses it',
     (tester) async {

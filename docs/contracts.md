@@ -119,7 +119,7 @@ LocalNavigationRepository 返回嵌套目录与 ChapterKey / 可选 blockKey。�
 
 正文结果包含章节／块身份、原文码点范围及 `before/match/after` 摘要；脚注独立携带来源引用和注释内部范围，不将注释位置冒充正文 offset。结果绑定会话存活期间的书籍发布身份。使用结果前须调用 `validate` 复验发布信息及 manifest 元数据；删除、手动维护或自动发布均退役旧快照，包括语义 revision 不变的重新发布，失效返回 `cache/invalidContent`。字体重排不影响此身份。关闭会话或取消查询须等待 worker 退出和回复端口释放；取消结束等待中的 Future，关闭后不再保有搜索正文与续扫状态。
 
-CacheManagement 提供 inspect、按书 / 全部 clear 和可释放 pin；ReadingPrefetch 提供目标选择、开关、暂停 / 恢复与生命周期通知。预取不创建阅读进度。ImageRepository 持久化失败可返回 memoryOnly + persistenceFailure，清理不破坏活动 lease，但阻止旧响应回填。
+CacheManagement 提供 inspect、按书 / 全部 clear 和可释放 pin；ReadingPrefetch 由阅读器传入实际下一章和自动预取就绪状态；支持自动、手动指定和本章禁用，以及全局开关、暂停 / 恢复和生命周期通知。预取不创建阅读进度。ImageRepository 持久化失败可返回 memoryOnly + persistenceFailure，清理不破坏活动 lease，但阻止旧响应回填。
 
 应用根先关闭预取，再关闭媒体 / 小说仓库与调度器，最后关闭数据库。ReaderPreferences 读取或更新时将旧 scroll 归一化为 paged，保留排版；读取不为了模式迁移主动覆盖存储。详见[阅读器](reader.md)、[缓存](architecture.md)与[数据库](architecture.md)。
 

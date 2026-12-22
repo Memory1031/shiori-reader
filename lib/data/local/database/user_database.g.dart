@@ -1868,10 +1868,10 @@ class PrefetchChoices extends Table
   late final GeneratedColumn<String> targetId = GeneratedColumn<String>(
     'target_id',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
+    requiredDuringInsert: false,
+    $customConstraints: '',
   );
   @override
   List<GeneratedColumn> get $columns => [
@@ -1921,8 +1921,6 @@ class PrefetchChoices extends Table
         _targetIdMeta,
         targetId.isAcceptableOrUnknown(data['target_id']!, _targetIdMeta),
       );
-    } else if (isInserting) {
-      context.missing(_targetIdMeta);
     }
     return context;
   }
@@ -1948,7 +1946,7 @@ class PrefetchChoices extends Table
       targetId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}target_id'],
-      )!,
+      ),
     );
   }
 
@@ -1969,12 +1967,12 @@ class PrefetchChoice extends DataClass implements Insertable<PrefetchChoice> {
   final String sourceId;
   final String novelId;
   final String chapterId;
-  final String targetId;
+  final String? targetId;
   const PrefetchChoice({
     required this.sourceId,
     required this.novelId,
     required this.chapterId,
-    required this.targetId,
+    this.targetId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1982,7 +1980,9 @@ class PrefetchChoice extends DataClass implements Insertable<PrefetchChoice> {
     map['source_id'] = Variable<String>(sourceId);
     map['novel_id'] = Variable<String>(novelId);
     map['chapter_id'] = Variable<String>(chapterId);
-    map['target_id'] = Variable<String>(targetId);
+    if (!nullToAbsent || targetId != null) {
+      map['target_id'] = Variable<String>(targetId);
+    }
     return map;
   }
 
@@ -1991,7 +1991,9 @@ class PrefetchChoice extends DataClass implements Insertable<PrefetchChoice> {
       sourceId: Value(sourceId),
       novelId: Value(novelId),
       chapterId: Value(chapterId),
-      targetId: Value(targetId),
+      targetId: targetId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetId),
     );
   }
 
@@ -2004,7 +2006,7 @@ class PrefetchChoice extends DataClass implements Insertable<PrefetchChoice> {
       sourceId: serializer.fromJson<String>(json['source_id']),
       novelId: serializer.fromJson<String>(json['novel_id']),
       chapterId: serializer.fromJson<String>(json['chapter_id']),
-      targetId: serializer.fromJson<String>(json['target_id']),
+      targetId: serializer.fromJson<String?>(json['target_id']),
     );
   }
   @override
@@ -2014,7 +2016,7 @@ class PrefetchChoice extends DataClass implements Insertable<PrefetchChoice> {
       'source_id': serializer.toJson<String>(sourceId),
       'novel_id': serializer.toJson<String>(novelId),
       'chapter_id': serializer.toJson<String>(chapterId),
-      'target_id': serializer.toJson<String>(targetId),
+      'target_id': serializer.toJson<String?>(targetId),
     };
   }
 
@@ -2022,12 +2024,12 @@ class PrefetchChoice extends DataClass implements Insertable<PrefetchChoice> {
     String? sourceId,
     String? novelId,
     String? chapterId,
-    String? targetId,
+    Value<String?> targetId = const Value.absent(),
   }) => PrefetchChoice(
     sourceId: sourceId ?? this.sourceId,
     novelId: novelId ?? this.novelId,
     chapterId: chapterId ?? this.chapterId,
-    targetId: targetId ?? this.targetId,
+    targetId: targetId.present ? targetId.value : this.targetId,
   );
   PrefetchChoice copyWithCompanion(PrefetchChoicesCompanion data) {
     return PrefetchChoice(
@@ -2065,7 +2067,7 @@ class PrefetchChoicesCompanion extends UpdateCompanion<PrefetchChoice> {
   final Value<String> sourceId;
   final Value<String> novelId;
   final Value<String> chapterId;
-  final Value<String> targetId;
+  final Value<String?> targetId;
   final Value<int> rowid;
   const PrefetchChoicesCompanion({
     this.sourceId = const Value.absent(),
@@ -2078,12 +2080,11 @@ class PrefetchChoicesCompanion extends UpdateCompanion<PrefetchChoice> {
     required String sourceId,
     required String novelId,
     required String chapterId,
-    required String targetId,
+    this.targetId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : sourceId = Value(sourceId),
        novelId = Value(novelId),
-       chapterId = Value(chapterId),
-       targetId = Value(targetId);
+       chapterId = Value(chapterId);
   static Insertable<PrefetchChoice> custom({
     Expression<String>? sourceId,
     Expression<String>? novelId,
@@ -2104,7 +2105,7 @@ class PrefetchChoicesCompanion extends UpdateCompanion<PrefetchChoice> {
     Value<String>? sourceId,
     Value<String>? novelId,
     Value<String>? chapterId,
-    Value<String>? targetId,
+    Value<String?>? targetId,
     Value<int>? rowid,
   }) {
     return PrefetchChoicesCompanion(
@@ -2187,8 +2188,26 @@ class PrefetchSettings extends Table
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL',
   );
+  static const VerificationMeta _autoNoticePendingMeta = const VerificationMeta(
+    'autoNoticePending',
+  );
+  late final GeneratedColumn<int> autoNoticePending = GeneratedColumn<int>(
+    'auto_notice_pending',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'NOT NULL DEFAULT 0 CHECK (auto_notice_pending IN (0, 1))',
+    defaultValue: const CustomExpression('0'),
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, currentEnabled, nextEnabled];
+  List<GeneratedColumn> get $columns => [
+    id,
+    currentEnabled,
+    nextEnabled,
+    autoNoticePending,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -2226,6 +2245,15 @@ class PrefetchSettings extends Table
     } else if (isInserting) {
       context.missing(_nextEnabledMeta);
     }
+    if (data.containsKey('auto_notice_pending')) {
+      context.handle(
+        _autoNoticePendingMeta,
+        autoNoticePending.isAcceptableOrUnknown(
+          data['auto_notice_pending']!,
+          _autoNoticePendingMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2247,6 +2275,10 @@ class PrefetchSettings extends Table
         DriftSqlType.int,
         data['${effectivePrefix}next_enabled'],
       )!,
+      autoNoticePending: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}auto_notice_pending'],
+      )!,
     );
   }
 
@@ -2263,10 +2295,12 @@ class PrefetchSetting extends DataClass implements Insertable<PrefetchSetting> {
   final int id;
   final int currentEnabled;
   final int nextEnabled;
+  final int autoNoticePending;
   const PrefetchSetting({
     required this.id,
     required this.currentEnabled,
     required this.nextEnabled,
+    required this.autoNoticePending,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2274,6 +2308,7 @@ class PrefetchSetting extends DataClass implements Insertable<PrefetchSetting> {
     map['id'] = Variable<int>(id);
     map['current_enabled'] = Variable<int>(currentEnabled);
     map['next_enabled'] = Variable<int>(nextEnabled);
+    map['auto_notice_pending'] = Variable<int>(autoNoticePending);
     return map;
   }
 
@@ -2282,6 +2317,7 @@ class PrefetchSetting extends DataClass implements Insertable<PrefetchSetting> {
       id: Value(id),
       currentEnabled: Value(currentEnabled),
       nextEnabled: Value(nextEnabled),
+      autoNoticePending: Value(autoNoticePending),
     );
   }
 
@@ -2294,6 +2330,7 @@ class PrefetchSetting extends DataClass implements Insertable<PrefetchSetting> {
       id: serializer.fromJson<int>(json['id']),
       currentEnabled: serializer.fromJson<int>(json['current_enabled']),
       nextEnabled: serializer.fromJson<int>(json['next_enabled']),
+      autoNoticePending: serializer.fromJson<int>(json['auto_notice_pending']),
     );
   }
   @override
@@ -2303,15 +2340,21 @@ class PrefetchSetting extends DataClass implements Insertable<PrefetchSetting> {
       'id': serializer.toJson<int>(id),
       'current_enabled': serializer.toJson<int>(currentEnabled),
       'next_enabled': serializer.toJson<int>(nextEnabled),
+      'auto_notice_pending': serializer.toJson<int>(autoNoticePending),
     };
   }
 
-  PrefetchSetting copyWith({int? id, int? currentEnabled, int? nextEnabled}) =>
-      PrefetchSetting(
-        id: id ?? this.id,
-        currentEnabled: currentEnabled ?? this.currentEnabled,
-        nextEnabled: nextEnabled ?? this.nextEnabled,
-      );
+  PrefetchSetting copyWith({
+    int? id,
+    int? currentEnabled,
+    int? nextEnabled,
+    int? autoNoticePending,
+  }) => PrefetchSetting(
+    id: id ?? this.id,
+    currentEnabled: currentEnabled ?? this.currentEnabled,
+    nextEnabled: nextEnabled ?? this.nextEnabled,
+    autoNoticePending: autoNoticePending ?? this.autoNoticePending,
+  );
   PrefetchSetting copyWithCompanion(PrefetchSettingsCompanion data) {
     return PrefetchSetting(
       id: data.id.present ? data.id.value : this.id,
@@ -2321,6 +2364,9 @@ class PrefetchSetting extends DataClass implements Insertable<PrefetchSetting> {
       nextEnabled: data.nextEnabled.present
           ? data.nextEnabled.value
           : this.nextEnabled,
+      autoNoticePending: data.autoNoticePending.present
+          ? data.autoNoticePending.value
+          : this.autoNoticePending,
     );
   }
 
@@ -2329,46 +2375,54 @@ class PrefetchSetting extends DataClass implements Insertable<PrefetchSetting> {
     return (StringBuffer('PrefetchSetting(')
           ..write('id: $id, ')
           ..write('currentEnabled: $currentEnabled, ')
-          ..write('nextEnabled: $nextEnabled')
+          ..write('nextEnabled: $nextEnabled, ')
+          ..write('autoNoticePending: $autoNoticePending')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, currentEnabled, nextEnabled);
+  int get hashCode =>
+      Object.hash(id, currentEnabled, nextEnabled, autoNoticePending);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is PrefetchSetting &&
           other.id == this.id &&
           other.currentEnabled == this.currentEnabled &&
-          other.nextEnabled == this.nextEnabled);
+          other.nextEnabled == this.nextEnabled &&
+          other.autoNoticePending == this.autoNoticePending);
 }
 
 class PrefetchSettingsCompanion extends UpdateCompanion<PrefetchSetting> {
   final Value<int> id;
   final Value<int> currentEnabled;
   final Value<int> nextEnabled;
+  final Value<int> autoNoticePending;
   const PrefetchSettingsCompanion({
     this.id = const Value.absent(),
     this.currentEnabled = const Value.absent(),
     this.nextEnabled = const Value.absent(),
+    this.autoNoticePending = const Value.absent(),
   });
   PrefetchSettingsCompanion.insert({
     this.id = const Value.absent(),
     required int currentEnabled,
     required int nextEnabled,
+    this.autoNoticePending = const Value.absent(),
   }) : currentEnabled = Value(currentEnabled),
        nextEnabled = Value(nextEnabled);
   static Insertable<PrefetchSetting> custom({
     Expression<int>? id,
     Expression<int>? currentEnabled,
     Expression<int>? nextEnabled,
+    Expression<int>? autoNoticePending,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (currentEnabled != null) 'current_enabled': currentEnabled,
       if (nextEnabled != null) 'next_enabled': nextEnabled,
+      if (autoNoticePending != null) 'auto_notice_pending': autoNoticePending,
     });
   }
 
@@ -2376,11 +2430,13 @@ class PrefetchSettingsCompanion extends UpdateCompanion<PrefetchSetting> {
     Value<int>? id,
     Value<int>? currentEnabled,
     Value<int>? nextEnabled,
+    Value<int>? autoNoticePending,
   }) {
     return PrefetchSettingsCompanion(
       id: id ?? this.id,
       currentEnabled: currentEnabled ?? this.currentEnabled,
       nextEnabled: nextEnabled ?? this.nextEnabled,
+      autoNoticePending: autoNoticePending ?? this.autoNoticePending,
     );
   }
 
@@ -2396,6 +2452,9 @@ class PrefetchSettingsCompanion extends UpdateCompanion<PrefetchSetting> {
     if (nextEnabled.present) {
       map['next_enabled'] = Variable<int>(nextEnabled.value);
     }
+    if (autoNoticePending.present) {
+      map['auto_notice_pending'] = Variable<int>(autoNoticePending.value);
+    }
     return map;
   }
 
@@ -2404,7 +2463,8 @@ class PrefetchSettingsCompanion extends UpdateCompanion<PrefetchSetting> {
     return (StringBuffer('PrefetchSettingsCompanion(')
           ..write('id: $id, ')
           ..write('currentEnabled: $currentEnabled, ')
-          ..write('nextEnabled: $nextEnabled')
+          ..write('nextEnabled: $nextEnabled, ')
+          ..write('autoNoticePending: $autoNoticePending')
           ..write(')'))
         .toString();
   }
@@ -7271,7 +7331,7 @@ typedef $PrefetchChoicesCreateCompanionBuilder =
       required String sourceId,
       required String novelId,
       required String chapterId,
-      required String targetId,
+      Value<String?> targetId,
       Value<int> rowid,
     });
 typedef $PrefetchChoicesUpdateCompanionBuilder =
@@ -7279,7 +7339,7 @@ typedef $PrefetchChoicesUpdateCompanionBuilder =
       Value<String> sourceId,
       Value<String> novelId,
       Value<String> chapterId,
-      Value<String> targetId,
+      Value<String?> targetId,
       Value<int> rowid,
     });
 
@@ -7399,7 +7459,7 @@ class $PrefetchChoicesTableManager
                 Value<String> sourceId = const Value.absent(),
                 Value<String> novelId = const Value.absent(),
                 Value<String> chapterId = const Value.absent(),
-                Value<String> targetId = const Value.absent(),
+                Value<String?> targetId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PrefetchChoicesCompanion(
                 sourceId: sourceId,
@@ -7413,7 +7473,7 @@ class $PrefetchChoicesTableManager
                 required String sourceId,
                 required String novelId,
                 required String chapterId,
-                required String targetId,
+                Value<String?> targetId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PrefetchChoicesCompanion.insert(
                 sourceId: sourceId,
@@ -7452,12 +7512,14 @@ typedef $PrefetchSettingsCreateCompanionBuilder =
       Value<int> id,
       required int currentEnabled,
       required int nextEnabled,
+      Value<int> autoNoticePending,
     });
 typedef $PrefetchSettingsUpdateCompanionBuilder =
     PrefetchSettingsCompanion Function({
       Value<int> id,
       Value<int> currentEnabled,
       Value<int> nextEnabled,
+      Value<int> autoNoticePending,
     });
 
 class $PrefetchSettingsFilterComposer
@@ -7481,6 +7543,11 @@ class $PrefetchSettingsFilterComposer
 
   ColumnFilters<int> get nextEnabled => $composableBuilder(
     column: $table.nextEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get autoNoticePending => $composableBuilder(
+    column: $table.autoNoticePending,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -7508,6 +7575,11 @@ class $PrefetchSettingsOrderingComposer
     column: $table.nextEnabled,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get autoNoticePending => $composableBuilder(
+    column: $table.autoNoticePending,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $PrefetchSettingsAnnotationComposer
@@ -7529,6 +7601,11 @@ class $PrefetchSettingsAnnotationComposer
 
   GeneratedColumn<int> get nextEnabled => $composableBuilder(
     column: $table.nextEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get autoNoticePending => $composableBuilder(
+    column: $table.autoNoticePending,
     builder: (column) => column,
   );
 }
@@ -7567,20 +7644,24 @@ class $PrefetchSettingsTableManager
                 Value<int> id = const Value.absent(),
                 Value<int> currentEnabled = const Value.absent(),
                 Value<int> nextEnabled = const Value.absent(),
+                Value<int> autoNoticePending = const Value.absent(),
               }) => PrefetchSettingsCompanion(
                 id: id,
                 currentEnabled: currentEnabled,
                 nextEnabled: nextEnabled,
+                autoNoticePending: autoNoticePending,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required int currentEnabled,
                 required int nextEnabled,
+                Value<int> autoNoticePending = const Value.absent(),
               }) => PrefetchSettingsCompanion.insert(
                 id: id,
                 currentEnabled: currentEnabled,
                 nextEnabled: nextEnabled,
+                autoNoticePending: autoNoticePending,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
