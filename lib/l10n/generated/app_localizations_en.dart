@@ -237,8 +237,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchClearHistory => 'Clear all';
 
   @override
-  String get searchClearHistoryTitle =>
-      'Clear all recent searches on this device?';
+  String get searchClearHistoryBody =>
+      'This removes all recent searches from this device.';
+
+  @override
+  String get searchClearHistoryConfirm => 'Clear history';
+
+  @override
+  String get searchClearHistoryTitle => 'Clear recent searches?';
 
   @override
   String get searchHistoryReadError => 'Couldn’t load recent searches.';
@@ -2241,6 +2247,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statisticsTab => 'Statistics';
 
   @override
+  String get statisticsSettings => 'Reading statistics settings';
+
+  @override
   String get statisticsManage => 'Manage records';
 
   @override
@@ -2331,11 +2340,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statisticsPauseHint =>
-      'Pause new records and keep existing statistics.';
+      'Recording is paused. Your existing statistics are saved.';
 
   @override
   String get statisticsRetention =>
-      'Removing a book keeps only its total reading time.';
+      'When you remove a book, only its contribution to your totals is kept.';
 
   @override
   String get statisticsClear => 'Clear statistics';
@@ -2344,8 +2353,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statisticsClearConfirm => 'Clear statistics?';
 
   @override
+  String get statisticsClearAction => 'Clear statistics';
+
+  @override
   String get statisticsClearBody =>
-      'Clear reading time and per-book statistics without affecting your bookshelf, reading position or bookmarks.';
+      'This clears all reading time and per-book statistics. Your bookshelf, progress and bookmarks won’t be affected.';
 
   @override
   String get statisticsClearEnabled =>
@@ -2399,9 +2411,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readerTxtBlankLinesPreserve => 'Keep blank lines';
 
   @override
-  String statisticsSince(String date) {
-    return 'Recording since $date';
-  }
+  String get statisticsStarted => 'Recording since';
 
   @override
   String get readerLoadingNextChapter => 'Loading next chapter…';

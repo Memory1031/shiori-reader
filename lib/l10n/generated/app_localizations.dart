@@ -524,10 +524,22 @@ abstract class AppLocalizations {
   /// **'Clear all'**
   String get searchClearHistory;
 
+  /// No description provided for @searchClearHistoryBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes all recent searches from this device.'**
+  String get searchClearHistoryBody;
+
+  /// No description provided for @searchClearHistoryConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear history'**
+  String get searchClearHistoryConfirm;
+
   /// No description provided for @searchClearHistoryTitle.
   ///
   /// In en, this message translates to:
-  /// **'Clear all recent searches on this device?'**
+  /// **'Clear recent searches?'**
   String get searchClearHistoryTitle;
 
   /// No description provided for @searchHistoryReadError.
@@ -3716,6 +3728,12 @@ abstract class AppLocalizations {
   /// **'Statistics'**
   String get statisticsTab;
 
+  /// No description provided for @statisticsSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading statistics settings'**
+  String get statisticsSettings;
+
   /// No description provided for @statisticsManage.
   ///
   /// In en, this message translates to:
@@ -3869,13 +3887,13 @@ abstract class AppLocalizations {
   /// No description provided for @statisticsPauseHint.
   ///
   /// In en, this message translates to:
-  /// **'Pause new records and keep existing statistics.'**
+  /// **'Recording is paused. Your existing statistics are saved.'**
   String get statisticsPauseHint;
 
   /// No description provided for @statisticsRetention.
   ///
   /// In en, this message translates to:
-  /// **'Removing a book keeps only its total reading time.'**
+  /// **'When you remove a book, only its contribution to your totals is kept.'**
   String get statisticsRetention;
 
   /// No description provided for @statisticsClear.
@@ -3890,10 +3908,16 @@ abstract class AppLocalizations {
   /// **'Clear statistics?'**
   String get statisticsClearConfirm;
 
+  /// No description provided for @statisticsClearAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear statistics'**
+  String get statisticsClearAction;
+
   /// No description provided for @statisticsClearBody.
   ///
   /// In en, this message translates to:
-  /// **'Clear reading time and per-book statistics without affecting your bookshelf, reading position or bookmarks.'**
+  /// **'This clears all reading time and per-book statistics. Your bookshelf, progress and bookmarks won’t be affected.'**
   String get statisticsClearBody;
 
   /// No description provided for @statisticsClearEnabled.
@@ -3980,11 +4004,11 @@ abstract class AppLocalizations {
   /// **'Keep blank lines'**
   String get readerTxtBlankLinesPreserve;
 
-  /// No description provided for @statisticsSince.
+  /// No description provided for @statisticsStarted.
   ///
   /// In en, this message translates to:
-  /// **'Recording since {date}'**
-  String statisticsSince(String date);
+  /// **'Recording since'**
+  String get statisticsStarted;
 
   /// No description provided for @readerLoadingNextChapter.
   ///

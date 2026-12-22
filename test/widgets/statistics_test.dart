@@ -704,7 +704,16 @@ void main() {
       );
       await tester.tap(find.text('Open management'));
       await settle(tester);
-      expect(find.textContaining('Recording since'), findsOneWidget);
+      expect(find.text('Recording since'), findsOneWidget);
+      expect(
+        find.text(
+          MaterialLocalizations.of(
+            tester.element(find.byType(Dialog)),
+          ).formatShortDate(DateTime(2026, 10, 21)),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(CloseButton), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
       final dialog = tester.widget<Dialog>(find.byType(Dialog));
       final panel = find.byWidget(dialog.child!);
@@ -713,6 +722,8 @@ void main() {
       await tester.tap(find.text('Clear statistics'));
       await settle(tester);
       expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(SwitchListTile), findsNothing);
       final confirm = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Clear statistics'),
       );
@@ -726,6 +737,12 @@ void main() {
       await tester.tap(find.byType(SwitchListTile));
       await settle(tester);
       expect(recorder.enabled, false);
+      await tester.tap(find.text('Clear statistics'));
+      await settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(SwitchListTile), findsOneWidget);
+      expect(find.text('Recording since'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await settle(tester);
       expect(find.byType(Dialog), findsNothing);
@@ -744,7 +761,13 @@ void main() {
       addTearDown(tester.view.reset);
       final env = FixtureEnvironment();
       addTearDown(env.close);
-      await tester.runAsync(() => recorder.ready);
+      await tester.runAsync(() async {
+        await recorder.ready;
+        final key = NovelKey(sourceId: SourceId('s'), novelId: 'first');
+        final session =
+            (await repo.begin(key) as Success<ReadingRecordSession?>).value!;
+        await repo.submit(ReadingCheckpoint(session, 1, {20261021: 60000}));
+      });
       await tester.pumpWidget(
         ShioriApp(
           locale: const Locale('en'),
@@ -769,6 +792,24 @@ void main() {
       await tester.tap(find.byType(SwitchListTile));
       await settle(tester);
       expect(recorder.enabled, false);
+      expect(find.byType(CloseButton), findsNothing);
+      final sheet = tester.element(find.byType(BottomSheet));
+      final epoch = recorder.settings!.epoch;
+      await tester.tap(find.text('Clear statistics'));
+      await settle(tester);
+      expect(tester.element(find.byType(BottomSheet)), same(sheet));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Clear statistics?'), findsOneWidget);
+      expect(
+        find.text('New reading time will continue to be recorded.'),
+        findsNothing,
+      );
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(tester.element(find.byType(BottomSheet)), same(sheet));
+      expect(find.byType(SwitchListTile), findsOneWidget);
+      expect(recorder.settings!.epoch, epoch);
+      expect(recorder.enabled, isFalse);
       await tester.binding.handlePopRoute();
       await settle(tester);
       await tester.tap(
@@ -781,6 +822,8 @@ void main() {
       expect(recorder.enabled, true);
       await tester.tap(find.byTooltip('Manage records').first);
       await settle(tester);
+      expect(find.text('Recording since'), findsOneWidget);
+      final beforeClear = recorder.settings!.epoch;
       await tester.ensureVisible(find.text('Clear statistics').first);
       await tester.tap(find.text('Clear statistics').first);
       await settle(tester);
@@ -793,6 +836,9 @@ void main() {
       );
       await settle(tester);
       expect(recorder.enabled, true);
+      expect(recorder.settings!.epoch, beforeClear + 1);
+      expect(find.byType(SwitchListTile), findsOneWidget);
+      expect(find.text('Recording since'), findsNothing);
       await tester.binding.handlePopRoute();
       await settle(tester);
       await tester.tap(find.widgetWithText(NavigationDestination, 'Bookshelf'));

@@ -228,7 +228,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchClearHistory => '清空';
 
   @override
-  String get searchClearHistoryTitle => '清空本机的最近搜索？';
+  String get searchClearHistoryBody => '将清除这台设备上的所有最近搜索记录。';
+
+  @override
+  String get searchClearHistoryConfirm => '清空历史';
+
+  @override
+  String get searchClearHistoryTitle => '清空搜索历史？';
 
   @override
   String get searchHistoryReadError => '无法读取最近搜索。';
@@ -1997,6 +2003,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statisticsTab => '统计';
 
   @override
+  String get statisticsSettings => '阅读统计设置';
+
+  @override
   String get statisticsManage => '管理记录';
 
   @override
@@ -2078,10 +2087,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statisticsRecording => '记录阅读时长';
 
   @override
-  String get statisticsPauseHint => '暂停新增记录，已有统计保留。';
+  String get statisticsPauseHint => '已暂停记录，已有统计会保留。';
 
   @override
-  String get statisticsRetention => '移除书籍后，仅保留时长合计。';
+  String get statisticsRetention => '移除书籍后，仅保留累计阅读时长。';
 
   @override
   String get statisticsClear => '清空阅读统计';
@@ -2090,10 +2099,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statisticsClearConfirm => '清空阅读统计？';
 
   @override
-  String get statisticsClearBody => '清空阅读时长和分书统计，不影响书架、阅读进度及书签。';
+  String get statisticsClearAction => '清空统计';
 
   @override
-  String get statisticsClearEnabled => '清空后继续记录新的阅读时长。';
+  String get statisticsClearBody => '将清空全部阅读时长和每本书的阅读统计。\n书架、阅读进度和书签不受影响。';
+
+  @override
+  String get statisticsClearEnabled => '清空后将继续记录新的阅读时长。';
 
   @override
   String get statisticsError => '阅读统计暂不可用，请重试。';
@@ -2141,9 +2153,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerTxtBlankLinesPreserve => '保留原文空行';
 
   @override
-  String statisticsSince(String date) {
-    return '自 $date 开始记录';
-  }
+  String get statisticsStarted => '开始记录';
 
   @override
   String get readerLoadingNextChapter => '正在加载下一章…';

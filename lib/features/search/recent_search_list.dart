@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/widgets/shiori_action_panel.dart';
+import '../../shared/widgets/shiori_panel.dart';
 import 'search_controller.dart' as search;
 
 class RecentSearchList extends StatelessWidget {
@@ -17,26 +19,26 @@ class RecentSearchList extends StatelessWidget {
 
   Future<void> _clear(BuildContext context) async {
     final l = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        scrollable: true,
-        title: Text(l.searchClearHistoryTitle),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(l.importCancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialog).colorScheme.error,
-              foregroundColor: Theme.of(dialog).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(l.searchClearHistory),
-          ),
-        ],
+    Widget confirmation(BuildContext dialog) => ShioriActionPanel(
+      title: l.searchClearHistoryTitle,
+      content: Text(
+        l.searchClearHistoryBody,
+        style: Theme.of(dialog).textTheme.bodyMedium,
       ),
+      actions: [
+        ShioriPanelAction(l.importCancel, () => Navigator.pop(dialog, false)),
+        ShioriPanelAction(
+          l.searchClearHistoryConfirm,
+          () => Navigator.pop(dialog, true),
+          primary: true,
+          destructive: true,
+        ),
+      ],
+    );
+    final confirmed = await showShioriPanel<bool>(
+      context,
+      builder: confirmation,
+      dialogBuilder: confirmation,
     );
     if (confirmed == true && context.mounted) controller.clearHistory();
   }

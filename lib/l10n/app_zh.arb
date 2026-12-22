@@ -82,7 +82,9 @@
   "searchInitial": "最近搜索会显示在这里",
   "searchRecent": "最近搜索",
   "searchClearHistory": "清空",
-  "searchClearHistoryTitle": "清空本机的最近搜索？",
+  "searchClearHistoryBody": "将清除这台设备上的所有最近搜索记录。",
+  "searchClearHistoryConfirm": "清空历史",
+  "searchClearHistoryTitle": "清空搜索历史？",
   "searchHistoryReadError": "无法读取最近搜索。",
   "searchHistoryWriteError": "最近搜索的更改未保存，请重试。",
   "searchRemoveQuery": "从最近搜索中移除“{query}”",
@@ -1038,6 +1040,7 @@
   "readerBookmarkReturn": "返回跳转前位置",
   "statisticsTitle": "阅读统计",
   "statisticsTab": "统计",
+  "statisticsSettings": "阅读统计设置",
   "statisticsManage": "管理记录",
   "statisticsNoticeTitle": "已开启阅读统计",
   "statisticsNoticeBody": "阅读时长仅保存在本机，可随时暂停或清空。",
@@ -1074,12 +1077,13 @@
   "statisticsPaused": "记录已暂停。",
   "statisticsEnable": "开启记录",
   "statisticsRecording": "记录阅读时长",
-  "statisticsPauseHint": "暂停新增记录，已有统计保留。",
-  "statisticsRetention": "移除书籍后，仅保留时长合计。",
+  "statisticsPauseHint": "已暂停记录，已有统计会保留。",
+  "statisticsRetention": "移除书籍后，仅保留累计阅读时长。",
   "statisticsClear": "清空阅读统计",
   "statisticsClearConfirm": "清空阅读统计？",
-  "statisticsClearBody": "清空阅读时长和分书统计，不影响书架、阅读进度及书签。",
-  "statisticsClearEnabled": "清空后继续记录新的阅读时长。",
+  "statisticsClearAction": "清空统计",
+  "statisticsClearBody": "将清空全部阅读时长和每本书的阅读统计。\n书架、阅读进度和书签不受影响。",
+  "statisticsClearEnabled": "清空后将继续记录新的阅读时长。",
   "statisticsError": "阅读统计暂不可用，请重试。",
   "statisticsUnderMinute": "少于1分钟",
   "statisticsMinutesUnit": "分钟",
@@ -1115,14 +1119,7 @@
   "readerTxtBlankLines": "TXT 空行处理",
   "readerTxtBlankLinesMerge": "合并为段间距",
   "readerTxtBlankLinesPreserve": "保留原文空行",
-  "statisticsSince": "自 {date} 开始记录",
-  "@statisticsSince": {
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
+  "statisticsStarted": "开始记录",
   "readerLoadingNextChapter": "正在加载下一章…",
   "readerLoadingPreviousChapter": "正在加载上一章…"
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/widgets/shiori_action_panel.dart';
 import '../../shared/widgets/shiori_panel.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/shiori_task_progress_bar.dart';
@@ -26,111 +27,8 @@ ModalRoute<T> bookBatchRoute<T>(
   dismissible: dismissible,
 );
 
-class BookBatchAction {
-  const BookBatchAction(
-    this.label,
-    this.onPressed, {
-    this.primary = false,
-    this.destructive = false,
-  });
-  final String label;
-  final VoidCallback? onPressed;
-  final bool primary, destructive;
-}
-
-/// Batch confirmation, progress and result content laid out for the route
-/// [bookBatchRoute] chose. Dialogs keep trailing text actions; sheets give
-/// each action an equal share of a full-width row within thumb reach.
-class BookBatchPanel extends StatelessWidget {
-  const BookBatchPanel({
-    super.key,
-    required this.title,
-    required this.content,
-    required this.actions,
-  });
-  final String title;
-  final Widget content;
-  final List<BookBatchAction> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final destructive = FilledButton.styleFrom(
-      foregroundColor: theme.colorScheme.onError,
-      backgroundColor: theme.colorScheme.error,
-    );
-    if (!ShioriPanelScope.isSheet(context)) {
-      return AlertDialog(
-        constraints: const BoxConstraints(maxWidth: ShioriLayout.panel),
-        title: Text(title),
-        scrollable: true,
-        content: content,
-        actions: [
-          for (final action in actions)
-            action.primary
-                ? FilledButton(
-                    style: action.destructive ? destructive : null,
-                    onPressed: action.onPressed,
-                    child: Text(action.label),
-                  )
-                : TextButton(
-                    onPressed: action.onPressed,
-                    child: Text(action.label),
-                  ),
-        ],
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        ShioriSpace.page,
-        0,
-        ShioriSpace.page,
-        ShioriSpace.page,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(title, style: theme.textTheme.titleLarge),
-          ),
-          const SizedBox(height: ShioriSpace.item),
-          Flexible(child: SingleChildScrollView(child: content)),
-          const SizedBox(height: ShioriSpace.page),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (i, action) in actions.indexed) ...[
-                  if (i > 0) const SizedBox(width: ShioriSpace.small),
-                  Expanded(
-                    child: action.primary
-                        ? FilledButton(
-                            style: action.destructive ? destructive : null,
-                            onPressed: action.onPressed,
-                            child: Text(
-                              action.label,
-                              textAlign: TextAlign.center,
-                            ),
-                          )
-                        : OutlinedButton(
-                            onPressed: action.onPressed,
-                            child: Text(
-                              action.label,
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+typedef BookBatchAction = ShioriPanelAction;
+typedef BookBatchPanel = ShioriActionPanel;
 
 class BookBatchProgressView extends StatelessWidget {
   const BookBatchProgressView({

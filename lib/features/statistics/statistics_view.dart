@@ -8,6 +8,7 @@ import '../../domain/contracts/contracts.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/book_cover.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
+import '../../shared/widgets/shiori_action_panel.dart';
 import '../../shared/widgets/shiori_panel.dart';
 import '../../shared/widgets/shiori_segmented_control.dart';
 import '../local_books/local_book_plate.dart';
@@ -91,15 +92,14 @@ enum StatisticsRange { week, month, year }
 Future<void> showStatisticsSettings(
   BuildContext context,
   ReadingStatisticsController controller,
-) => showShioriPanel<void>(
-  context,
-  builder: (context) => Padding(
-    padding: EdgeInsets.only(
-      top: ShioriPanelScope.isSheet(context) ? 0 : ShioriSpace.page,
-    ),
-    child: _RecordSettings(controller: controller),
-  ),
-);
+) {
+  Widget settings(BuildContext _) => _RecordSettings(controller: controller);
+  return showShioriPanel<void>(
+    context,
+    builder: settings,
+    dialogBuilder: settings,
+  );
+}
 
 class StatisticsScreen extends StatelessWidget {
   const StatisticsScreen({
@@ -1258,20 +1258,33 @@ class _RecordSettings extends StatefulWidget {
 }
 
 class _RecordSettingsState extends State<_RecordSettings> {
-  bool _busy = false, _failed = false;
+  bool _busy = false, _failed = false, _confirming = false;
 
   // The first checkpoint can have been saved since the preferences were loaded.
   late final _initialRecord = widget.controller.repository.settings();
 
   Widget _since(BuildContext context, int? day) {
     if (day == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: ShioriSpace.small),
-      child: Text(
-        AppLocalizations.of(context).statisticsSince(
-          MaterialLocalizations.of(context).formatShortDate(readingDate(day)),
-        ),
-        style: Theme.of(context).textTheme.bodySmall,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: ShioriSpace.medium,
+        runSpacing: ShioriSpace.tight,
+        children: [
+          Text(
+            AppLocalizations.of(context).statisticsStarted,
+            style: theme.textTheme.bodyMedium,
+          ),
+          Text(
+            MaterialLocalizations.of(context).formatShortDate(readingDate(day)),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1288,146 +1301,179 @@ class _RecordSettingsState extends State<_RecordSettings> {
     }
   }
 
-  Future<void> _clear() async {
-    final l = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        constraints: const BoxConstraints(maxWidth: ShioriLayout.panel),
-        insetPadding: const EdgeInsets.all(ShioriSpace.page),
-        titlePadding: const EdgeInsets.all(ShioriSpace.page),
-        contentPadding: const EdgeInsets.fromLTRB(
-          ShioriSpace.page,
-          0,
-          ShioriSpace.page,
-          ShioriSpace.item,
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(
-          ShioriSpace.page,
-          0,
-          ShioriSpace.page,
-          ShioriSpace.page,
-        ),
-        titleTextStyle: Theme.of(context).textTheme.titleLarge,
-        title: Text(l.statisticsClearConfirm),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l.statisticsClearBody),
-            if (widget.controller.enabled) ...[
-              const SizedBox(height: ShioriSpace.medium),
-              Text(l.statisticsClearEnabled),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l.statisticsClear),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) await _run(widget.controller.clear);
-  }
+  void _back() => setState(() => _confirming = false);
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
-    builder: (context, _) {
-      final l = AppLocalizations.of(context),
-          theme = Theme.of(context),
-          c = widget.controller;
-      return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          ShioriSpace.page,
-          0,
-          ShioriSpace.page,
-          ShioriSpace.page,
-        ),
+  Widget _confirmation(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return ShioriActionPanel(
+      onBack: _back,
+      title: l.statisticsClearConfirm,
+      content: SizedBox(
+        width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
+            Text(l.statisticsClearBody, style: theme.textTheme.bodyMedium),
+            if (widget.controller.enabled) ...[
+              const SizedBox(height: ShioriSpace.medium),
+              Text(l.statisticsClearEnabled, style: theme.textTheme.bodySmall),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        ShioriPanelAction(l.importCancel, _back),
+        ShioriPanelAction(
+          l.statisticsClearAction,
+          () {
+            _back();
+            _run(widget.controller.clear);
+          },
+          primary: true,
+          destructive: true,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<void>(
+    canPop: !_confirming,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && _confirming) _back();
+    },
+    child: ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final sheet = ShioriPanelScope.isSheet(context);
+        if (!sheet) {
+          return _confirming
+              ? _confirmation(context)
+              : Dialog(
+                  constraints: const BoxConstraints(
+                    maxWidth: ShioriLayout.panel,
+                  ),
+                  child: _settings(context, sheet: false),
+                );
+        }
+        return AnimatedSize(
+          alignment: Alignment.topCenter,
+          duration: ShioriMotion.of(context, ShioriMotion.feedback),
+          curve: Curves.easeOut,
+          child: _confirming
+              ? _confirmation(context)
+              : _settings(context, sheet: true),
+        );
+      },
+    ),
+  );
+
+  Widget _settings(BuildContext context, {required bool sheet}) {
+    final l = AppLocalizations.of(context),
+        theme = Theme.of(context),
+        c = widget.controller;
+    final divider = Divider(
+      height: ShioriSpace.section,
+      thickness: .5,
+      color: theme.dividerColor,
+    );
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        ShioriSpace.page,
+        sheet ? 0 : ShioriSpace.medium,
+        ShioriSpace.page,
+        ShioriSpace.item,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
                   child: Text(
-                    l.statisticsManage,
+                    l.statisticsSettings,
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
-                CloseButton(),
-              ],
-            ),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l.statisticsRecording),
-              subtitle: Text(
-                c.enabled ? l.statisticsLocalOnly : l.statisticsPauseHint,
               ),
-              value: c.enabled,
-              activeTrackColor: theme.colorScheme.primary,
-              onChanged: _busy || c.settings == null
-                  ? null
-                  : (value) => _run(() => c.setEnabled(value)),
-            ),
-            const SizedBox(height: ShioriSpace.medium),
-            if (c.settings?.startedDay case final day?)
-              _since(context, day)
-            else if (c.settings != null)
-              FutureBuilder(
-                future: _initialRecord,
-                builder: (context, snapshot) {
-                  final day = switch (snapshot.data) {
-                    Success(:final value)
-                        when value.epoch == c.settings?.epoch =>
-                      value.startedDay,
-                    _ => null,
-                  };
-                  return _since(context, day);
-                },
-              ),
-            Text(l.statisticsRetention, style: theme.textTheme.bodySmall),
-            if (_failed || c.failure != null) ...[
-              const SizedBox(height: ShioriSpace.medium),
-              Text(
-                l.statisticsError,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-              TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => _run(() async {
-                        await c.retry();
-                        return c.failure == null;
-                      }),
-                child: Text(l.retryAction),
-              ),
+              if (!sheet) const CloseButton(),
             ],
-            const SizedBox(height: ShioriSpace.item),
-            TextButton(
-              onPressed: _busy ? null : _clear,
-              style: TextButton.styleFrom(
-                foregroundColor: theme.colorScheme.error,
+          ),
+          SizedBox(height: sheet ? ShioriSpace.item : ShioriSpace.small),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              l.statisticsRecording,
+              style: theme.textTheme.bodyMedium,
+            ),
+            subtitle: Text(
+              c.enabled ? l.statisticsLocalOnly : l.statisticsPauseHint,
+              style: theme.textTheme.bodySmall,
+            ),
+            value: c.enabled,
+            activeTrackColor: theme.colorScheme.primary,
+            onChanged: _busy || c.settings == null
+                ? null
+                : (value) => _run(() => c.setEnabled(value)),
+          ),
+          divider,
+          if (c.settings?.startedDay case final day?)
+            _since(context, day)
+          else if (c.settings != null)
+            FutureBuilder(
+              future: _initialRecord,
+              builder: (context, snapshot) {
+                final day = switch (snapshot.data) {
+                  Success(:final value) when value.epoch == c.settings?.epoch =>
+                    value.startedDay,
+                  _ => null,
+                };
+                return _since(context, day);
+              },
+            ),
+          Text(l.statisticsRetention, style: theme.textTheme.bodySmall),
+          if (_failed || c.failure != null) ...[
+            const SizedBox(height: ShioriSpace.medium),
+            Text(
+              l.statisticsError,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
               ),
-              child: Text(l.statisticsClear),
+            ),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _run(() async {
+                      await c.retry();
+                      return c.failure == null;
+                    }),
+              child: Text(l.retryAction),
             ),
           ],
-        ),
-      );
-    },
-  );
+          divider,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() => _confirming = true),
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.error,
+                padding: const EdgeInsets.symmetric(
+                  vertical: ShioriSpace.small,
+                ),
+              ),
+              icon: const Icon(Icons.delete_outline, size: 20),
+              label: Text(l.statisticsClear),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

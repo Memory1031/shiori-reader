@@ -481,12 +481,15 @@ void main() {
       expect(chip('Second'), findsOneWidget);
       await tester.tap(find.text('Clear all'));
       await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Clear recent searches?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(chip('Second'), findsOneWidget);
       await tester.tap(find.text('Clear all'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Clear all'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Clear history'));
       await tester.pumpAndSettle();
       expect(find.byType(InputChip), findsNothing);
       expect(repo.calls, hasLength(3));

@@ -83,7 +83,9 @@
   "searchInitial": "Recent searches will appear here.",
   "searchRecent": "Recent searches",
   "searchClearHistory": "Clear all",
-  "searchClearHistoryTitle": "Clear all recent searches on this device?",
+  "searchClearHistoryBody": "This removes all recent searches from this device.",
+  "searchClearHistoryConfirm": "Clear history",
+  "searchClearHistoryTitle": "Clear recent searches?",
   "searchHistoryReadError": "Couldn’t load recent searches.",
   "searchHistoryWriteError": "Couldn’t save changes to recent searches.",
   "searchRemoveQuery": "Remove “{query}” from recent searches",
@@ -1039,6 +1041,7 @@
   "readerBookmarkReturn": "Back to previous reading position",
   "statisticsTitle": "Reading statistics",
   "statisticsTab": "Statistics",
+  "statisticsSettings": "Reading statistics settings",
   "statisticsManage": "Manage records",
   "statisticsNoticeTitle": "Reading statistics are on",
   "statisticsNoticeBody": "Reading time stays on this device. You can pause or clear it at any time.",
@@ -1075,11 +1078,12 @@
   "statisticsPaused": "Recording is paused.",
   "statisticsEnable": "Resume recording",
   "statisticsRecording": "Record reading time",
-  "statisticsPauseHint": "Pause new records and keep existing statistics.",
-  "statisticsRetention": "Removing a book keeps only its total reading time.",
+  "statisticsPauseHint": "Recording is paused. Your existing statistics are saved.",
+  "statisticsRetention": "When you remove a book, only its contribution to your totals is kept.",
   "statisticsClear": "Clear statistics",
   "statisticsClearConfirm": "Clear statistics?",
-  "statisticsClearBody": "Clear reading time and per-book statistics without affecting your bookshelf, reading position or bookmarks.",
+  "statisticsClearAction": "Clear statistics",
+  "statisticsClearBody": "This clears all reading time and per-book statistics. Your bookshelf, progress and bookmarks won’t be affected.",
   "statisticsClearEnabled": "New reading time will continue to be recorded.",
   "statisticsError": "Reading statistics are temporarily unavailable. Please retry.",
   "statisticsUnderMinute": "Less than 1 minute",
@@ -1116,14 +1120,7 @@
   "readerTxtBlankLines": "TXT blank lines",
   "readerTxtBlankLinesMerge": "Use spacing",
   "readerTxtBlankLinesPreserve": "Keep blank lines",
-  "statisticsSince": "Recording since {date}",
-  "@statisticsSince": {
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
+  "statisticsStarted": "Recording since",
   "readerLoadingNextChapter": "Loading next chapter…",
   "readerLoadingPreviousChapter": "Loading previous chapter…"
 }
