@@ -148,27 +148,35 @@ class FileBookplate extends StatelessWidget {
             child: FractionallySizedBox(
               widthFactor: .52,
               heightFactor: .38,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  start: 14,
-                  top: 10,
-                  end: 8,
-                  bottom: 8,
-                ),
-                child: initial == null
-                    ? null
-                    : FittedBox(
-                        alignment: AlignmentDirectional.centerStart,
-                        fit: BoxFit.contain,
-                        child: Text(
-                          initial,
-                          style: TextStyle(
-                            color: ink,
-                            height: 1,
-                            fontWeight: FontWeight.w400,
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  // Keep the initial legible on small shelf thumbnails.
+                  final scale = math.min(1.0, bounds.maxWidth / 64);
+                  return Padding(
+                    padding:
+                        const EdgeInsetsDirectional.only(
+                          start: 14,
+                          top: 10,
+                          end: 8,
+                          bottom: 8,
+                        ) *
+                        scale,
+                    child: initial == null
+                        ? null
+                        : FittedBox(
+                            alignment: AlignmentDirectional.centerStart,
+                            fit: BoxFit.contain,
+                            child: Text(
+                              initial,
+                              style: TextStyle(
+                                color: ink,
+                                height: 1,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                  );
+                },
               ),
             ),
           ),

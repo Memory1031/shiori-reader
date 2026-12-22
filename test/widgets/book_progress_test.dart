@@ -6,6 +6,7 @@ import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/bookshelf/bookshelf_view.dart';
 import 'package:shiori/features/bookshelf/library_controller.dart';
+import 'package:shiori/features/local_books/local_book_plate.dart';
 import 'package:shiori/features/home/reading_home.dart';
 import 'package:shiori/features/history/history_screen.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
@@ -280,11 +281,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final labels = ['epub', 'txt', null];
+      expect(find.byIcon(Icons.view_list_rounded), findsOneWidget);
+      final labels = ['EPUB', 'TXT', null];
       for (var i = 0; i < books.length; i++) {
         final card = find.byKey(ValueKey(books[i].key));
+        final plate = find.descendant(
+          of: card,
+          matching: find.byType(FileBookplate),
+        );
+        expect(tester.widget<FileBookplate>(plate).title, books[i].title);
         final texts = find.descendant(of: card, matching: find.byType(Text));
         expect(tester.widgetList<Text>(texts).map((text) => text.data), [
+          books[i].title.characters.first,
           ?labels[i],
           books[i].title,
         ]);
@@ -295,7 +303,7 @@ void main() {
         if (labels[i] case final label?) {
           final badge = tester.getRect(find.text(label));
           expect(badge.left - cover.left, closeTo(10, .001));
-          expect(cover.bottom - badge.bottom, closeTo(10.5, .001));
+          expect(cover.bottom - badge.bottom, closeTo(8, .001));
         }
         final title = tester.widget<Text>(find.text(books[i].title));
         expect(title.maxLines, 2);
@@ -306,11 +314,12 @@ void main() {
       expect(find.textContaining('已读至最新'), findsNothing);
       for (var i = 0; i < 2; i++) {
         if (i == 1) {
+          expect(find.byIcon(Icons.grid_view_rounded), findsOneWidget);
           final first = find.byKey(ValueKey(books[0].key));
           final second = find.byKey(ValueKey(books[1].key));
           final third = find.byKey(ValueKey(books[2].key));
           expect(
-            find.descendant(of: first, matching: find.text('epub')),
+            find.descendant(of: first, matching: find.text('EPUB')),
             findsOneWidget,
           );
           expect(
@@ -318,7 +327,7 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.descendant(of: second, matching: find.text('txt')),
+            find.descendant(of: second, matching: find.text('TXT')),
             findsOneWidget,
           );
           expect(
@@ -329,10 +338,15 @@ void main() {
             find.descendant(of: third, matching: find.text('已读至最新')),
             findsOneWidget,
           );
+          final bar = find.descendant(
+            of: first,
+            matching: find.byType(LinearProgressIndicator),
+          );
+          expect(tester.widget<LinearProgressIndicator>(bar).value, .6399);
         }
         expect(
           find.byType(LinearProgressIndicator),
-          i == 0 ? findsNothing : findsNWidgets(3),
+          i == 0 ? findsNothing : findsOneWidget,
         );
         expect(find.byType(Chip), findsNothing);
         expect(find.textContaining('76 / 120'), findsNothing);

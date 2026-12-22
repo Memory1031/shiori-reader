@@ -5,6 +5,7 @@ import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/book_cover.dart';
+import '../local_books/local_book_plate.dart';
 import '../reader/book_progress_label.dart';
 
 class ContinueReadingCard extends StatelessWidget {
@@ -106,7 +107,11 @@ class ContinueReadingCard extends StatelessWidget {
               children: [
                 SizedBox(
                   width: 64,
-                  child: BookCover(book: progress.snapshot, images: images),
+                  child: BookCover(
+                    book: progress.snapshot,
+                    images: images,
+                    placeholder: FileBookplate(title: progress.snapshot.title),
+                  ),
                 ),
                 const SizedBox(width: ShioriSpace.item),
                 Expanded(

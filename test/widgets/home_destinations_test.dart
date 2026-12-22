@@ -50,7 +50,7 @@ void main() {
         await tester.pumpAndSettle();
         final sheet = find.byType(BottomSheet);
         expect(
-          find.descendant(of: sheet, matching: find.text('epub')),
+          find.descendant(of: sheet, matching: find.text('EPUB')),
           findsOneWidget,
         );
         final reparse = find.descendant(

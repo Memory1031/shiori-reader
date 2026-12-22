@@ -8,6 +8,7 @@ import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/book_cover.dart';
+import '../local_books/local_book_plate.dart';
 import '../reader/book_progress_label.dart';
 
 /// The desktop shelf's compact resume entry: one row as wide as the shelf
@@ -121,7 +122,11 @@ class ContinueReadingRow extends StatelessWidget {
                 SizedBox(
                   width: coverWidth,
                   height: coverWidth / ShioriShape.coverRatio,
-                  child: BookCover(book: progress.snapshot, images: images),
+                  child: BookCover(
+                    book: progress.snapshot,
+                    images: images,
+                    placeholder: FileBookplate(title: progress.snapshot.title),
+                  ),
                 ),
                 const SizedBox(width: ShioriSpace.item),
                 Expanded(

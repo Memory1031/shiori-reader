@@ -11,10 +11,12 @@ class BookCover extends StatelessWidget {
     super.key,
     required this.book,
     this.images,
+    this.placeholder,
     this.readMode = ReadMode.cacheFirst,
   });
   final NovelSummary book;
   final ImageRepository? images;
+  final Widget? placeholder;
   final ReadMode readMode;
 
   @override
@@ -42,7 +44,7 @@ class BookCover extends StatelessWidget {
                   readMode: readMode,
                   semanticLabel: AppLocalizations.of(context).detailCover,
                 )
-              : const CoverPlaceholder(),
+              : placeholder ?? const CoverPlaceholder(),
         ),
       ),
     );

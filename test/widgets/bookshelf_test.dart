@@ -288,12 +288,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('epub'), findsOneWidget);
+      expect(find.text('EPUB'), findsOneWidget);
       expect(find.text('online'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip(language == 'zh' ? '列表' : 'List'));
       await tester.pumpAndSettle();
-      expect(find.text('epub'), findsOneWidget);
+      expect(find.text('EPUB'), findsOneWidget);
       expect(find.text('online'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -716,7 +716,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: sheet, matching: find.text('txt')),
+      find.descendant(of: sheet, matching: find.text('TXT')),
       findsOneWidget,
     );
     await tester.tap(find.text('Reparse'));

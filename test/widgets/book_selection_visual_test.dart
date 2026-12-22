@@ -155,7 +155,12 @@ void main() {
         await h.shot('shelf-safe-${grid ? 'grid' : 'list'}-end');
       }
 
-      await tester.tap(find.byTooltip(h.l.moreActions).first);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip(h.l.moreActions),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text(h.l.bookMultiSelect));
       await tester.pumpAndSettle();
@@ -196,7 +201,12 @@ void main() {
       final book = find.byKey(ValueKey(controller.sorted.first.snapshot.key));
       final normalSize = tester.getSize(book);
       await h.shot('phone-grid-normal');
-      await tester.tap(find.byTooltip(h.l.moreActions).first);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip(h.l.moreActions),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text(h.l.bookMultiSelect));
       await tester.pumpAndSettle();

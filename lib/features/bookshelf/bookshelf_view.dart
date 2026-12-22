@@ -11,6 +11,7 @@ import '../../shared/widgets/shiori_menu.dart';
 import '../../shared/widgets/state_views.dart';
 import 'desktop_shelf.dart';
 import '../../shared/widgets/desktop_menu.dart';
+import '../local_books/local_book_plate.dart';
 import '../local_books/local_reparse_flow.dart';
 import '../local_books/local_reparse_controller.dart';
 import 'library_controller.dart';
@@ -129,6 +130,12 @@ class _BookshelfViewState extends State<BookshelfView> {
     super.dispose();
   }
 
+  BookCover _cover(NovelSummary book) => BookCover(
+    book: book,
+    images: widget.images,
+    placeholder: FileBookplate(title: book.title),
+  );
+
   void _layoutChanged() => setState(() => _revealed = null);
 
   /// The book's actions, shared by the pointer menu and the touch sheet so
@@ -243,10 +250,7 @@ class _BookshelfViewState extends State<BookshelfView> {
               ),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 44,
-                    child: BookCover(book: book, images: widget.images),
-                  ),
+                  SizedBox(width: 44, child: _cover(book)),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
@@ -404,16 +408,16 @@ class _BookshelfViewState extends State<BookshelfView> {
         Widget item(int index) {
           final book = books[index].snapshot;
           final format = controller.localFormats[book.key];
-          final progress = controller.progressFor(book.key)?.bookProgress;
-          final progressLabel = bookProgressLabel(
-            strings,
-            progress,
-            descriptive: true,
-          );
-          final cover = BookCover(book: book, images: widget.images);
+          final cover = _cover(book);
+          final sourceLabel = _sourceBadgeLabel(book.key, format);
           if (!_grid) {
+            final progress = controller.progressFor(book.key)?.bookProgress;
+            final progressLabel = bookProgressLabel(
+              strings,
+              progress,
+              descriptive: true,
+            );
             final open = !_selecting && _revealed == book.key;
-            final sourceLabel = _sourceBadgeLabel(book.key, format);
             final isLast = index == books.length - 1;
             final nextSelected =
                 _selecting &&
@@ -422,10 +426,7 @@ class _BookshelfViewState extends State<BookshelfView> {
                   books[index + 1].snapshot.key,
                 );
             final showDivider = !isLast && !nextSelected;
-            final hasFooter =
-                sourceLabel != null ||
-                progressLabel != null ||
-                progress?.fraction != null;
+            final hasFooter = sourceLabel != null || progressLabel != null;
             final detailStyle = TextButton.styleFrom(
               foregroundColor: colors.onSurface,
               backgroundColor: colors.surfaceContainerHighest,
@@ -572,7 +573,7 @@ class _BookshelfViewState extends State<BookshelfView> {
                         ? _ShelfListFooter(
                             sourceLabel: sourceLabel,
                             progressLabel: progressLabel,
-                            progress: progress?.fraction,
+                            progress: _readingFraction(progress),
                           )
                         : null,
                     trailing: _selecting
@@ -601,8 +602,7 @@ class _BookshelfViewState extends State<BookshelfView> {
             onLongPress: _selecting ? null : () => _actions(book),
             cover: cover,
             title: book.title,
-            sourceLabel: _sourceBadgeLabel(book.key, format),
-            progress: progress?.fraction,
+            sourceLabel: sourceLabel,
           );
         }
 
@@ -738,9 +738,8 @@ class _BookshelfViewState extends State<BookshelfView> {
         Widget item(int index) {
           final book = books[index].snapshot;
           final format = controller.localFormats[book.key];
-          final cover = BookCover(book: book, images: widget.images);
+          final cover = _cover(book);
           final sourceLabel = _sourceBadgeLabel(book.key, format);
-          final progress = controller.progressFor(book.key)?.bookProgress;
           if (_grid) {
             return _ShelfGridCard(
               key: ValueKey(book.key),
@@ -752,9 +751,9 @@ class _BookshelfViewState extends State<BookshelfView> {
               cover: cover,
               title: book.title,
               sourceLabel: sourceLabel,
-              progress: progress?.fraction,
             );
           }
+          final progress = controller.progressFor(book.key)?.bookProgress;
           final isLast = index == books.length - 1;
           final nextSelected =
               _selecting &&
@@ -772,7 +771,7 @@ class _BookshelfViewState extends State<BookshelfView> {
               progress,
               descriptive: true,
             ),
-            progress: progress?.fraction,
+            progress: _readingFraction(progress),
             onTap: () => _openBook(book.key),
             selected: _selecting
                 ? _batch.selection.selected.contains(book.key)
@@ -1039,7 +1038,7 @@ class ShelfLayoutButton extends StatelessWidget {
       valueListenable: layout,
       builder: (context, grid, _) => IconButton(
         tooltip: grid ? strings.shelfList : strings.shelfGrid,
-        icon: Icon(grid ? Icons.grid_view_rounded : Icons.view_list_rounded),
+        icon: Icon(grid ? Icons.view_list_rounded : Icons.grid_view_rounded),
         onPressed: () => layout.value = !grid,
       ),
     );
@@ -1048,12 +1047,11 @@ class ShelfLayoutButton extends StatelessWidget {
 
 String? _sourceBadgeLabel(NovelKey key, LocalBookFormat? format) {
   if (key.sourceId != LocalBookIdentity.sourceId) return null;
-  return switch (format) {
-    LocalBookFormat.epub => 'epub',
-    LocalBookFormat.txt => 'txt',
-    null => null,
-  };
+  return format?.name.toUpperCase();
 }
+
+double? _readingFraction(BookProgressSnapshot? progress) =>
+    progress?.terminal == BookTerminalState.reading ? progress?.fraction : null;
 
 class _ShelfGridCard extends StatefulWidget {
   const _ShelfGridCard({
@@ -1064,7 +1062,6 @@ class _ShelfGridCard extends StatefulWidget {
     this.onLongPress,
     this.onMenu,
     this.sourceLabel,
-    this.progress,
     this.selected,
   });
 
@@ -1072,7 +1069,6 @@ class _ShelfGridCard extends StatefulWidget {
   final String title;
   final bool? selected;
   final String? sourceLabel;
-  final double? progress;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -1169,7 +1165,7 @@ class _ShelfGridCardState extends State<_ShelfGridCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AspectRatio(
-            aspectRatio: 2 / 3,
+            aspectRatio: ShioriShape.coverRatio,
             child: AnimatedContainer(
               duration: duration,
               curve: Curves.easeOut,
@@ -1196,13 +1192,13 @@ class _ShelfGridCardState extends State<_ShelfGridCard> {
               ),
               child: Stack(
                 children: [
-                  Positioned.fill(
-                    child: _ShelfCover(
-                      cover: widget.cover,
-                      sourceLabel: widget.sourceLabel,
-                      progress: widget.progress,
+                  Positioned.fill(child: widget.cover),
+                  if (widget.sourceLabel case final label?)
+                    PositionedDirectional(
+                      start: 6,
+                      bottom: 6,
+                      child: _ShelfFormatBadge(label),
                     ),
-                  ),
                   if (widget.selected != null) ...[
                     // A light wash keeps the choice legible on busy artwork.
                     Positioned.fill(
@@ -1349,73 +1345,27 @@ class _ShelfListFooter extends StatelessWidget {
   }
 }
 
-class _ShelfCover extends StatelessWidget {
-  const _ShelfCover({required this.cover, this.sourceLabel, this.progress});
-  final Widget cover;
-  final String? sourceLabel;
-  final double? progress;
+class _ShelfFormatBadge extends StatelessWidget {
+  const _ShelfFormatBadge(this.label);
+  final String label;
+
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final hasProgress = progress != null && progress! > 0;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(ShioriShape.cover),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          cover,
-          if (sourceLabel != null)
-            Positioned(
-              left: 6,
-              bottom: hasProgress ? 8.5 : 6,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: .42),
-                  borderRadius: BorderRadius.circular(ShioriShape.tag),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: ShioriSpace.tight,
-                    vertical: 2,
-                  ),
-                  child: Text(
-                    sourceLabel!,
-                    // Light ink on the scrim over any cover artwork.
-                    style: ShioriType.of(context).badge.copyWith(
-                      color: Colors.white.withValues(alpha: .90),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          if (hasProgress)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 3.5,
-              child: ExcludeSemantics(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ColoredBox(
-                      color: dark
-                          ? Colors.black.withValues(alpha: .42)
-                          : colors.onSurface.withValues(alpha: .16),
-                    ),
-                    FractionallySizedBox(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: progress!.clamp(0.04, 1.0),
-                      child: ColoredBox(color: colors.primary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: .42),
+      borderRadius: BorderRadius.circular(ShioriShape.tag),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ShioriSpace.tight,
+        vertical: 2,
       ),
-    );
-  }
+      child: Text(
+        label,
+        style: ShioriType.of(
+          context,
+        ).badge.copyWith(color: Colors.white.withValues(alpha: .90)),
+      ),
+    ),
+  );
 }
