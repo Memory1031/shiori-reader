@@ -1904,7 +1904,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bookmarkRemoved => 'Bookmark removed';
 
   @override
-  String get bookmarkEmpty => 'No bookmarks yet. Add one from the reader menu.';
+  String get bookmarkEmpty =>
+      'No bookmarks yet. Use the bookmark button in the top bar to add one.';
 
   @override
   String get bookmarkDelete => 'Delete bookmark';

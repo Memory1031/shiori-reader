@@ -914,6 +914,26 @@ void main() {
     expect(reader.view(tester).actions.previousLocation, isNull);
   });
 
+  testWidgets('quick return explains its target before collapsing to an icon', (
+    tester,
+  ) async {
+    final reader = await mount(tester, language: 'zh');
+    final origin = reader.position(tester);
+    await reader.link(tester, 'B');
+    expect(find.text('返回上一处').hitTestable(), findsOneWidget);
+    final title = find.byKey(const ValueKey('reader-running-title'));
+    final center = tester.getCenter(title);
+    expect(tester.getSize(quickButton).width, greaterThan(48));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('返回上一处'), findsNothing);
+    expect(tester.getCenter(title), center);
+    expect(tester.getSize(quickButton), const Size(48, 48));
+    await tester.tap(quickButton);
+    await tester.pumpAndSettle();
+    expect(reader.position(tester), origin);
+  });
+
   for (final scenario in [
     ('phone-light-en', Size(400, 800), 1.0, false, 'en'),
     ('narrow-dark-zh-large', Size(320, 700), 1.8, true, 'zh'),

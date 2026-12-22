@@ -48,9 +48,14 @@ void main() {
                         title: 'A quiet chapter',
                         onLeave: () {},
                         menu: const [
+                          (
+                            ReaderCommand.previousLocation,
+                            'Back to previous location',
+                          ),
                           (ReaderCommand.toggleBookmark, 'Add bookmark'),
                           (ReaderCommand.bookmarks, 'My bookmarks'),
                         ],
+                        disabledCommands: const {ReaderCommand.toggleBookmark},
                         onMenu: (_) {},
                       ),
                     ),
@@ -63,6 +68,19 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byType(PopupMenuButton<ReaderCommand>));
         await tester.pumpAndSettle();
+        final add = find.byWidgetPredicate(
+          (w) =>
+              w is PopupMenuItem<ReaderCommand> &&
+              w.value == ReaderCommand.toggleBookmark,
+        );
+        expect(
+          tester.widget<PopupMenuItem<ReaderCommand>>(add).enabled,
+          isFalse,
+        );
+        expect(
+          find.byTooltip('Bookmarks are not supported on this page.'),
+          findsOneWidget,
+        );
         final menu = find.byWidgetPredicate(
           (w) => w is Material && w.elevation == theme.popupMenuTheme.elevation,
         );

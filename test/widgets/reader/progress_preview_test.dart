@@ -710,6 +710,10 @@ void main() {
       find.byType(PagedReaderViewport),
     );
     final toolbar = tester.widget<ReaderToolbars>(find.byType(ReaderToolbars));
+    final ring = find.descendant(
+      of: find.byType(ReaderBottomBar),
+      matching: find.byType(CircularProgressIndicator),
+    );
     final turn = reader.viewport.next();
     await tester.pump();
     final measured = reader.viewport.measuredChunks;
@@ -724,7 +728,10 @@ void main() {
         same(toolbar),
       );
       expect(reader.viewport.measuredChunks, measured);
-      progressLabel(tester);
+      expect(
+        tester.widget<CircularProgressIndicator>(ring).value,
+        percent(tester) / 100,
+      );
     }
     await reader.screenshot(tester, 'toolbar-preview');
     await tester.pump(const Duration(milliseconds: 140));

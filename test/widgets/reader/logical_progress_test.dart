@@ -183,9 +183,10 @@ Future<void> openProgress(WidgetTester tester) async {
     await tester.sendKeyEvent(LogicalKeyboardKey.f2);
     await tester.pumpAndSettle();
   }
-  final button = find
-      .descendant(of: bar, matching: find.byType(TextButton))
-      .first;
+  final button = find.descendant(
+    of: bar,
+    matching: find.byKey(const ValueKey('reader-progress-text')),
+  );
   await tester.tap(button);
   await tester.pumpAndSettle();
   expect(find.byType(ReaderProgressPanel), findsOneWidget);

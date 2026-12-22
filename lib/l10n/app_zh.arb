@@ -931,7 +931,7 @@
   "readerBookmarks": "我的书签",
   "bookmarkAdded": "已添加书签",
   "bookmarkRemoved": "已取消书签",
-  "bookmarkEmpty": "还没有书签，可从阅读器菜单添加。",
+  "bookmarkEmpty": "还没有书签，点按顶部工具栏的书签图标即可添加。",
   "bookmarkDelete": "删除书签",
   "bookmarkPositionUnavailable": "原位置已变化，暂时无法跳转。书签仍保留。",
   "bookmarkUnsupported": "当前页面不支持添加书签。",

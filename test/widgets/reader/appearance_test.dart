@@ -356,6 +356,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.f2);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Reading settings'), findsOneWidget);
+      expect(find.byTooltip('More'), findsNothing);
       await openReaderSettings(tester);
       store.fail = true;
       tester
@@ -368,7 +369,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hide reading controls'));
+      expect(
+        find.text('Could not load or save reading settings.'),
+        findsOneWidget,
+      );
+      expect(find.text('Hide reading controls'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not load or save reading settings.'),
+        findsNothing,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.sync_problem), findsNothing);
       expect(find.byType(IconButton), findsNothing);

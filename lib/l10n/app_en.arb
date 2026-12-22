@@ -931,7 +931,7 @@
   "readerBookmarks": "My bookmarks",
   "bookmarkAdded": "Bookmark added",
   "bookmarkRemoved": "Bookmark removed",
-  "bookmarkEmpty": "No bookmarks yet. Add one from the reader menu.",
+  "bookmarkEmpty": "No bookmarks yet. Use the bookmark button in the top bar to add one.",
   "bookmarkDelete": "Delete bookmark",
   "bookmarkPositionUnavailable": "Cannot locate the saved position after the content changed. Your bookmark is kept.",
   "bookmarkUnsupported": "Bookmarks are not supported on this page.",

@@ -3203,7 +3203,7 @@ abstract class AppLocalizations {
   /// No description provided for @bookmarkEmpty.
   ///
   /// In en, this message translates to:
-  /// **'No bookmarks yet. Add one from the reader menu.'**
+  /// **'No bookmarks yet. Use the bookmark button in the top bar to add one.'**
   String get bookmarkEmpty;
 
   /// No description provided for @bookmarkDelete.

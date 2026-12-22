@@ -197,7 +197,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     _contentsSession.readingContext(section?.entry ?? _reader.chapter);
   }
 
-  final _quickReturn = ValueNotifier(false);
+  final _quickReturn = ValueNotifier(ReaderQuickReturn.hidden);
   late final bool _directoryAuxiliary;
   Timer? _returnTimer;
   int _navigationGeneration = 0;
@@ -258,7 +258,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   void _hideQuickReturn() {
     _returnTimer?.cancel();
     _returnTimer = null;
-    _quickReturn.value = false;
+    _quickReturn.value = ReaderQuickReturn.hidden;
   }
 
   void _showQuickReturn() {
@@ -266,8 +266,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (_returns.history.top == null) {
       return;
     }
-    _quickReturn.value = true;
-    _returnTimer = Timer(const Duration(seconds: 8), _hideQuickReturn);
+    _quickReturn.value = ReaderQuickReturn.labeled;
+    _returnTimer = Timer(const Duration(seconds: 3), () {
+      _quickReturn.value = ReaderQuickReturn.icon;
+      _returnTimer = Timer(const Duration(seconds: 5), _hideQuickReturn);
+    });
   }
 
   void _chromeChanged() {

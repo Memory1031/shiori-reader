@@ -54,7 +54,7 @@ import 'viewport/paged_reader_viewport.dart';
 import 'viewport/page_layout.dart';
 import 'viewport/page_turn.dart';
 
-typedef _ProgressText = ({String? percent, bool document});
+typedef _ProgressText = ({int? percent, bool document});
 typedef _ProgressEndpoint = ({Object scope, double fraction, bool document});
 
 /// The body never observes per-frame progress or Chrome visibility changes.
@@ -153,7 +153,7 @@ class ReaderContentView extends StatefulWidget {
   /// Toolbar visibility, owned by the caller when it must outlive this view
   /// (e.g. so the screen can close the toolbars on back).
   final ValueNotifier<bool>? chrome;
-  final ValueListenable<bool>? quickReturn;
+  final ValueListenable<ReaderQuickReturn>? quickReturn;
 
   /// Whether this page takes commands: false for a chapter still turning in
   /// and while the host is changing chapters or leaving. It only gates input
@@ -670,19 +670,19 @@ class _ReaderContentViewState extends State<ReaderContentView>
 
   final _progressText =
       ValueNotifier<({_ProgressText shown, _ProgressText confirmed})>((
-        shown: (percent: '0', document: false),
-        confirmed: (percent: '0', document: false),
+        shown: (percent: 0, document: false),
+        confirmed: (percent: 0, document: false),
       ));
   ReaderTurnPreview? _progressTurn;
   _ProgressEndpoint? _progressFrom, _progressTo;
   double _turnProgress = 0;
   bool _progressTextQueued = false;
-  _ProgressText _confirmedProgressText = (percent: '0', document: false);
+  _ProgressText _confirmedProgressText = (percent: 0, document: false);
 
   _ProgressText get _confirmedProgress => (
     percent: widget.logicalProgress?.loading == true
         ? null
-        : formatReadingPercent(_visibleScopeFraction),
+        : wholeReadingPercent(_visibleScopeFraction),
     document: widget.logicalProgress != null && _logicalSection == null,
   );
 
@@ -757,10 +757,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         final fraction = discrete || _turnProgress == 1
             ? to.fraction
             : from.fraction + (to.fraction - from.fraction) * _turnProgress;
-        shown = (
-          percent: formatReadingPercent(fraction),
-          document: to.document,
-        );
+        shown = (percent: wholeReadingPercent(fraction), document: to.document);
       }
     }
     _progressText.value = (shown: shown, confirmed: confirmed);
@@ -2032,6 +2029,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     String Function(String percent) label, {
     TextStyle? style,
     StrutStyle? strut,
+    bool toolbar = false,
   }) =>
       ValueListenableBuilder<({_ProgressText shown, _ProgressText confirmed})>(
         key: const ValueKey('reader-progress-text'),
@@ -2042,8 +2040,16 @@ class _ReaderContentViewState extends State<ReaderContentView>
               : progress.document
               ? AppLocalizations.of(
                   context,
-                ).readerDocumentPercent(progress.percent!)
-              : label(progress.percent!);
+                ).readerDocumentPercent(progress.percent.toString())
+              : label(progress.percent.toString());
+          final percent = value.shown.percent;
+          if (toolbar && percent != null) {
+            return ReaderToolbarProgress(
+              percent: percent,
+              label: text(value.shown),
+              semanticsLabel: text(value.confirmed),
+            );
+          }
           return Text(
             text(value.shown),
             semanticsLabel: text(value.confirmed),
@@ -2070,8 +2076,8 @@ class _ReaderContentViewState extends State<ReaderContentView>
       // Keep the status row's forced line box with CJK fallback fonts.
       strut: StrutStyle.fromTextStyle(label, height: 1, forceStrutHeight: true),
     );
-    final running = ReaderRunningChrome(
-      reserveReturnSpace: widget.quickReturn != null,
+    Widget running(double width) => ReaderRunningChrome(
+      returnWidth: width,
       metrics: metrics,
       margin: _margin,
       title: widget.runningTitle ?? widget.content.title,
@@ -2087,51 +2093,56 @@ class _ReaderContentViewState extends State<ReaderContentView>
       },
     );
     final visibility = widget.quickReturn;
-    if (visibility == null) return running;
-    return Stack(
-      children: [
-        running,
-        Positioned(
-          top: 0,
-          left: ShioriSpace.small,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: visibility,
-            builder: (context, visible, _) => ReaderLocationReturn(
-              label: widget.actions.previousLocationLabel,
-              metrics: metrics,
-              visible:
-                  visible &&
-                  _interactive &&
-                  !_paged.isRestoring &&
-                  (_actions.previousLocation != null || widget.returnToOrigin),
-              onPressed: () {
-                if (!_interactive) return;
-                if (_actions.previousLocation != null) {
-                  _run(context, ReaderCommand.previousLocation);
-                } else if (widget.returnToOrigin) {
-                  _leave(context);
-                }
-              },
+    if (visibility == null) return running(0);
+    return ValueListenableBuilder<ReaderQuickReturn>(
+      valueListenable: visibility,
+      builder: (context, phase, _) {
+        final visible =
+            phase != ReaderQuickReturn.hidden &&
+            _interactive &&
+            !_paged.isRestoring &&
+            (_actions.previousLocation != null || widget.returnToOrigin);
+        final label =
+            widget.actions.previousLocationLabel ?? l.readerPreviousLocation;
+        final width = visible && phase == ReaderQuickReturn.labeled
+            ? ReaderLocationReturn.widthFor(context, label)
+            : kMinInteractiveDimension;
+        return Stack(
+          children: [
+            running(width),
+            Positioned(
+              top: 0,
+              left: ShioriSpace.small,
+              child: ReaderLocationReturn(
+                label: label,
+                metrics: metrics,
+                width: width,
+                visible: visible,
+                onPressed: () {
+                  if (!_interactive) return;
+                  if (_actions.previousLocation != null) {
+                    _run(context, ReaderCommand.previousLocation);
+                  } else if (widget.returnToOrigin) {
+                    _leave(context);
+                  }
+                },
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
-  /// Overflow menu entries: what the bottom bar does not already offer.
+  /// Overflow menu entries not already available on the toolbars.
   List<(ReaderCommand, String)> _menu(AppLocalizations l) => [
     for (final (command, label) in [
       (
         ReaderCommand.previousLocation,
         _actions.previousLocationLabel ?? l.readerPreviousLocation,
       ),
-      (
-        ReaderCommand.toggleBookmark,
-        _actions.isBookmarked?.call() == true
-            ? l.readerBookmarkRemove
-            : l.readerBookmarkAdd,
-      ),
+      if (!_actions.bookmarkSupported)
+        (ReaderCommand.toggleBookmark, l.readerBookmarkAdd),
       (ReaderCommand.bookmarks, l.readerBookmarks),
       (ReaderCommand.notes, l.readerLinks),
       (ReaderCommand.prefetch, l.prefetchTitle),
@@ -2143,7 +2154,6 @@ class _ReaderContentViewState extends State<ReaderContentView>
             : l.readerRetrySaveProgress,
       ),
       (ReaderCommand.retrySettings, l.readerSettingsFailure),
-      (ReaderCommand.toggleControls, l.hideReaderControls),
     ])
       if (_can(command)) (command, label),
   ];
@@ -2162,6 +2172,12 @@ class _ReaderContentViewState extends State<ReaderContentView>
               : const {ReaderCommand.toggleBookmark},
           returnToOrigin: widget.returnToOrigin,
           returnToOriginIcon: widget.returnToOriginIcon,
+          onToggleBookmark: _actions.bookmarkSupported
+              ? _command(context, ReaderCommand.toggleBookmark)
+              : null,
+          bookmarked:
+              _actions.bookmarkSupported &&
+              _actions.isBookmarked?.call() == true,
           showSearch: widget.search != null,
           onSearch: _command(context, ReaderCommand.search),
           onLeave: () => _leave(context),
@@ -2175,7 +2191,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
           showProgress: !completion,
           progress: completion
               ? const SizedBox.shrink()
-              : _progressLabel(l.readerChapterPercent),
+              : _progressLabel(l.readerChapterPercent, toolbar: true),
           onProgress: _command(context, ReaderCommand.progress),
           onSettings: _command(context, ReaderCommand.settings),
         ),

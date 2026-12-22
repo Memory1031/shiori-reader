@@ -336,7 +336,7 @@ class ReaderToolbarSurface extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     final hairline = BorderSide(
       color: theme.colorScheme.outlineVariant.withValues(
-        alpha: dark ? .85 : .75,
+        alpha: dark ? .55 : .45,
       ),
       width: .75,
     );
@@ -345,7 +345,7 @@ class ReaderToolbarSurface extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Color.alphaBlend(
-            ink.withValues(alpha: dark ? .11 : .07),
+            ink.withValues(alpha: dark ? .065 : .025),
             theme.scaffoldBackgroundColor,
           ),
           border: edge == VerticalDirection.down
@@ -353,8 +353,8 @@ class ReaderToolbarSurface extends StatelessWidget {
               : Border(top: hairline),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? .36 : .11),
-              blurRadius: 16,
+              color: Colors.black.withValues(alpha: dark ? .22 : .055),
+              blurRadius: 10,
               offset: Offset(0, edge == VerticalDirection.down ? 3 : -3),
             ),
           ],

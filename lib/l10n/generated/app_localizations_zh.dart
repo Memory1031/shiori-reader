@@ -1722,7 +1722,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bookmarkRemoved => '已取消书签';
 
   @override
-  String get bookmarkEmpty => '还没有书签，可从阅读器菜单添加。';
+  String get bookmarkEmpty => '还没有书签，点按顶部工具栏的书签图标即可添加。';
 
   @override
   String get bookmarkDelete => '删除书签';

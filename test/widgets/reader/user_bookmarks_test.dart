@@ -107,9 +107,19 @@ class Harness {
     fail('The repository navigation did not settle');
   }
 
-  Future<void> openMenu(WidgetTester t) async {
+  Future<void> showToolbar(WidgetTester t) async {
     view(t).chrome!.value = true;
     await t.pumpAndSettle();
+  }
+
+  Future<void> toggleBookmark(WidgetTester t, String action) async {
+    await showToolbar(t);
+    await t.tap(find.byTooltip(action));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> openMenu(WidgetTester t) async {
+    await showToolbar(t);
     await t.tap(find.byType(PopupMenuButton<ReaderCommand>));
     await t.pumpAndSettle();
   }
@@ -291,10 +301,12 @@ void main() {
     (t) async {
       final h = Harness();
       await h.pump(t);
-      await h.menu(t, 'Add bookmark');
+      await h.toggleBookmark(t, 'Add bookmark');
       final first = (await h.snapshot(t)).bookmarks.single;
+      expect(find.byTooltip('Remove bookmark'), findsOneWidget);
+      expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
       await h.openMenu(t);
-      expect(find.text('Remove bookmark'), findsOneWidget);
+      expect(find.text('Remove bookmark'), findsNothing);
       await t.tapAt(const Offset(10, 10));
       await t.pumpAndSettle();
       final viewport = h.view(t).viewportController!;
@@ -306,18 +318,18 @@ void main() {
         viewport.capture()!.blockKey,
         isNot(first.anchor.position.blockKey),
       );
-      await h.openMenu(t);
-      expect(find.text('Add bookmark'), findsOneWidget);
-      expect(find.text('Remove bookmark'), findsNothing);
+      await h.showToolbar(t);
+      expect(find.byTooltip('Add bookmark'), findsOneWidget);
+      expect(find.byTooltip('Remove bookmark'), findsNothing);
       await feedbackScreenshot(t, h.boundary, 'bookmark-unmarked-page');
-      await t.tap(find.text('Add bookmark'));
+      await t.tap(find.byTooltip('Add bookmark'));
       await t.pumpAndSettle();
       expect((await h.snapshot(t)).bookmarks, hasLength(2));
-      await h.menu(t, 'Remove bookmark');
+      await h.toggleBookmark(t, 'Remove bookmark');
       expect((await h.snapshot(t)).bookmarks.single.id, first.id);
       viewport.previous();
       await t.pumpAndSettle();
-      await h.menu(t, 'Remove bookmark');
+      await h.toggleBookmark(t, 'Remove bookmark');
       expect((await h.snapshot(t)).bookmarks, isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pumpAndSettle();
@@ -341,17 +353,17 @@ void main() {
       await t.pumpAndSettle();
       final raw = h.view(t).viewportController!.capture()!;
       expect(raw.blockFraction, closeTo(.51, 1e-7));
-      await h.menu(t, 'Add bookmark');
+      await h.toggleBookmark(t, 'Add bookmark');
       final saved = (await h.snapshot(t)).bookmarks.single.anchor.position;
       expect(saved.blockFraction, isNot(raw.blockFraction));
-      await h.openMenu(t);
-      expect(find.text('Remove bookmark'), findsOneWidget);
-      expect(find.text('Add bookmark'), findsNothing);
+      await h.showToolbar(t);
+      expect(find.byTooltip('Remove bookmark'), findsOneWidget);
+      expect(find.byTooltip('Add bookmark'), findsNothing);
       await feedbackScreenshot(t, h.boundary, 'bookmark-scrubber-saved');
-      await t.tap(find.text('Remove bookmark'));
+      await t.tap(find.byTooltip('Remove bookmark'));
       await t.pumpAndSettle();
       expect((await h.snapshot(t)).bookmarks, isEmpty);
-      await h.menu(t, 'Add bookmark');
+      await h.toggleBookmark(t, 'Add bookmark');
       expect((await h.snapshot(t)).bookmarks, hasLength(1));
       await t.pumpWidget(const SizedBox());
       await t.pumpAndSettle();
@@ -364,33 +376,29 @@ void main() {
       await h.pump(t, depth: 1);
       h.view(t).chrome!.value = true;
       await t.pumpAndSettle();
-      await t.tap(find.byType(PopupMenuButton<ReaderCommand>));
-      await t.pumpAndSettle();
-      final add = find.byWidgetPredicate(
-        (w) =>
-            w is PopupMenuItem<ReaderCommand> &&
-            w.value == ReaderCommand.toggleBookmark,
-      );
-      expect(t.widget<PopupMenuItem<ReaderCommand>>(add).enabled, isFalse);
-      expect(find.text('My bookmarks'), findsNothing);
       expect(
-        find.byTooltip('Bookmarks are not supported on this page.'),
-        findsOneWidget,
+        find.byKey(const ValueKey('reader-bookmark-toggle')),
+        findsNothing,
       );
+      expect(find.byType(PopupMenuButton<ReaderCommand>), findsNothing);
+      expect(h.view(t).actions.bookmarkSupported, isFalse);
+      expect(h.view(t).actions.showBookmarks, isNull);
       expect((await h.snapshot(t)).bookmarks, isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pumpAndSettle();
     },
   );
   testWidgets(
-    'menu add/cancel survives reflow; independent sheet has empty state and deletes',
+    'toolbar add/cancel survives reflow; independent sheet has empty state and deletes',
     (t) async {
       final h = Harness();
       await h.pump(t);
       await h.menu(t, 'My bookmarks');
       expect(find.byType(ReaderBookmarksPanel), findsOneWidget);
       expect(
-        find.text('No bookmarks yet. Add one from the reader menu.'),
+        find.text(
+          'No bookmarks yet. Use the bookmark button in the top bar to add one.',
+        ),
         findsOneWidget,
       );
       expect(find.byType(ReaderContentsPanel), findsNothing);
@@ -400,7 +408,7 @@ void main() {
         await t.tapAt(const Offset(10, 10));
         await t.pumpAndSettle();
       }
-      await h.menu(t, 'Add bookmark');
+      await h.toggleBookmark(t, 'Add bookmark');
       expect((await h.snapshot(t)).bookmarks.length, 1);
       final anchor = (await h.snapshot(t)).bookmarks.single.anchor.position;
       h
@@ -410,9 +418,9 @@ void main() {
       t.view.physicalSize = const Size(430, 880);
       await t.pumpAndSettle();
       expect(h.view(t).viewportController!.capture(), anchor);
-      await h.menu(t, 'Remove bookmark');
+      await h.toggleBookmark(t, 'Remove bookmark');
       expect((await h.snapshot(t)).bookmarks, isEmpty);
-      await h.menu(t, 'Add bookmark');
+      await h.toggleBookmark(t, 'Add bookmark');
       await h.menu(t, 'My bookmarks');
       final sheet = find.byType(BottomSheet);
       expect(t.getSize(sheet).height, lessThan(t.view.physicalSize.height / 2));
@@ -422,7 +430,9 @@ void main() {
       expect((await h.snapshot(t)).bookmarks, isEmpty);
       expect(find.byType(ReaderBookmarksPanel), findsOneWidget);
       expect(
-        find.text('No bookmarks yet. Add one from the reader menu.'),
+        find.text(
+          'No bookmarks yet. Use the bookmark button in the top bar to add one.',
+        ),
         findsOneWidget,
       );
       expect(t.getSize(sheet).height, lessThan(t.view.physicalSize.height / 2));

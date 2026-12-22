@@ -288,109 +288,148 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
             padding: EdgeInsets.only(
               bottom: MediaQuery.viewInsetsOf(context).bottom,
             ),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    ShioriSpace.page,
-                    ShioriSpace.small,
-                    ShioriSpace.small,
-                    0,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l.readerSearchBook,
-                          style: theme.textTheme.titleMedium,
-                        ),
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                // Keep the focused field and results mounted as the keyboard
+                // opens. In a shallow, wide viewport they share a single row.
+                final compact = bounds.maxHeight < 4 * kMinInteractiveDimension;
+                final split = compact && bounds.maxWidth >= ShioriLayout.panel;
+                return Flex(
+                  direction: split ? Axis.horizontal : Axis.vertical,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: split ? bounds.maxWidth / 2 : bounds.maxWidth,
+                        maxHeight: split
+                            ? bounds.maxHeight
+                            : (bounds.maxHeight - kMinInteractiveDimension)
+                                  .clamp(0, bounds.maxHeight),
                       ),
-                      IconButton(
-                        tooltip: MaterialLocalizations.of(
-                          context,
-                        ).closeButtonTooltip,
-                        onPressed: widget.onClose,
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: ShioriSpace.page,
-                    vertical: ShioriSpace.small,
-                  ),
-                  child: TextField(
-                    key: const ValueKey('reader-search-input'),
-                    controller: _input,
-                    focusNode: _focus,
-                    autofocus: true,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _submit(),
-                    onChanged: state.edit,
-                    decoration: InputDecoration(
-                      hintText: l.readerSearchHint,
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_input.text.isNotEmpty)
-                            IconButton(
-                              tooltip: l.readerSearchClear,
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                _input.clear();
-                                unawaited(state.clear());
-                                _refocus();
-                              },
-                            ),
-                          IconButton(
-                            tooltip: l.readerSearchSubmit,
-                            onPressed: _submit,
-                            icon: const Icon(Icons.search),
-                          ),
-                        ],
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: _controls(context, status, compact: compact),
                       ),
                     ),
-                  ),
-                ),
-                if (status != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: ShioriSpace.page,
-                    ),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        status,
-                        key: const ValueKey('reader-search-status'),
-                        style: theme.textTheme.bodySmall,
+                    if (split) const VerticalDivider(width: 1),
+                    Expanded(
+                      child: SizedBox(
+                        key: _viewport,
+                        child: LayoutBuilder(builder: _results),
                       ),
                     ),
-                  ),
-                if (state.draft.trim() != state.submitted &&
-                    state.submitted.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: ShioriSpace.page,
-                    ),
-                    child: Text(
-                      l.readerSearchDraft(state.submitted),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                Expanded(
-                  child: SizedBox(
-                    key: _viewport,
-                    child: LayoutBuilder(builder: _results),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _controls(
+    BuildContext context,
+    String? status, {
+    required bool compact,
+  }) {
+    final l = AppLocalizations.of(context), theme = Theme.of(context);
+    final close = IconButton(
+      tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+      onPressed: widget.onClose,
+      icon: const Icon(Icons.close),
+    );
+    return Column(
+      children: [
+        if (!compact)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ShioriSpace.page,
+              ShioriSpace.small,
+              ShioriSpace.small,
+              0,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l.readerSearchBook,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                close,
+              ],
+            ),
+          ),
+        Padding(
+          key: const ValueKey('reader-search-field-row'),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? ShioriSpace.small : ShioriSpace.page,
+            vertical: compact ? ShioriSpace.tight : ShioriSpace.small,
+          ),
+          child: Row(
+            children: [
+              if (compact) close,
+              Expanded(child: _searchField(l)),
+            ],
+          ),
+        ),
+        if (status != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.page),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                status,
+                key: const ValueKey('reader-search-status'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          ),
+        if (state.draft.trim() != state.submitted && state.submitted.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.page),
+            child: Text(
+              l.readerSearchDraft(state.submitted),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _searchField(AppLocalizations l) => TextField(
+    key: const ValueKey('reader-search-input'),
+    controller: _input,
+    focusNode: _focus,
+    autofocus: true,
+    textInputAction: TextInputAction.search,
+    onSubmitted: (_) => _submit(),
+    onChanged: state.edit,
+    decoration: InputDecoration(
+      hintText: l.readerSearchHint,
+      suffixIcon: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_input.text.isNotEmpty)
+            IconButton(
+              tooltip: l.readerSearchClear,
+              icon: const Icon(Icons.clear),
+              onPressed: () {
+                _input.clear();
+                unawaited(state.clear());
+                _refocus();
+              },
+            ),
+          IconButton(
+            tooltip: l.readerSearchSubmit,
+            onPressed: _submit,
+            icon: const Icon(Icons.search),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _result(BuildContext context, int index) {
     final l = AppLocalizations.of(context), theme = Theme.of(context);

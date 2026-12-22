@@ -340,21 +340,12 @@ void main() {
       }
 
       await more();
-      expect(menuLabels(tester), [
-        'Chapter notes',
-        'Novel details',
-        'Hide reading controls',
-      ]);
+      expect(menuLabels(tester), ['Chapter notes', 'Novel details']);
       await choose(tester, 'Chapter notes');
       expect(reader.links, 1);
       await more();
       await choose(tester, 'Novel details');
       expect(reader.details, 1);
-      await more();
-      await choose(tester, 'Hide reading controls');
-      expect(chromeVisible(), isFalse);
-
-      await key(tester, LogicalKeyboardKey.f2);
       await more();
       await key(tester, LogicalKeyboardKey.escape);
       expect(menuItems, findsNothing);
@@ -464,6 +455,9 @@ void main() {
       expect(reader.details, 1);
       expect(reader.fraction, start);
       expect(chromeVisible(), isTrue);
+      await rightClick(tester, const Offset(800, 500));
+      await choose(tester, 'Hide reading controls');
+      expect(chromeVisible(), isFalse);
     }, variant: windows);
 
     for (final (name, shift) in [('Menu key', false), ('Shift+F10', true)]) {
@@ -823,26 +817,25 @@ void main() {
           expect(tester.takeException(), isNull);
           final group = find.byKey(const ValueKey('reader-bottom-group'));
           final rect = tester.getRect(group);
+          final left = tester.getRect(contentsButton);
+          final middle = tester.getRect(progressButton);
+          final right = tester.getRect(find.byTooltip(settingsTip));
+          expect(left.width, closeTo(right.width, .5));
+          expect(middle.center.dx, closeTo(rect.center.dx, .5));
           if (rect.width < width - 32) {
-            expect(rect.center.dx, moreOrLessEquals(width / 2, epsilon: 1));
+            expect(middle.center.dx, closeTo(width / 2, 1));
           }
+          expect(left.width, greaterThanOrEqualTo(ReaderBottomBar.sideWidth));
           expect(
-            tester.getSize(contentsButton).width,
-            greaterThanOrEqualTo(ReaderBottomBar.contentsWidth),
-          );
-          expect(
-            tester.getSize(progressButton).width,
+            middle.width,
             greaterThanOrEqualTo(ReaderBottomBar.progressWidth),
-          );
-          expect(
-            tester.getSize(find.byTooltip(settingsTip)).width,
-            greaterThanOrEqualTo(ReaderBottomBar.settingsWidth),
           );
           // No label is cut short.
           for (final label in [
             find.text('Contents'),
             progressLabel,
             find.text('Aa'),
+            find.text('Settings'),
           ]) {
             final text = tester.renderObject<RenderParagraph>(
               find.descendant(
@@ -864,6 +857,26 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'narrow large text keeps progress readable and contents tappable',
+    (tester) async {
+      await pumpReader(
+        tester,
+        size: const Size(320, 680),
+        textScale: 1.4,
+        chrome: true,
+      );
+      expect(find.text('Contents'), findsNothing);
+      final percent = find.text('0%');
+      expect(percent.hitTestable(), findsOneWidget);
+      expect(tester.widget<Text>(percent).semanticsLabel, 'Chapter 0%');
+      await tester.tap(contentsButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReaderContentsPanel), findsOneWidget);
+    },
+    variant: android,
+  );
 
   testWidgets('touch platforms keep their keys, bar and taps', (tester) async {
     final reader = await pumpReader(tester, size: const Size(800, 1200));

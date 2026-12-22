@@ -1314,6 +1314,45 @@ void main() {
   );
 
   testWidgets(
+    'a landscape keyboard keeps the search field and results usable',
+    (tester) async {
+      final reader = await f.mount(
+        tester,
+        size: const Size(740, 360),
+        repositoryFactory: ReaderSearchRepository.new,
+      );
+      final origin = reader.position(tester);
+      await f.toggle(tester);
+      await tester.tap(find.byKey(const ValueKey('reader-search-open')));
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('reader-search-input'));
+      final field = tester.state(input);
+      await tester.enterText(input, 'later');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+      await tester.pumpAndSettle();
+      expect(tester.state(input), same(field));
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+      expect(find.byTooltip('Search').hitTestable(), findsOneWidget);
+      await submit(tester, search(reader, tester), 'later');
+      final results = find.byKey(const ValueKey('reader-search-results'));
+      expect(tester.getRect(input).bottom, lessThanOrEqualTo(180));
+      expect(tester.getRect(results).height, greaterThanOrEqualTo(48));
+      expect(tester.getRect(results).bottom, lessThanOrEqualTo(180));
+      expect(
+        find.byKey(const ValueKey('reader-search-result-0')).hitTestable(),
+        findsOneWidget,
+      );
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(tester.state(input), same(field));
+      expect(tester.widget<TextField>(input).controller!.text, 'later');
+      expect(reader.position(tester), origin);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'touch sheet keyboard preserves underlying pagination and dismisses without navigation',
     (tester) async {
       await fonts(tester);

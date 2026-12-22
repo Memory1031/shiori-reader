@@ -1,12 +1,26 @@
-import '../../shared/widgets/desktop_content_frame.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../app/theme/shiori_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/capabilities.dart';
+import '../../shared/widgets/desktop_content_frame.dart';
 import '../../shared/widgets/shiori_menu.dart';
 import 'reader_chrome.dart';
 import 'reader_commands.dart';
+
+double readerLabelWidth(BuildContext context, String label, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: label, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
 
 /// Title row with back / return and the overflow menu. Placement agnostic:
 /// it fills whatever box its host gives it.
@@ -22,11 +36,14 @@ class ReaderTopBar extends StatelessWidget {
     this.returnToOriginIcon,
     this.showSearch = false,
     this.onSearch,
+    this.bookmarked = false,
+    this.onToggleBookmark,
   });
   final String title;
   final Set<ReaderCommand> disabledCommands;
   final bool showSearch;
-  final VoidCallback? onSearch;
+  final VoidCallback? onSearch, onToggleBookmark;
+  final bool bookmarked;
   final VoidCallback onLeave;
 
   /// A linked (auxiliary) reader returns to its origin instead of going back.
@@ -38,6 +55,7 @@ class ReaderTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final hasMenu = menu.any((item) => !disabledCommands.contains(item.$1));
     return Row(
       children: [
         if (returnToOriginIcon case final icon?)
@@ -62,6 +80,18 @@ class ReaderTopBar extends StatelessWidget {
             ),
           ),
         ),
+        if (onToggleBookmark != null)
+          IconButton(
+            key: const ValueKey('reader-bookmark-toggle'),
+            tooltip: bookmarked ? l.readerBookmarkRemove : l.readerBookmarkAdd,
+            onPressed: onToggleBookmark,
+            isSelected: bookmarked,
+            icon: const Icon(Icons.bookmark_border_rounded),
+            selectedIcon: Icon(
+              Icons.bookmark_rounded,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
         if (showSearch)
           IconButton(
             key: const ValueKey('reader-search-open'),
@@ -69,32 +99,59 @@ class ReaderTopBar extends StatelessWidget {
             onPressed: onSearch,
             icon: const Icon(Icons.search),
           ),
-        PopupMenuButton<ReaderCommand>(
-          tooltip: l.moreActions,
-          icon: const Icon(Icons.more_horiz),
-          onSelected: onMenu,
-          itemBuilder: (_) => [
-            for (final (action, label) in menu)
-              ShioriMenuItem(
-                value: action,
-                label: label,
-                enabled: !disabledCommands.contains(action),
-                disabledReason: action == ReaderCommand.toggleBookmark
-                    ? l.bookmarkUnsupported
-                    : null,
-              ),
-          ],
-        ),
+        if (hasMenu)
+          PopupMenuButton<ReaderCommand>(
+            tooltip: l.moreActions,
+            icon: const Icon(Icons.more_horiz),
+            onSelected: onMenu,
+            itemBuilder: (_) => [
+              for (final (index, (action, label)) in menu.indexed) ...[
+                if (index > 0 &&
+                    _menuGroup(menu[index - 1].$1) != _menuGroup(action))
+                  const PopupMenuDivider(height: ShioriSpace.small),
+                ShioriMenuItem(
+                  icon: _menuIcon(action),
+                  value: action,
+                  label: label,
+                  enabled: !disabledCommands.contains(action),
+                  disabledReason: action == ReaderCommand.toggleBookmark
+                      ? l.bookmarkUnsupported
+                      : null,
+                ),
+              ],
+            ],
+          )
+        else if (!showSearch && onToggleBookmark == null)
+          const SizedBox(width: ShioriSpace.page),
       ],
     );
   }
+
+  static ReaderCommand _menuGroup(ReaderCommand command) => switch (command) {
+    ReaderCommand.toggleBookmark ||
+    ReaderCommand.notes => ReaderCommand.bookmarks,
+    ReaderCommand.prefetch => ReaderCommand.details,
+    ReaderCommand.retrySettings => ReaderCommand.retrySave,
+    _ => command,
+  };
+
+  static IconData? _menuIcon(ReaderCommand command) => switch (command) {
+    ReaderCommand.previousLocation => Icons.undo_rounded,
+    ReaderCommand.toggleBookmark => Icons.bookmark_border_rounded,
+    ReaderCommand.bookmarks => Icons.bookmarks_outlined,
+    ReaderCommand.notes => Icons.notes_rounded,
+    ReaderCommand.prefetch => Icons.download_for_offline_outlined,
+    ReaderCommand.details => Icons.info_outline_rounded,
+    ReaderCommand.retrySave ||
+    ReaderCommand.retrySettings => Icons.refresh_rounded,
+    _ => null,
+  };
 }
 
 /// Contents, progress and typography entry points.
 ///
-/// Phones and tablets spread the three across the bar. Where a pointer is
-/// the primary input they sit together in the middle at their own widths,
-/// and their tooltips name their shortcuts.
+/// Compact layouts spread controls across the bar. Wide layouts group them
+/// around the progress button, with equal space for contents and settings.
 class ReaderBottomBar extends StatelessWidget {
   const ReaderBottomBar({
     super.key,
@@ -121,16 +178,14 @@ class ReaderBottomBar extends StatelessWidget {
 
   /// Least widths of the grouped controls, so the group keeps its shape as
   /// the percentage changes. Longer labels and larger text widen them.
-  static const contentsWidth = 96.0;
+  static const sideWidth = 96.0;
   static const progressWidth = 120.0;
-  static const settingsWidth = 48.0;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final grouped = DesktopLayoutScope.useDesktopPage(context);
     String tip(String action, String shortcut) =>
         ShioriCapabilities.of(context).pointerFirst
@@ -140,83 +195,104 @@ class ReaderBottomBar extends StatelessWidget {
           )
         : action;
     final actionStyle = TextButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
+      foregroundColor: colors.onSurface,
+      padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.small),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(ShioriShape.control),
       ),
     );
-    final contents = Tooltip(
+    Widget contents({bool compact = false}) => Tooltip(
       message: tip(contentsTooltip, ReaderShortcutLabels.contents),
-      child: TextButton.icon(
-        onPressed: onContents,
-        style: actionStyle,
-        icon: const Icon(Icons.list, size: 20),
-        label: Text(l.catalogTitle),
-      ),
+      child: compact
+          ? TextButton(
+              onPressed: onContents,
+              style: actionStyle,
+              child: Icon(Icons.list, size: 22, semanticLabel: l.catalogTitle),
+            )
+          : TextButton.icon(
+              onPressed: onContents,
+              style: actionStyle,
+              icon: const Icon(Icons.list, size: 22),
+              label: Text(l.catalogTitle, maxLines: 1),
+            ),
     );
     final progress = !showProgress
         ? const SizedBox.shrink()
         : TextButton(
             key: progressKey,
             onPressed: onProgress,
-            style: TextButton.styleFrom(
-              foregroundColor: colors.onSurface,
-              disabledForegroundColor: colors.onSurfaceVariant.withValues(
-                alpha: .55,
-              ),
-              backgroundColor: colors.onSurface.withValues(
-                alpha: onProgress == null
-                    ? (dark ? .04 : .03)
-                    : (dark ? .09 : .055),
-              ),
-              minimumSize: const Size(48, 36),
-              tapTargetSize: MaterialTapTargetSize.padded,
-              padding: const EdgeInsets.symmetric(
-                horizontal: ShioriSpace.item,
-                vertical: ShioriSpace.tight + 2,
-              ),
-              side: BorderSide(
-                color: colors.outlineVariant.withValues(
-                  alpha: onProgress == null ? .3 : (dark ? .65 : .55),
+            style: actionStyle.copyWith(
+              textStyle: WidgetStatePropertyAll(
+                theme.textTheme.labelLarge?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                width: .5,
               ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(ShioriShape.sheet),
-              ),
-              textStyle: (theme.textTheme.labelMedium ?? const TextStyle())
-                  .copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
             ),
             child: this.progress,
           );
+    final typeStyle = theme.textTheme.titleSmall!.copyWith(
+      fontSize: 16,
+      letterSpacing: -0.2,
+    );
     final settings = Tooltip(
       message: tip(l.readerSettings, ReaderShortcutLabels.settings),
-      child: TextButton(
-        onPressed: onSettings,
-        style: actionStyle,
-        child: Text(
-          'Aa',
-          semanticsLabel: l.readerSettings,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontSize: 16,
-            letterSpacing: -0.2,
-          ),
-        ),
-      ),
+      child: grouped
+          ? TextButton.icon(
+              onPressed: onSettings,
+              style: actionStyle,
+              icon: ExcludeSemantics(child: Text('Aa', style: typeStyle)),
+              label: Text(
+                l.homeSettingsTitle,
+                semanticsLabel: l.readerSettings,
+              ),
+            )
+          : TextButton(
+              onPressed: onSettings,
+              style: actionStyle,
+              child: Text(
+                'Aa',
+                semanticsLabel: l.readerSettings,
+                style: typeStyle,
+              ),
+            ),
     );
     if (!grouped) {
-      return Row(
-        children: [
-          Expanded(child: Center(child: contents)),
-          Expanded(child: Center(child: progress)),
-          Expanded(child: Center(child: settings)),
-        ],
+      return LayoutBuilder(
+        builder: (context, bounds) {
+          // Keep the percentage centered. Reclaim the label's space before
+          // shortening the progress text or reducing the touch targets.
+          final labelWidth = readerLabelWidth(
+            context,
+            l.catalogTitle,
+            theme.textTheme.labelLarge!,
+          );
+          final compact =
+              labelWidth + 22 + 3 * ShioriSpace.small > bounds.maxWidth / 3;
+          return Row(
+            children: [
+              Expanded(
+                child: Center(child: contents(compact: compact)),
+              ),
+              Expanded(
+                flex: compact ? 2 : 1,
+                child: Center(child: progress),
+              ),
+              Expanded(child: Center(child: settings)),
+            ],
+          );
+        },
       );
     }
+    final labelStyle = theme.textTheme.labelLarge!;
+    final side = math.max(
+      sideWidth,
+      3 * ShioriSpace.small +
+          math.max(
+            22 + readerLabelWidth(context, l.catalogTitle, labelStyle),
+            readerLabelWidth(context, 'Aa', typeStyle) +
+                readerLabelWidth(context, l.homeSettingsTitle, labelStyle),
+          ),
+    );
     Widget least(double width, Widget child) => ConstrainedBox(
       constraints: BoxConstraints(minWidth: width),
       child: child,
@@ -231,7 +307,7 @@ class ReaderBottomBar extends StatelessWidget {
           key: const ValueKey('reader-bottom-group'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            least(contentsWidth, contents),
+            least(side, contents()),
             const SizedBox(width: ShioriSpace.small),
             least(
               progressWidth,
@@ -246,10 +322,73 @@ class ReaderBottomBar extends StatelessWidget {
                     ),
             ),
             const SizedBox(width: ShioriSpace.small),
-            least(settingsWidth, settings),
+            least(side, settings),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The ring follows the displayed percentage during a turn. Only the text
+/// announces the confirmed position to screen readers.
+class ReaderToolbarProgress extends StatelessWidget {
+  const ReaderToolbarProgress({
+    super.key,
+    required this.percent,
+    required this.label,
+    required this.semanticsLabel,
+  });
+
+  final int percent;
+  final String label, semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Text display(String visible) => Text(
+      visible,
+      semanticsLabel: semanticsLabel,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(
+          child: SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(
+              value: percent / 100,
+              padding: EdgeInsets.zero,
+              strokeWidth: 2.3,
+              strokeCap: StrokeCap.round,
+              color: colors.primary,
+              backgroundColor: colors.onSurface.withValues(alpha: .14),
+            ),
+          ),
+        ),
+        const SizedBox(width: ShioriSpace.small),
+        Flexible(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (!constraints.hasBoundedWidth ||
+                  readerLabelWidth(
+                        context,
+                        label,
+                        DefaultTextStyle.of(context).style,
+                      ) <=
+                      constraints.maxWidth) {
+                return display(label);
+              }
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                child: display('$percent%'),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -402,7 +541,7 @@ class ReaderRunningChrome extends StatelessWidget {
     required this.title,
     required this.progress,
     required this.statusRow,
-    this.reserveReturnSpace = false,
+    this.returnWidth = 0,
   });
   final ReaderChromeMetrics metrics;
 
@@ -411,16 +550,19 @@ class ReaderRunningChrome extends StatelessWidget {
   final String title;
   final Widget progress;
   final bool statusRow;
-  final bool reserveReturnSpace;
+  final double returnWidth;
 
   @override
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant.withValues(
       alpha: ReaderChromeMetrics.mutedAlpha,
     );
-    final titleMargin = reserveReturnSpace && margin < 48 + ShioriSpace.small
-        ? 48 + ShioriSpace.small
-        : margin;
+    // Reserve the same space on both sides so the book title stays centered
+    // when the return label collapses.
+    final titleMargin = margin.clamp(
+      returnWidth + ShioriSpace.small,
+      double.infinity,
+    );
     return IgnorePointer(
       child: Stack(
         children: [
@@ -524,23 +666,49 @@ class ReaderProgressWarning extends StatelessWidget {
   }
 }
 
+enum ReaderQuickReturn { hidden, labeled, icon }
+
 /// Independent of the non-interactive running title and of page geometry.
 class ReaderLocationReturn extends StatelessWidget {
   const ReaderLocationReturn({
     super.key,
     required this.visible,
+    required this.width,
     required this.onPressed,
     required this.metrics,
-    this.label,
+    required this.label,
   });
-  final String? label;
+  final String label;
   final ReaderChromeMetrics metrics;
   final bool visible;
+  final double width;
   final VoidCallback onPressed;
+
+  static double widthFor(BuildContext context, String label) {
+    final desired =
+        kMinInteractiveDimension +
+        ShioriSpace.tight +
+        readerLabelWidth(
+          context,
+          label,
+          Theme.of(context).textTheme.labelMedium!,
+        );
+    // Keep at least two tap targets' worth of space for the running title.
+    final available =
+        MediaQuery.sizeOf(context).width / 2 -
+        kMinInteractiveDimension -
+        ShioriSpace.small;
+    return desired <= available ? desired : kMinInteractiveDimension;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final height = metrics.header < 48 ? 48.0 : metrics.header;
+    final height = metrics.header.clamp(
+      kMinInteractiveDimension,
+      double.infinity,
+    );
+    final labeled = width > kMinInteractiveDimension;
+    final colors = Theme.of(context).colorScheme;
     return IgnorePointer(
       ignoring: !visible,
       child: ExcludeFocus(
@@ -552,36 +720,48 @@ class ReaderLocationReturn extends StatelessWidget {
             duration: ShioriMotion.of(context, ShioriMotion.feedback),
             curve: Curves.easeOut,
             child: SizedBox(
-              width: 48,
+              width: width,
               height: height,
-              child: IconButton(
-                key: const ValueKey('reader-location-return'),
-                tooltip:
-                    label ??
-                    AppLocalizations.of(context).readerPreviousLocation,
-                onPressed: onPressed,
-                style: IconButton.styleFrom(
-                  // Match the running title's centre after its asymmetric gutters.
-                  padding: EdgeInsets.only(
-                    top:
-                        metrics.header +
-                        ReaderChromeMetrics.edge -
-                        ReaderChromeMetrics.inner -
-                        height,
+              child: Tooltip(
+                message: label,
+                excludeFromSemantics: true,
+                child: TextButton(
+                  key: const ValueKey('reader-location-return'),
+                  onPressed: onPressed,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.standard,
+                    padding: EdgeInsets.only(
+                      top:
+                          metrics.header +
+                          ReaderChromeMetrics.edge -
+                          ReaderChromeMetrics.inner -
+                          height,
+                    ),
+                    foregroundColor: labeled
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                    textStyle: Theme.of(context).textTheme.labelMedium,
                   ),
-                  foregroundColor: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(ShioriShape.control),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.undo_rounded,
+                        size: 22,
+                        semanticLabel: labeled ? null : label,
+                      ),
+                      if (labeled) ...[
+                        const SizedBox(width: ShioriSpace.tight),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                ),
-                icon: Icon(
-                  Icons.undo_rounded,
-                  size: 22,
-                  semanticLabel: AppLocalizations.of(
-                    context,
-                  ).readerPreviousLocation,
                 ),
               ),
             ),
