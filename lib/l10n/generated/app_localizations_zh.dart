@@ -539,7 +539,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerPageTurnNone => '无动画';
 
   @override
-  String get readerControlsHint => '点按正文中间显示或隐藏工具栏，点按两侧或左右拖动翻页。';
+  String get readerControlsHint => '工具栏';
+
+  @override
+  String get readerSwipeHint => '也可以左右滑动翻页';
+
+  @override
+  String get readerTurnHint => '翻页';
+
+  @override
+  String get readerWheelHint => '滚轮翻页';
+
+  @override
+  String get readerToggleHint => '显示或隐藏工具栏';
 
   @override
   String get readerGotIt => '知道了';
@@ -760,7 +772,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get prefetchNotice => '将自动缓存下一章正文和前 4 张插图，可能使用流量。';
 
   @override
-  String get prefetchTurnOff => '关闭';
+  String get prefetchTurnOff => '关闭预缓存';
 
   @override
   String get prefetchPick => '选择提前缓存章节';
@@ -803,6 +815,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get prefetchTarget => '后续章节';
+
+  @override
+  String get prefetchSelected => '所选章节';
+
+  @override
+  String get prefetchWithSelected => '当前章节插图和所选章节';
 
   @override
   String get prefetchBoth => '当前章节插图和后续章节';
@@ -1074,6 +1092,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appAccentSoftPink => '淡粉';
+
+  @override
+  String get readerOpening => '正在打开书籍…';
+
+  @override
+  String get readerOpenFailed => '暂时无法打开书籍';
+
+  @override
+  String get readerChapterUnavailable => '暂时无法打开章节';
+
+  @override
+  String get readerChapterNotCached => '本章尚未缓存';
+
+  @override
+  String get readerOfflineHint => '请从目录选择已缓存的章节，或联网后从书架重新打开这本书。';
+
+  @override
+  String get readerOfflineReopen => '联网后，请从书架重新打开这本书。';
+
+  @override
+  String get readerOfflineTurnFailed => '目标章节尚未缓存，已保留当前页。';
 
   @override
   String get readerChapterLoadFailed => '暂时无法打开目标章节，已保留当前页面。';

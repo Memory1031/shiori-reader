@@ -563,17 +563,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readerPageTurnNone => 'None';
 
   @override
-  String get readerControlsHint =>
-      'Tap the center to show or hide controls. Tap either side or swipe horizontally to turn pages.';
+  String get readerControlsHint => 'Tools';
+
+  @override
+  String get readerSwipeHint => 'Swipe to turn pages';
+
+  @override
+  String get readerTurnHint => 'Turn pages';
+
+  @override
+  String get readerWheelHint => 'Scroll to turn pages';
+
+  @override
+  String get readerToggleHint => 'Toggle controls';
 
   @override
   String get readerGotIt => 'Got it';
 
   @override
-  String get readerPreviousPage => 'Previous page';
+  String get readerPreviousPage => 'Prev';
 
   @override
-  String get readerNextPage => 'Next page';
+  String get readerNextPage => 'Next';
 
   @override
   String readerChapterProgress(String percent) {
@@ -802,13 +813,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefetchAutomatic => 'Auto';
 
   @override
-  String get prefetchFollow => 'Cache next chapter automatically';
+  String get prefetchFollow => 'Auto-cache next chapter';
 
   @override
   String get prefetchManual => 'Manual';
 
   @override
-  String get prefetchManualPick => 'Choose a chapter manually';
+  String get prefetchManualPick => 'Choose manually';
 
   @override
   String get prefetchNone => 'Off for this chapter';
@@ -835,23 +846,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get prefetchScopeHint =>
-      'Caches the selected chapter\'s text and all images. Page order stays unchanged.';
+      'Includes all text and images. Reading order stays the same.';
 
   @override
   String get prefetchNotice =>
-      'Auto-cache next text and 4 images. Data charges may apply.';
+      'Preloading the next chapter and its first 4 images may use mobile data.';
 
   @override
-  String get prefetchTurnOff => 'Turn off';
+  String get prefetchTurnOff => 'Stop preloading';
 
   @override
-  String get prefetchPick => 'Choose chapter to cache';
+  String get prefetchPick => 'Choose a chapter';
 
   @override
   String get prefetchReading => 'Reading';
 
   @override
-  String get prefetchNoTarget => 'Off for this chapter only';
+  String get prefetchNoTarget => 'Off for this chapter';
 
   @override
   String get prefetchNoOptions => 'No other chapters available';
@@ -885,6 +896,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get prefetchTarget => 'Next chapter';
+
+  @override
+  String get prefetchSelected => 'Selected chapter';
+
+  @override
+  String get prefetchWithSelected => 'Current images and selected chapter';
 
   @override
   String get prefetchBoth => 'Images in this chapter and the next chapter';
@@ -1194,6 +1211,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appAccentSoftPink => 'Soft pink';
+
+  @override
+  String get readerOpening => 'Opening book…';
+
+  @override
+  String get readerOpenFailed => 'Couldn’t open the book';
+
+  @override
+  String get readerChapterUnavailable => 'Couldn’t open this chapter';
+
+  @override
+  String get readerChapterNotCached => 'Chapter not cached';
+
+  @override
+  String get readerOfflineHint =>
+      'Choose a cached chapter from the contents, or reopen the book from your shelf when online.';
+
+  @override
+  String get readerOfflineReopen =>
+      'Reopen this book from your shelf when you’re online.';
+
+  @override
+  String get readerOfflineTurnFailed =>
+      'That chapter isn’t cached. You’re still on the same page.';
 
   @override
   String get readerChapterLoadFailed =>

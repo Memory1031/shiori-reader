@@ -378,11 +378,13 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
         null,
       ),
     };
-    final detail = !next
-        ? l.prefetchImages
-        : state.currentEnabled
-        ? l.prefetchBoth
-        : l.prefetchTarget;
+    final detail = switch ((next, state.mode, state.currentEnabled)) {
+      (false, _, _) => l.prefetchImages,
+      (_, PrefetchMode.manual, true) => l.prefetchWithSelected,
+      (_, PrefetchMode.manual, false) => l.prefetchSelected,
+      (_, _, true) => l.prefetchBoth,
+      _ => l.prefetchTarget,
+    };
     return Semantics(
       liveRegion: true,
       child: Container(

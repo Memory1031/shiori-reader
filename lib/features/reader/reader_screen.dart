@@ -29,6 +29,7 @@ export 'reader_actions.dart' show ReaderActions;
 import 'reader_actions.dart';
 import 'reader_chrome.dart';
 import 'reader_commands.dart';
+import 'reader_controls_hint.dart';
 import 'reader_contents.dart';
 import 'article_contents.dart';
 import 'reader_contents_session.dart';
@@ -424,7 +425,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
       _settingsReady = true;
       _settings = _preferences.value;
       _hintVisible = widget.active && !_settings.controlsHintSeen;
-      if (widget.active) _chrome.value = _hintVisible;
+      if (widget.active) _chrome.value = false;
     });
     if (widget.active && widget.session?.usedFallback == true) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -925,6 +926,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
   /// The one handler behind toolbar buttons, menus and shortcuts.
   void _run(BuildContext context, ReaderCommand command) {
     if (!_interactive || !_can(command)) return;
+    if (_hintVisible) _dismissHint();
     ReadingStatisticsScope.maybeOf(
       context,
     )?.bookActivity(widget.content.key.novelKey);
@@ -1090,6 +1092,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
   Offset _secondaryDown = Offset.zero;
 
   void _pointerDown(PointerDownEvent event) {
+    if (_hintVisible && _interactive) _dismissHint();
     final secondary =
         event.kind == PointerDeviceKind.mouse &&
         event.buttons == kSecondaryMouseButton;
@@ -1208,6 +1211,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         _wheelCooldown = null;
       });
       if (active || _dragging || _paged.isRestoring) return;
+      if (_hintVisible) _dismissHint();
       _turnPage(event.scrollDelta.dy > 0, queueIfTurning: false);
     });
   }
@@ -1425,17 +1429,10 @@ class _ReaderContentViewState extends State<ReaderContentView>
                                   ),
                             ),
                             if (_hintVisible && widget.completion == null)
-                              Positioned(
-                                left: ShioriSpace.item,
-                                right: ShioriSpace.item,
-                                bottom:
-                                    ReaderChromeMetrics.of(context).bottomBar +
-                                    ShioriSpace.medium,
-                                child: Center(
-                                  child: ReaderControlsHint(
-                                    onDismiss: _dismissHint,
-                                  ),
-                                ),
+                              ReaderControlsHint(
+                                pageWidth: _pageWidth(pageBounds),
+                                wheelTurnsPages: !_usesPresentation,
+                                onDismiss: _dismissHint,
                               ),
                           ],
                         ),
@@ -1581,6 +1578,20 @@ class _ReaderContentViewState extends State<ReaderContentView>
     );
   }
 
+  bool _spread(BoxConstraints bounds) =>
+      !_usesPresentation &&
+      _isProse(widget.content) &&
+      bounds.maxWidth - _pageInsets.horizontal - 2 * _margin >=
+          2 * readerMinColumnWidth + readerColumnGap;
+
+  double _pageWidth(BoxConstraints bounds) {
+    final available = bounds.maxWidth - _pageInsets.horizontal - 2 * _margin;
+    final limit = _spread(bounds)
+        ? 2 * readerMaxPageWidth + readerColumnGap
+        : readerMaxPageWidth;
+    return available.clamp(0.0, limit);
+  }
+
   /// The paginated page (native or EPUB presentation) inside stable gutters
   /// that keep showing / hiding the toolbars from repaginating content.
   Widget _page(
@@ -1591,11 +1602,6 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final chrome = ReaderChromeMetrics.of(context);
     final windowsPresentation =
         _usesPresentation && EpubWebViewHost.usesInlineView(context);
-    final spread =
-        !_usesPresentation &&
-        _isProse(widget.content) &&
-        pageBounds.maxWidth - _pageInsets.horizontal - 2 * _margin >=
-            2 * readerMinColumnWidth + readerColumnGap;
     final page = Listener(
       onPointerSignal: _scrollPage,
       onPointerDown: _pointerDown,
@@ -1613,9 +1619,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
             constraints: BoxConstraints(
               maxWidth: windowsPresentation
                   ? pageBounds.maxWidth
-                  : spread
-                  ? 2 * readerMaxPageWidth + readerColumnGap
-                  : readerMaxPageWidth,
+                  : _pageWidth(pageBounds),
             ),
             child: LayoutBuilder(
               builder: (context, bounds) => _usesPresentation
@@ -1624,7 +1628,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
                       context,
                       pageBounds: pageBounds,
                       bounds: bounds,
-                      columns: spread ? 2 : 1,
+                      columns: _spread(pageBounds) ? 2 : 1,
                       layout: layout,
                       contentTop: _pageInsets.top + chrome.header,
                     ),

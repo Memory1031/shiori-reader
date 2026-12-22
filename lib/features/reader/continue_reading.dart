@@ -239,6 +239,7 @@ class _ContinueReadingScreenState extends State<ContinueReadingScreen> {
             child: controller.failure != null
                 ? FailureView(
                     failure: controller.failure!,
+                    heading: ReaderFailureHeading(strings.readerOpenFailed),
                     onRetry: controller.load,
                   )
                 : Center(

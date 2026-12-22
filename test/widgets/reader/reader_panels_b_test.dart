@@ -1282,6 +1282,10 @@ void main() {
         expect(engine.state.target, next.key);
         expect(engine.state.mode, PrefetchMode.manual);
         expect(
+          find.text('Current images and selected chapter'),
+          findsOneWidget,
+        );
+        expect(
           find.descendant(of: target, matching: find.text(next.title)),
           findsOneWidget,
         );
@@ -1329,7 +1333,7 @@ void main() {
         engine.state = const PrefetchState(noticePending: true);
         await online.pump();
         expect(engine.state.noticePending, isFalse);
-        await tester.tap(find.text('Turn off'));
+        await tester.tap(find.text('Stop preloading'));
         await tester.pumpAndSettle();
         expect(engine.state.nextEnabled, isFalse);
         expect(engine.state.currentEnabled, isTrue);

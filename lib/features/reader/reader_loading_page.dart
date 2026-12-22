@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme/shiori_theme.dart';
+import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/state_views.dart';
 
 /// Keep the loading geometry independent of system bars and reader toolbars.
@@ -14,7 +15,7 @@ class ReaderLoadingPage extends StatelessWidget {
     body: Stack(
       fit: StackFit.expand,
       children: [
-        const LoadingView(),
+        LoadingView(message: AppLocalizations.of(context).readerOpening),
         if (Navigator.of(context).canPop())
           const Positioned(
             top: 0,
@@ -24,6 +25,34 @@ class ReaderLoadingPage extends StatelessWidget {
       ],
     ),
   );
+}
+
+class ReaderFailureHeading extends StatelessWidget {
+  const ReaderFailureHeading(this.title, {super.key, this.offline = false});
+
+  final String title;
+  final bool offline;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          offline ? Icons.cloud_off_outlined : Icons.menu_book_outlined,
+          color: theme.colorScheme.primary,
+          size: 36,
+        ),
+        const SizedBox(height: ShioriSpace.page),
+        Text(
+          title,
+          style: theme.textTheme.titleLarge,
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
 }
 
 /// The page stays mounted and lays out beneath the paper until restoration ends.

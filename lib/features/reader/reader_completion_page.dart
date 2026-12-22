@@ -160,8 +160,8 @@ class _ReaderCompletionPageState extends State<ReaderCompletionPage> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               CustomPaint(
-                                size: const Size(18, 34),
-                                painter: _RibbonPainter(accent),
+                                size: const Size(52, 42),
+                                painter: _ClosingBookPainter(accent),
                               ),
                               const SizedBox(height: 28),
                               Text(
@@ -254,27 +254,53 @@ class _ReaderCompletionPageState extends State<ReaderCompletionPage> {
   }
 }
 
-/// The app's bookmark ribbon (栞): a flat strip with a swallowtail end.
-class _RibbonPainter extends CustomPainter {
-  const _RibbonPainter(this.color);
+/// Mirrored leaves and a small diamond echoing the rule below the title.
+class _ClosingBookPainter extends CustomPainter {
+  const _ClosingBookPainter(this.color);
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final notch = size.width * .42;
+    canvas.save();
+    canvas.translate(size.width / 2, 0);
+    final ink = Paint()..color = color;
     canvas.drawPath(
       Path()
-        ..lineTo(size.width, 0)
-        ..lineTo(size.width, size.height)
-        ..lineTo(size.width / 2, size.height - notch)
-        ..lineTo(0, size.height)
+        ..moveTo(0, 0)
+        ..lineTo(3.5, 6)
+        ..lineTo(0, 12)
+        ..lineTo(-3.5, 6)
         ..close(),
-      Paint()..color = color,
+      ink,
     );
+    final leaf = Path()
+      ..moveTo(0, 20)
+      ..quadraticBezierTo(8, 12, 21, 13)
+      ..lineTo(21, 32)
+      ..quadraticBezierTo(9, 31, 0, 38)
+      ..close();
+    final cover = Path()
+      ..moveTo(25, 18)
+      ..lineTo(25, 36)
+      ..quadraticBezierTo(10, 35, 0, 41);
+    final line = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    ink.color = color.withValues(alpha: .09);
+    for (var side = 0; side < 2; side++) {
+      canvas.drawPath(leaf, ink);
+      canvas.drawPath(leaf, line);
+      canvas.drawPath(cover, line);
+      canvas.scale(-1, 1);
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_RibbonPainter old) => old.color != color;
+  bool shouldRepaint(_ClosingBookPainter old) => old.color != color;
 }
 
 /// A short rule broken by a small diamond, closing the title block.

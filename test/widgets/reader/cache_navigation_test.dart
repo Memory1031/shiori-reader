@@ -592,7 +592,7 @@ void main() {
       h.repo.calls.clear();
       await tester.tap(h.row(1));
       await tester.pumpAndSettle();
-      expect(find.text(h.l.cacheMissMessage), findsOneWidget);
+      expect(find.text(h.l.readerChapterNotCached), findsOneWidget);
       expect(h.originalRoute.isActive, isTrue);
       expect(h.library.writes.length, writes);
       expect(h.library.sessions, sessions);
@@ -1121,7 +1121,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text(h.l.cacheMissMessage), findsOneWidget);
+        expect(find.text(h.l.readerChapterNotCached), findsOneWidget);
         await h.screenshot('$prefix-failed');
         ScaffoldMessenger.of(
           tester.element(find.byType(CacheScreen)),

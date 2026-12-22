@@ -1923,14 +1923,15 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final source = _reader;
     unawaited(_cancelChapter());
     final l = AppLocalizations.of(context);
+    final missing =
+        widget.offline && failure?.context == FailureContext.cacheMiss;
+    final retry = !missing && failure?.retryPolicy != RetryPolicy.never;
     ShioriFeedback.show(
       context,
       kind: ShioriFeedbackKind.error,
-      message: l.readerChapterLoadFailed,
-      actionLabel: failure?.retryPolicy == RetryPolicy.never
-          ? null
-          : l.retryAction,
-      onAction: failure?.retryPolicy == RetryPolicy.never
+      message: missing ? l.readerOfflineTurnFailed : l.readerChapterLoadFailed,
+      actionLabel: retry ? l.retryAction : null,
+      onAction: !retry
           ? null
           : () {
               if (!mounted ||
@@ -2471,6 +2472,29 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   /// (cache-only while offline). Called during build, so it stays pure; a
   /// reparse invalidates this reader rather than relabelling it in place.
   ReaderContentsLayer _bookContents(BuildContext context) {
+    void select(ChapterKey key, [String? blockKey]) {
+      if (!mounted || _invalidated || key.novelKey != widget.chapter.novelKey) {
+        return;
+      }
+      if (_reader.status == ReaderStatus.error && _reader.content == null) {
+        // With no outgoing page, there is no viewport to host a pending
+        // chapter or confirm a turn. Start the selected chapter directly.
+        if (_changing || _leavingInsets != null || key == _reader.chapter) {
+          return;
+        }
+        final failed = _reader;
+        if (failed.failure?.kind == FailureKind.rateLimited) {
+          _rateLimit = failed.failure;
+        }
+        setState(() => _reader = _create(key, blockKey: blockKey));
+        _close(failed);
+      } else if (_localNavigation) {
+        unawaited(_followContentTarget(key, blockKey));
+      } else {
+        unawaited(_switch(key));
+      }
+    }
+
     if (_localNavigation) {
       return localContentsLayer(
         context,
@@ -2486,9 +2510,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
             ?.sectionAt(_reader.chapter, _viewports[_reader]?.capture())
             ?.entry,
         onRetry: _loadNavigation,
-        onSelect: (target) {
-          if (mounted) _followContentTarget(target.chapterKey, target.blockKey);
-        },
+        onSelect: (target) => select(target.chapterKey, target.blockKey),
       );
     }
     return volumeContentsLayer(
@@ -2499,9 +2521,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       current: _reader.chapter,
       onRetry: _retryCatalog,
       onRefresh: widget.offline ? null : _catalog.refreshCatalog,
-      onSelect: (key) {
-        if (mounted) _switch(key);
-      },
+      onSelect: select,
     );
   }
 
@@ -2515,6 +2535,34 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     } else {
       unawaited(_catalog.refreshCatalog());
     }
+  }
+
+  Widget _chapterFailure(AppFailure failure) {
+    final l = AppLocalizations.of(context);
+    final missing =
+        widget.offline && failure.context == FailureContext.cacheMiss;
+    if (missing) {
+      final chapters = _catalog.loaded?.value.flatChapters;
+      final canChoose = chapters?.any((c) => c.key != _reader.chapter) ?? false;
+      return FailureView(
+        failure: failure,
+        heading: ReaderFailureHeading(l.readerChapterNotCached, offline: true),
+        message: canChoose ? l.readerOfflineHint : l.readerOfflineReopen,
+        secondaryAction: FilledButton(
+          onPressed: canChoose ? _contents : _exit,
+          child: Text(canChoose ? l.readerViewCatalog : l.backAction),
+        ),
+      );
+    }
+    return FailureView(
+      failure: failure,
+      heading: ReaderFailureHeading(l.readerChapterUnavailable),
+      onRetry: _reader.load,
+      secondaryAction: TextButton(
+        onPressed: _contents,
+        child: Text(l.readerViewCatalog),
+      ),
+    );
   }
 
   /// The responsive contents panel opened from the failure page.
@@ -3069,7 +3117,10 @@ class _BookReaderScreenState extends State<BookReaderScreen>
             ? const ReaderLoadingPage()
             : Scaffold(
                 appBar: AppBar(
-                  title: Text(AppLocalizations.of(context).readerTitle),
+                  title: Text(
+                    AppLocalizations.of(context).readerTitle,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                   actions: [
                     if (widget.onDetails != null)
                       IconButton(
@@ -3081,11 +3132,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
                 ),
                 body: SafeArea(
                   child: _reader.failure != null
-                      ? FailureView(
-                          failure: _reader.failure!,
-                          onRetry: _reader.load,
-                          onBack: _contents,
-                        )
+                      ? _chapterFailure(_reader.failure!)
                       : TextButton(
                           onPressed: _reader.load,
                           child: Text(AppLocalizations.of(context).retryAction),

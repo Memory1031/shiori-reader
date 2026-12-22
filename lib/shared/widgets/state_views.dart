@@ -54,6 +54,9 @@ class FailureView extends StatefulWidget {
     this.onRetry,
     this.onBack,
     this.onReadCache,
+    this.heading,
+    this.message,
+    this.secondaryAction,
     this.retryAvailable = true,
     this.now,
   });
@@ -62,6 +65,9 @@ class FailureView extends StatefulWidget {
   final VoidCallback? onRetry;
   final VoidCallback? onBack;
   final VoidCallback? onReadCache;
+  final Widget? heading;
+  final String? message;
+  final Widget? secondaryAction;
   final bool retryAvailable;
   final DateTime Function()? now;
 
@@ -123,10 +129,11 @@ class _FailureViewState extends State<FailureView> {
     final mayRetry = widget.failure.retryPolicy != RetryPolicy.never;
     return _StateLayout(
       children: [
+        ?widget.heading,
         Semantics(
           liveRegion: true,
           child: Text(
-            failureMessage(strings, widget.failure),
+            widget.message ?? failureMessage(strings, widget.failure),
             textAlign: TextAlign.center,
           ),
         ),
@@ -147,6 +154,7 @@ class _FailureViewState extends State<FailureView> {
                 onPressed: widget.onReadCache,
                 child: Text(strings.readCacheAction),
               ),
+            ?widget.secondaryAction,
             if (widget.onBack != null)
               TextButton(
                 onPressed: widget.onBack,

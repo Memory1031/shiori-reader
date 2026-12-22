@@ -10,6 +10,7 @@ import 'package:shiori/features/reader/book_reader_screen.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/viewport/paper_turn.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
+import '../../support/reader_actions.dart';
 
 void main() {
   testWidgets(
@@ -113,17 +114,7 @@ void main() {
         final l = AppLocalizations.of(
           tester.element(find.byType(ReaderContentView)),
         );
-        if (find.text(l.readerGotIt).evaluate().isNotEmpty) {
-          await tester.tap(find.text(l.readerGotIt));
-          await tester.pumpAndSettle();
-        }
-        if (find
-            .byKey(const ValueKey('reader-chapter-title'))
-            .evaluate()
-            .isEmpty) {
-          await tester.tapAt(tester.getCenter(find.byType(ReaderContentView)));
-          await tester.pumpAndSettle();
-        }
+        await showReaderControls(tester);
         final title = find.byKey(const ValueKey('reader-chapter-title'));
         expect(tester.widget<Text>(title).data, catalogTitle ?? content.title);
         expect(find.byTooltip(catalogTitle ?? content.title), findsOneWidget);
@@ -264,10 +255,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      if (find.text('Got it').evaluate().isNotEmpty) {
-        await tester.tap(find.text('Got it'));
-        await tester.pumpAndSettle();
-      }
+      await showReaderControls(tester);
       env.source.controls.failNext(
         AppFailure(
           kind: FailureKind.network,

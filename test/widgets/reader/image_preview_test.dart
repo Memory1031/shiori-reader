@@ -12,6 +12,7 @@ import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/shared/source_image.dart';
 import 'source_image_test.dart' show app, frames;
+import '../../support/reader_actions.dart';
 
 void main() {
   testWidgets(
@@ -46,6 +47,7 @@ void main() {
         ),
       );
       await frames(tester);
+      await dismissReaderGuide(tester);
       final controller = tester
           .widget<PagedReaderViewport>(find.byType(PagedReaderViewport))
           .controller;

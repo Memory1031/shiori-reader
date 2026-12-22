@@ -7,6 +7,7 @@ import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/reader_toolbars.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
+import '../../support/reader_actions.dart';
 
 void main() {
   testWidgets(
@@ -22,6 +23,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await showReaderControls(tester);
       final labelFinder = find.descendant(
         of: find.byType(ReaderBottomBar),
         matching: find.byKey(const ValueKey('reader-progress-text')),

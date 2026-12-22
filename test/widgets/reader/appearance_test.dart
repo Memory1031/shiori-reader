@@ -310,6 +310,60 @@ void main() {
   );
 
   testWidgets(
+    'the first tap after the guide follows the illustrated zones',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = Store();
+      await tester.pumpWidget(app(store));
+      await tester.pumpAndSettle();
+      final surface = find.byType(PagedReaderViewport);
+      final page = tester.widget<PagedReaderViewport>(surface).controller;
+      final start = page.capture()!;
+      final left = tester.getCenter(find.byIcon(Icons.arrow_back_rounded));
+      final right = tester.getCenter(find.byIcon(Icons.arrow_forward_rounded));
+      final middle = tester.getCenter(find.byIcon(Icons.touch_app_outlined));
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      expect(page.capture(), start);
+      await tester.tapAt(right);
+      await tester.pumpAndSettle();
+      expect(page.capture()!.blockFraction, greaterThan(start.blockFraction));
+      await tester.tapAt(left);
+      await tester.pumpAndSettle();
+      expect(page.capture(), start);
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Reading settings'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'desktop guide yields to the advertised shortcut',
+    (tester) async {
+      final store = Store();
+      await tester.pumpWidget(app(store));
+      await tester.pumpAndSettle();
+      expect(find.text('F2'), findsOneWidget);
+      expect(find.text('Scroll to turn pages'), findsOneWidget);
+      expect(find.byIcon(Icons.touch_app_outlined), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      expect(find.text('Got it'), findsNothing);
+      expect(store.value.controlsHintSeen, isTrue);
+      expect(find.byTooltip('Reading settings (Ctrl+,)'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'large first-use hint can be dismissed and stays dismissed after reopening',
     (tester) async {
       tester.view.physicalSize = const Size(320, 400);

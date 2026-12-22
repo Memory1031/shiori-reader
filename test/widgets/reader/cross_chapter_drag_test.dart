@@ -1044,6 +1044,75 @@ void main() {
       },
     );
   }
+  Future<void> cacheBook(Harness h) async {
+    final token = CancellationSource().token;
+    await h.env.novels.loadCatalog(
+      h.key(0).novelKey,
+      mode: ReadMode.cacheFirst,
+      cancellation: token,
+    );
+    await h.env.novels.loadDetail(
+      h.key(0).novelKey,
+      mode: ReadMode.cacheFirst,
+      cancellation: token,
+    );
+  }
+
+  testWidgets(
+    'offline cache miss without a catalog does not offer a dead end',
+    (tester) async {
+      final h = Harness();
+      h.repository.cacheMisses.add(h.key(0));
+      await h.open(tester, offline: true);
+      expect(find.text('Chapter not cached'), findsOneWidget);
+      expect(find.text('View contents'), findsNothing);
+      expect(find.text('Back'), findsOneWidget);
+      await h.close(tester);
+    },
+  );
+
+  testWidgets('offline cache miss offers contents instead of retry', (
+    tester,
+  ) async {
+    final h = Harness();
+    h.repository.cacheMisses.add(h.key(0));
+    await cacheBook(h);
+    await h.open(tester, offline: true);
+    expect(find.text('Chapter not cached'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    await tester.tap(find.text('View contents'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey(h.key(1))));
+    await tester.pumpAndSettle();
+    expect(find.text('Visible entry ${h.key(1).chapterId}'), findsOneWidget);
+    expect(
+      h.repository.requests.every((r) => r.$2 == ReadMode.cacheOnly),
+      isTrue,
+    );
+    await h.close(tester);
+  });
+
+  testWidgets('offline turn explains a cache miss without leaving the page', (
+    tester,
+  ) async {
+    final h = Harness();
+    h.repository.cacheMisses.add(h.key(1));
+    await cacheBook(h);
+    await h.open(tester, offline: true);
+    final original = active(tester).session;
+    active(tester).actions.nextChapter!();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('chapter isn’t cached'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(active(tester).session, same(original));
+    expect(
+      h.repository.requests.every((r) => r.$2 == ReadMode.cacheOnly),
+      isTrue,
+    );
+    await h.close(tester);
+  });
+
   testWidgets('offline body and image candidates never use online modes', (
     tester,
   ) async {
@@ -1057,17 +1126,7 @@ void main() {
         blocks: [ImageBlock(media: fixtureMediaRef(i))],
       );
     }
-    final token = CancellationSource().token;
-    await h.env.novels.loadCatalog(
-      h.key(0).novelKey,
-      mode: ReadMode.cacheFirst,
-      cancellation: token,
-    );
-    await h.env.novels.loadDetail(
-      h.key(0).novelKey,
-      mode: ReadMode.cacheFirst,
-      cancellation: token,
-    );
+    await cacheBook(h);
     await h.open(tester, offline: true);
     final gesture = await drag(tester, 1);
     await gesture.up();

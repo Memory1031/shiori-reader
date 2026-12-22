@@ -13,6 +13,7 @@ import 'package:shiori/dev/ui/dev_reader_screen.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/dev/viewport/reader_viewport.dart';
 import 'settings_test.dart' show Store;
+import '../../support/reader_actions.dart';
 
 class ObservedLibrary implements LibraryRepository {
   ObservedLibrary(this.inner);
@@ -351,6 +352,7 @@ void main() {
       await tester.pumpWidget(reader(env, library));
       await tester.pumpAndSettle();
       expect(find.byType(PagedReaderViewport), findsOneWidget);
+      await dismissReaderGuide(tester);
       await tester.drag(
         find.byType(PagedReaderViewport),
         const Offset(-500, 0),

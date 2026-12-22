@@ -13,6 +13,7 @@ import 'package:shiori/dev/ui/dev_reader_screen.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/dev/viewport/reader_viewport.dart';
 import 'package:shiori/shared/widgets/state_views.dart';
+import '../../support/reader_actions.dart';
 
 class PendingRepository implements NovelRepository {
   final requests = <Completer<Result<LoadResult<ChapterContent>>>>[];
@@ -120,6 +121,7 @@ void main() {
       find.byType(PagedReaderViewport),
     );
     expect(viewport.controller.capture()!.chapterFraction, 0);
+    await showReaderControls(tester);
     await tester.tap(find.text('Chapter 100%'));
     await tester.pumpAndSettle();
     expect(find.text('100%'), findsOneWidget);
@@ -192,6 +194,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await showReaderControls(tester);
     await tester.tap(find.text('本章 0%'));
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
@@ -291,6 +294,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await dismissReaderGuide(tester);
       final viewport = tester.widget<PagedReaderViewport>(
         find.byType(PagedReaderViewport),
       );

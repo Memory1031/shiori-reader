@@ -134,7 +134,9 @@ class _ReaderCacheScreenState extends State<ReaderCacheScreen>
     if (failure.isCancellation) return;
     ShioriFeedback.show(
       context,
-      message: failureMessage(AppLocalizations.of(context), failure),
+      message: failure.context == FailureContext.cacheMiss
+          ? AppLocalizations.of(context).readerChapterNotCached
+          : failureMessage(AppLocalizations.of(context), failure),
       kind: ShioriFeedbackKind.error,
     );
   }

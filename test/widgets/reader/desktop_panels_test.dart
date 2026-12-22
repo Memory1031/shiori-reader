@@ -679,8 +679,8 @@ void main() {
         expect(find.byType(FailureView), findsOneWidget);
         final app = Theme.of(tester.element(find.byType(FailureView)));
         expect(app.brightness, Brightness.dark);
-        final back = find.widgetWithText(TextButton, 'Back');
-        await tester.tap(back);
+        final viewContents = find.widgetWithText(TextButton, 'View contents');
+        await tester.tap(viewContents);
         await tester.pumpAndSettle();
         expect(find.byType(BottomSheet), findsNothing);
         expect(panel, findsOneWidget);
@@ -698,14 +698,14 @@ void main() {
         expect(panel, findsNothing);
         expect(find.byType(FailureView), findsOneWidget);
 
-        await tester.tapAt(tester.getCenter(back));
+        await tester.tapAt(tester.getCenter(viewContents));
         await tester.pumpAndSettle();
         await tester.tapAt(const Offset(1400, 500));
         await tester.pumpAndSettle();
         expect(panel, findsNothing);
 
         // Leaving with the panel open takes it down too.
-        await tester.tap(back);
+        await tester.tap(viewContents);
         await tester.pumpAndSettle();
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
@@ -715,9 +715,7 @@ void main() {
       variant: windows,
     );
 
-    testWidgets('failure page contents close when the book is invalidated', (
-      tester,
-    ) async {
+    Future<_CountingStore> openLocalFailureContents(WidgetTester tester) async {
       tester.view
         ..physicalSize = desktop
         ..devicePixelRatio = 1;
@@ -743,11 +741,32 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(FailureView), findsOneWidget);
-      final back = find.widgetWithText(TextButton, 'Back');
-      await tester.tap(back);
+      final viewContents = find.widgetWithText(TextButton, 'View contents');
+      await tester.tap(viewContents);
       await tester.pumpAndSettle();
       expect(panel, findsOneWidget);
 
+      return store;
+    }
+
+    testWidgets(
+      'selecting a local chapter recovers from a missing chapter',
+      (tester) async {
+        await openLocalFailureContents(tester);
+        await tester.tap(inPanel(find.text('Chapter 0')));
+        await tester.pumpAndSettle();
+        expect(find.byType(FailureView), findsNothing);
+        expect(find.text('A readable page'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: windows,
+    );
+
+    testWidgets('failure page contents close when the book is invalidated', (
+      tester,
+    ) async {
+      final store = await openLocalFailureContents(tester);
       // Keep the old panel's callbacks to act on after it is gone.
       final contents = tester.widget<ReaderContentsPanel>(
         inPanel(find.byType(ReaderContentsPanel)),

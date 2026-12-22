@@ -1145,8 +1145,32 @@ abstract class AppLocalizations {
   /// No description provided for @readerControlsHint.
   ///
   /// In en, this message translates to:
-  /// **'Tap the center to show or hide controls. Tap either side or swipe horizontally to turn pages.'**
+  /// **'Tools'**
   String get readerControlsHint;
+
+  /// No description provided for @readerSwipeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe to turn pages'**
+  String get readerSwipeHint;
+
+  /// No description provided for @readerTurnHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn pages'**
+  String get readerTurnHint;
+
+  /// No description provided for @readerWheelHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scroll to turn pages'**
+  String get readerWheelHint;
+
+  /// No description provided for @readerToggleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle controls'**
+  String get readerToggleHint;
 
   /// No description provided for @readerGotIt.
   ///
@@ -1157,13 +1181,13 @@ abstract class AppLocalizations {
   /// No description provided for @readerPreviousPage.
   ///
   /// In en, this message translates to:
-  /// **'Previous page'**
+  /// **'Prev'**
   String get readerPreviousPage;
 
   /// No description provided for @readerNextPage.
   ///
   /// In en, this message translates to:
-  /// **'Next page'**
+  /// **'Next'**
   String get readerNextPage;
 
   /// No description provided for @readerChapterProgress.
@@ -1469,7 +1493,7 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchFollow.
   ///
   /// In en, this message translates to:
-  /// **'Cache next chapter automatically'**
+  /// **'Auto-cache next chapter'**
   String get prefetchFollow;
 
   /// No description provided for @prefetchManual.
@@ -1481,7 +1505,7 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchManualPick.
   ///
   /// In en, this message translates to:
-  /// **'Choose a chapter manually'**
+  /// **'Choose manually'**
   String get prefetchManualPick;
 
   /// No description provided for @prefetchNone.
@@ -1529,25 +1553,25 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchScopeHint.
   ///
   /// In en, this message translates to:
-  /// **'Caches the selected chapter\'s text and all images. Page order stays unchanged.'**
+  /// **'Includes all text and images. Reading order stays the same.'**
   String get prefetchScopeHint;
 
   /// No description provided for @prefetchNotice.
   ///
   /// In en, this message translates to:
-  /// **'Auto-cache next text and 4 images. Data charges may apply.'**
+  /// **'Preloading the next chapter and its first 4 images may use mobile data.'**
   String get prefetchNotice;
 
   /// No description provided for @prefetchTurnOff.
   ///
   /// In en, this message translates to:
-  /// **'Turn off'**
+  /// **'Stop preloading'**
   String get prefetchTurnOff;
 
   /// No description provided for @prefetchPick.
   ///
   /// In en, this message translates to:
-  /// **'Choose chapter to cache'**
+  /// **'Choose a chapter'**
   String get prefetchPick;
 
   /// No description provided for @prefetchReading.
@@ -1559,7 +1583,7 @@ abstract class AppLocalizations {
   /// No description provided for @prefetchNoTarget.
   ///
   /// In en, this message translates to:
-  /// **'Off for this chapter only'**
+  /// **'Off for this chapter'**
   String get prefetchNoTarget;
 
   /// No description provided for @prefetchNoOptions.
@@ -1627,6 +1651,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Next chapter'**
   String get prefetchTarget;
+
+  /// No description provided for @prefetchSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected chapter'**
+  String get prefetchSelected;
+
+  /// No description provided for @prefetchWithSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Current images and selected chapter'**
+  String get prefetchWithSelected;
 
   /// No description provided for @prefetchBoth.
   ///
@@ -2125,6 +2161,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Soft pink'**
   String get appAccentSoftPink;
+
+  /// No description provided for @readerOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening book…'**
+  String get readerOpening;
+
+  /// No description provided for @readerOpenFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open the book'**
+  String get readerOpenFailed;
+
+  /// No description provided for @readerChapterUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open this chapter'**
+  String get readerChapterUnavailable;
+
+  /// No description provided for @readerChapterNotCached.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter not cached'**
+  String get readerChapterNotCached;
+
+  /// No description provided for @readerOfflineHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a cached chapter from the contents, or reopen the book from your shelf when online.'**
+  String get readerOfflineHint;
+
+  /// No description provided for @readerOfflineReopen.
+  ///
+  /// In en, this message translates to:
+  /// **'Reopen this book from your shelf when you’re online.'**
+  String get readerOfflineReopen;
+
+  /// No description provided for @readerOfflineTurnFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'That chapter isn’t cached. You’re still on the same page.'**
+  String get readerOfflineTurnFailed;
 
   /// No description provided for @readerChapterLoadFailed.
   ///
