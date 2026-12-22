@@ -58,6 +58,10 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
   bool _choosing = false;
   ReadingPrefetch get engine => widget.cache.prefetch!;
 
+  // Let the reader's paper show through both cards, including warm paper.
+  Color _cardColor(ThemeData theme) =>
+      theme.colorScheme.onSurface.withValues(alpha: .045);
+
   Future<void> _save(
     Future<Result<void>> Function() action, {
     bool selection = false,
@@ -284,7 +288,7 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
         ),
         const SizedBox(height: ShioriSpace.small),
         Material(
-          color: theme.colorScheme.onSurface.withValues(alpha: .045),
+          color: _cardColor(theme),
           borderRadius: BorderRadius.circular(ShioriShape.control),
           clipBehavior: Clip.antiAlias,
           child: ListTile(
@@ -405,7 +409,7 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
           ShioriSpace.small,
         ),
         decoration: BoxDecoration(
-          color: summarySurfaceColor(theme.colorScheme),
+          color: _cardColor(theme),
           borderRadius: BorderRadius.circular(ShioriShape.control),
         ),
         child: Row(
