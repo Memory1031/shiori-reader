@@ -24,6 +24,7 @@ import '../data/local/database/local_databases.dart';
 import '../data/local/files/app_paths.dart';
 import '../data/local/preferences_app_settings_store.dart';
 import '../data/local/preferences_settings_store.dart';
+import '../data/local/preferences_search_history_store.dart';
 import '../data/repositories/library_repository.dart';
 import '../domain/contracts/contracts.dart';
 import '../domain/contracts/app_updates.dart';
@@ -73,6 +74,7 @@ class _ProductionAppState extends State<ProductionApp>
   SourceServices? _services;
   AppSettingsStore? _appearance;
   SettingsStore? _reading;
+  SearchHistoryStore? _searchHistory;
   ReaderPreferences? _readerPreferences;
   LocalLibraryRepository? _library;
   LocalUserBookmarkRepository? _bookmarks;
@@ -171,6 +173,11 @@ class _ProductionAppState extends State<ProductionApp>
         online: _services!.images,
       );
       _appearance = PreferencesAppSettingsStore(
+        preferences: SharedPreferencesAsync(),
+        paths: paths,
+        logger: AppLogger(),
+      );
+      _searchHistory = PreferencesSearchHistoryStore(
         preferences: SharedPreferencesAsync(),
         paths: paths,
         logger: AppLogger(),
@@ -421,6 +428,7 @@ class _ProductionAppState extends State<ProductionApp>
           },
           createController: () => AppController(settingsStore: _appearance),
           homeBuilder: (context, app) => ReadingHome(
+            searchHistoryStore: _searchHistory,
             initialShelfGrid: app.settings.shelfGrid,
             onShelfGridChanged: app.setShelfGrid,
             repository: _novels!,

@@ -210,7 +210,35 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchKeyword => '书名或关键词';
 
   @override
-  String get searchInitial => '输入关键词后，点击搜索。';
+  String get searchInitial => '最近搜索会显示在这里';
+
+  @override
+  String get searchRecent => '最近搜索';
+
+  @override
+  String get searchClearHistory => '清空';
+
+  @override
+  String get searchClearHistoryTitle => '清空本机的最近搜索？';
+
+  @override
+  String get searchHistoryReadError => '无法读取最近搜索。';
+
+  @override
+  String get searchHistoryWriteError => '最近搜索的更改未保存，请重试。';
+
+  @override
+  String searchRemoveQuery(String query) {
+    return '从最近搜索中移除“$query”';
+  }
+
+  @override
+  String get searchResults => '搜索结果';
+
+  @override
+  String searchLoaded(int count) {
+    return '已加载 $count 本';
+  }
 
   @override
   String get searchNoResults => '没有找到小说，试试其他关键词。';

@@ -491,8 +491,56 @@ abstract class AppLocalizations {
   /// No description provided for @searchInitial.
   ///
   /// In en, this message translates to:
-  /// **'Enter a keyword, then choose Search.'**
+  /// **'Recent searches will appear here.'**
   String get searchInitial;
+
+  /// No description provided for @searchRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent searches'**
+  String get searchRecent;
+
+  /// No description provided for @searchClearHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear all'**
+  String get searchClearHistory;
+
+  /// No description provided for @searchClearHistoryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear all recent searches on this device?'**
+  String get searchClearHistoryTitle;
+
+  /// No description provided for @searchHistoryReadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load recent searches.'**
+  String get searchHistoryReadError;
+
+  /// No description provided for @searchHistoryWriteError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save changes to recent searches.'**
+  String get searchHistoryWriteError;
+
+  /// No description provided for @searchRemoveQuery.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove “{query}” from recent searches'**
+  String searchRemoveQuery(String query);
+
+  /// No description provided for @searchResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Search results'**
+  String get searchResults;
+
+  /// No description provided for @searchLoaded.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 book loaded} other{{count} books loaded}}'**
+  String searchLoaded(int count);
 
   /// No description provided for @searchNoResults.
   ///

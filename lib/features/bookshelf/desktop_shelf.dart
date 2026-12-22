@@ -46,24 +46,37 @@ int desktopShelfListColumns(double width, TextScaler scaler) =>
 /// Only the two visible neighbours share a height. This lets a wrapped title
 /// grow the pair without fixing the height of every other row in the shelf.
 class DesktopBookPair extends StatelessWidget {
-  const DesktopBookPair({super.key, required this.first, this.second});
+  const DesktopBookPair({
+    super.key,
+    required this.first,
+    this.second,
+    this.stacked = false,
+  });
 
+  final bool stacked;
   final Widget first;
   final Widget? second;
 
   @override
   Widget build(BuildContext context) => Table(
-    columnWidths: const {1: FixedColumnWidth(ShioriSpace.section)},
+    columnWidths: stacked
+        ? const {}
+        : const {1: FixedColumnWidth(ShioriSpace.section)},
     defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
-    children: [
-      TableRow(
-        children: [
-          first,
-          const SizedBox.shrink(),
-          second ?? const SizedBox.shrink(),
-        ],
-      ),
-    ],
+    children: stacked
+        ? [
+            TableRow(children: [first]),
+            if (second != null) TableRow(children: [second!]),
+          ]
+        : [
+            TableRow(
+              children: [
+                first,
+                const SizedBox.shrink(),
+                second ?? const SizedBox.shrink(),
+              ],
+            ),
+          ],
   );
 }
 

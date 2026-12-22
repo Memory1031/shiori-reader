@@ -128,14 +128,12 @@ void main() {
       expect(tester.widget<TextField>(input).controller, same(text));
       expect(text.value, value);
       expect(find.text('Book 0'), findsOneWidget);
-      expect(
-        tester
-            .widget<SliverList>(find.byType(SliverList))
-            .delegate
-            .estimatedChildCount,
-        40,
-      );
-      expect(find.text('Results for “query”'), findsOneWidget);
+      expect(find.text('40 books'), findsOneWidget);
+      expect(find.text('Search results'), findsOneWidget);
+      final scrollable = tester.state<ScrollableState>(resultScrollable);
+      scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(find.text('Book 39'), findsOneWidget);
       expect(repository.calls.length, 1);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
@@ -219,7 +217,7 @@ void main() {
     (tester) async {
       final repo = Repository();
       await mount(tester, repo);
-      expect(find.text('Enter a keyword, then choose Search.'), findsOneWidget);
+      expect(find.text('Recent searches will appear here.'), findsOneWidget);
       await tester.enterText(input, ' first ');
       await tester.pump(const Duration(seconds: 1));
       expect(repo.calls, isEmpty);
@@ -328,7 +326,9 @@ void main() {
       expect(find.text('destination'), findsOneWidget);
       Navigator.of(tester.element(find.text('destination'))).pop();
       await tester.pumpAndSettle();
-      expect(find.text('Results for “old”'), findsOneWidget);
+      expect(find.text('Search results'), findsOneWidget);
+      expect(find.text('3 books'), findsOneWidget);
+      expect(tester.widget<TextField>(input).controller!.text, 'old');
       expect(repo.calls.length, 2);
     },
   );
@@ -435,6 +435,63 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'recent searches replay only on tap; delete and clear never submit',
+    (tester) async {
+      final repo = Repository();
+      await mount(tester, repo);
+      for (final query in [' First ', 'Second']) {
+        await tester.enterText(input, query);
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        repo.calls.last.pending.complete(Success(page(['a'], next: 'next')));
+        await tester.pumpAndSettle();
+        expect(find.text('1 book loaded'), findsOneWidget);
+        await tester.tap(clear);
+        await tester.pumpAndSettle();
+      }
+      Finder chip(String value) => find.byKey(ValueKey(('recent', value)));
+      expect(
+        tester.getTopLeft(chip('Second')).dx,
+        lessThan(tester.getTopLeft(chip('First')).dx),
+      );
+      await tester.enterText(input, 'draft');
+      await tester.pump();
+      expect(chip('draft'), findsNothing);
+      await tester.tap(find.text('First'));
+      await tester.pump();
+      expect(repo.calls.map((c) => c.query), ['First', 'Second', 'First']);
+      expect(tester.widget<TextField>(input).controller!.text, 'First');
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(repo.calls.last.token.isCancelled, isTrue);
+      expect(find.byType(InputChip), findsNWidgets(2));
+      expect(
+        tester.getTopLeft(chip('First')).dx,
+        lessThan(tester.getTopLeft(chip('Second')).dx),
+      );
+      await tester.tap(
+        find.descendant(
+          of: chip('First'),
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(chip('First'), findsNothing);
+      expect(chip('Second'), findsOneWidget);
+      await tester.tap(find.text('Clear all'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(chip('Second'), findsOneWidget);
+      await tester.tap(find.text('Clear all'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Clear all'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      expect(repo.calls, hasLength(3));
+    },
+  );
 
   testWidgets(
     'clear button cancels in-flight search, clears draft and refocuses',

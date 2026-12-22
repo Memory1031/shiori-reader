@@ -76,7 +76,29 @@
   "detailStatusCompleted": "已完结",
   "detailStatusHiatus": "暂停连载",
   "searchKeyword": "书名或关键词",
-  "searchInitial": "输入关键词后，点击搜索。",
+  "searchInitial": "最近搜索会显示在这里",
+  "searchRecent": "最近搜索",
+  "searchClearHistory": "清空",
+  "searchClearHistoryTitle": "清空本机的最近搜索？",
+  "searchHistoryReadError": "无法读取最近搜索。",
+  "searchHistoryWriteError": "最近搜索的更改未保存，请重试。",
+  "searchRemoveQuery": "从最近搜索中移除“{query}”",
+  "@searchRemoveQuery": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "searchResults": "搜索结果",
+  "searchLoaded": "已加载 {count} 本",
+  "@searchLoaded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "searchNoResults": "没有找到小说，试试其他关键词。",
   "searchNoMore": "已显示全部结果",
   "searchDraftNotice": "关键词已修改，点击搜索以更新结果。",

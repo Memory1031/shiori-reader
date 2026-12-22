@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../shared/controllers/scoped_controller.dart';
+import 'recent_searches.dart';
 
 enum SearchStatus { idle, loading, ready, empty, error }
 
@@ -29,13 +32,31 @@ final class SearchState {
   final AppFailure? paginationFailure;
 }
 
-/// Explicit-submit state machine. No timer/debounce or I/O on construction/edit.
+/// Explicit-submit state machine. Editing never contacts the source.
 final class SearchController extends ScopedController {
   SearchController({
     required this.repository,
     required this.sourceId,
     this.supportsPaging = true,
-  });
+    RecentSearches? recent,
+  }) : recent = recent ?? RecentSearches();
+  final RecentSearches recent;
+
+  @override
+  void onInit() {
+    super.onInit();
+    loadHistory();
+  }
+
+  void loadHistory() => unawaited(_refresh(recent.load()));
+  void removeRecent(String query) => unawaited(_refresh(recent.remove(query)));
+  void clearHistory() => unawaited(_refresh(recent.clear()));
+
+  Future<void> _refresh(Future<void> change) async {
+    await change;
+    if (!isClosed) update();
+  }
+
   final NovelRepository repository;
   final SourceId sourceId;
   final bool supportsPaging;
@@ -44,6 +65,12 @@ final class SearchController extends ScopedController {
   CancellationSource? _request;
   bool _canRestoreQuery = false;
   final _usedCursors = <SearchCursor>{};
+  bool get resultsComplete =>
+      _canRestoreQuery &&
+      _state.nextCursor == null &&
+      !_state.loadingMore &&
+      _state.paginationFailure == null;
+
   bool get canLoadMore =>
       !isClosed &&
       supportsPaging &&
@@ -74,6 +101,16 @@ final class SearchController extends ScopedController {
     update();
   }
 
+  void clear() {
+    if (isClosed) return;
+    _request?.cancel();
+    _request = null;
+    _canRestoreQuery = false;
+    _usedCursors.clear();
+    _state = SearchState();
+    update();
+  }
+
   Future<void> submit() async {
     if (isClosed) return;
     final query = _state.draftKeyword.trim();
@@ -91,6 +128,7 @@ final class SearchController extends ScopedController {
       update();
       return;
     }
+    unawaited(_refresh(recent.remember(query)));
     final request = _request = CancellationSource();
     _state = SearchState(
       draftKeyword: _state.draftKeyword,

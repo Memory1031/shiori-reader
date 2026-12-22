@@ -30,6 +30,7 @@ import '../novel_detail/detail_screen.dart';
 import '../reader/book_reader_screen.dart';
 import '../cache/cache_screen.dart';
 import '../search/search_screen.dart';
+import '../search/recent_searches.dart';
 import '../local_books/local_books_screen.dart';
 import '../local_books/local_cover_index.dart';
 import '../bookshelf/book_batch_actions.dart';
@@ -45,6 +46,7 @@ class ReadingHome extends StatefulWidget {
     this.images,
     this.cache,
     this.settings,
+    this.searchHistoryStore,
     this.readerPreferences,
     this.onAppearance,
     this.onUpdates,
@@ -66,6 +68,7 @@ class ReadingHome extends StatefulWidget {
   final ImageRepository? images;
   final CacheManagement? cache;
   final SettingsStore? settings;
+  final SearchHistoryStore? searchHistoryStore;
   final ReaderPreferences? readerPreferences;
   final VoidCallback? onAppearance;
   final VoidCallback? onUpdates;
@@ -94,6 +97,7 @@ class _ReadingHomeState extends State<ReadingHome> {
   late final _readerPreferences =
       widget.readerPreferences ?? ReaderPreferences(widget.settings);
   late final LibraryController _library;
+  late final _recentSearches = RecentSearches(widget.searchHistoryStore);
   late final BookBatchActions _shelfActions;
 
   bool get _mobileSettings => _navigation.section == HomeSection.settings;
@@ -216,18 +220,23 @@ class _ReadingHomeState extends State<ReadingHome> {
   }
 
   late final AppRoutes _routes = AppRoutes(
-    search: (_, sourceId) => SearchScreen(
-      repository: widget.repository,
-      sourceId: sourceId,
-      sourceName: widget.sources
-          .firstWhere((s) => s.sourceId == sourceId)
-          .displayName,
-      environmentLabel: widget.environmentLabel,
-      images: widget.images,
-      supportsPaging: widget.sources
-          .firstWhere((s) => s.sourceId == sourceId)
-          .supportsSearchPaging,
-      routes: _routes,
+    search: (_, sourceId) => LibraryObserver(
+      controller: _library,
+      builder: (_, library) => SearchScreen(
+        recent: _recentSearches,
+        shelf: {for (final book in library.books) book.snapshot.key},
+        repository: widget.repository,
+        sourceId: sourceId,
+        sourceName: widget.sources
+            .firstWhere((s) => s.sourceId == sourceId)
+            .displayName,
+        environmentLabel: widget.environmentLabel,
+        images: widget.images,
+        supportsPaging: widget.sources
+            .firstWhere((s) => s.sourceId == sourceId)
+            .supportsSearchPaging,
+        routes: _routes,
+      ),
     ),
     novel: (context, key) => _detail(context, key),
     continueReader: (_, key) => ContinueReadingScreen(

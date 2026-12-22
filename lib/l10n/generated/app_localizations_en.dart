@@ -219,7 +219,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchKeyword => 'Title or keyword';
 
   @override
-  String get searchInitial => 'Enter a keyword, then choose Search.';
+  String get searchInitial => 'Recent searches will appear here.';
+
+  @override
+  String get searchRecent => 'Recent searches';
+
+  @override
+  String get searchClearHistory => 'Clear all';
+
+  @override
+  String get searchClearHistoryTitle =>
+      'Clear all recent searches on this device?';
+
+  @override
+  String get searchHistoryReadError => 'Couldn’t load recent searches.';
+
+  @override
+  String get searchHistoryWriteError =>
+      'Couldn’t save changes to recent searches.';
+
+  @override
+  String searchRemoveQuery(String query) {
+    return 'Remove “$query” from recent searches';
+  }
+
+  @override
+  String get searchResults => 'Search results';
+
+  @override
+  String searchLoaded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count books loaded',
+      one: '1 book loaded',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get searchNoResults => 'No novels found. Try another keyword.';

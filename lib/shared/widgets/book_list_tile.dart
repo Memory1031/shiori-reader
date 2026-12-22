@@ -14,12 +14,17 @@ class BookListTile extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.subtitleMaxLines = 1,
+    this.artworkWidth = coverWidth,
+    this.centerDetails = false,
     this.metadata,
     this.footer,
     this.trailing,
   });
 
-  /// Rendered in a 2:3 slot, 64 logical pixels wide.
+  final double artworkWidth;
+  final bool centerDetails;
+
+  /// Rendered in a 2:3 slot, 64 logical pixels wide by default.
   final Widget cover;
   final String title;
   final String? subtitle, metadata;
@@ -36,16 +41,21 @@ class BookListTile extends StatelessWidget {
     final secondary = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final height = artworkWidth / ShioriShape.coverRatio;
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: centerDetails
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
-        SizedBox(width: coverWidth, height: coverHeight, child: cover),
+        SizedBox(width: artworkWidth, height: height, child: cover),
         const SizedBox(width: ShioriSpace.item),
         Expanded(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: coverHeight),
+            constraints: BoxConstraints(minHeight: height),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: centerDetails
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Column(

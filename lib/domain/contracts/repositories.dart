@@ -143,3 +143,11 @@ abstract interface class AppSettingsStore {
     required CancellationToken cancellation,
   });
 }
+
+abstract interface class SearchHistoryStore {
+  Future<Result<SearchHistory>> load({required CancellationToken cancellation});
+  Future<Result<void>> save(
+    SearchHistory history, {
+    required CancellationToken cancellation,
+  });
+}

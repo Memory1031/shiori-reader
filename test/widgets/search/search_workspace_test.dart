@@ -214,10 +214,17 @@ void main() {
       final scroll = tester
           .widget<CustomScrollView>(find.byType(CustomScrollView))
           .controller!;
-      scroll.jumpTo(2200);
-      await tester.pumpAndSettle();
       final row = find.byKey(ValueKey(h.book.key));
-      await tester.ensureVisible(row);
+      await tester.scrollUntilVisible(
+        row,
+        300,
+        scrollable: find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       final rowFocus = Focus.of(
         tester.element(
@@ -289,6 +296,44 @@ void main() {
   );
 
   testWidgets(
+    'result shelf state follows detail actions without another query',
+    (tester) async {
+      final h = ShellHarness(tester);
+      final repository = WorkspaceRepository(h.env.novels);
+      await h.pump(repository: repository);
+      await h.select(h.l.searchTitle);
+      await tester.enterText(input, 'test');
+      await tester.pump();
+      await tester.tap(submit);
+      repository.searchRequests.calls.single.pending.complete(
+        Success(SearchPage(sourceId: h.book.key.sourceId, items: [h.book])),
+      );
+      await tester.pumpAndSettle();
+      final result = find.byKey(ValueKey(h.book.key));
+      expect(find.text(h.l.detailOnShelf), findsNothing);
+      await tester.tap(result);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('detail-shelf')));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: result, matching: find.text(h.l.detailOnShelf)),
+        findsOneWidget,
+      );
+      await h.env.library.removeFromBookshelf(
+        h.book.key,
+        cancellation: CancellationSource().token,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(h.l.detailOnShelf), findsNothing);
+      expect(repository.searchRequests.calls, hasLength(1));
+      await h.close();
+    },
+    variant: windows,
+  );
+
+  testWidgets(
     'leaving Search cancels request; no-source root creates no controller',
     (tester) async {
       final h = ShellHarness(tester);
@@ -310,6 +355,7 @@ void main() {
       expect(find.byType(SearchScreen, skipOffstage: false), findsNothing);
       await h.select(h.l.searchTitle);
       expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+      expect(find.widgetWithText(InputChip, 'query'), findsOneWidget);
       expect(repository.searchRequests.calls.length, 1);
       await h.close();
 

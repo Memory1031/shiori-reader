@@ -77,7 +77,29 @@
   "detailStatusCompleted": "Completed",
   "detailStatusHiatus": "On hiatus",
   "searchKeyword": "Title or keyword",
-  "searchInitial": "Enter a keyword, then choose Search.",
+  "searchInitial": "Recent searches will appear here.",
+  "searchRecent": "Recent searches",
+  "searchClearHistory": "Clear all",
+  "searchClearHistoryTitle": "Clear all recent searches on this device?",
+  "searchHistoryReadError": "Couldn’t load recent searches.",
+  "searchHistoryWriteError": "Couldn’t save changes to recent searches.",
+  "searchRemoveQuery": "Remove “{query}” from recent searches",
+  "@searchRemoveQuery": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "searchResults": "Search results",
+  "searchLoaded": "{count, plural, =1{1 book loaded} other{{count} books loaded}}",
+  "@searchLoaded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "searchNoResults": "No novels found. Try another keyword.",
   "searchNoMore": "All results shown",
   "searchDraftNotice": "Your keywords have changed. Choose Search to update the results.",

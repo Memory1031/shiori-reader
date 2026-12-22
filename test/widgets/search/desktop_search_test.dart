@@ -151,7 +151,7 @@ void main() {
         await h.search(results);
         final title = find.descendant(
           of: find.byType(DesktopPageToolbar),
-          matching: find.byType(Text),
+          matching: find.text('Search'),
         );
         final gutter = ShioriLayout.gutter(width);
         final frameWidth = (width - 2 * gutter).clamp(
@@ -173,9 +173,20 @@ void main() {
           find.descendant(of: result, matching: find.byType(Row)),
         );
         expect(surface.left, closeTo(inset, .01));
-        expect(surface.width, closeTo(frameWidth, .01));
+        final second = tester.getRect(
+          find.byKey(ValueKey(results.items[1].key)),
+        );
+        if (width == 1920) {
+          expect(second.left - surface.right, ShioriSpace.section);
+          expect(second.top, surface.top);
+          expect(second.width, surface.width);
+          expect(second.right, tester.getRect(input).right);
+        } else {
+          expect(surface.width, closeTo(frameWidth, .01));
+          expect(second.top, surface.bottom);
+          expect(tester.getRect(input).right, surface.right);
+        }
         expect(tester.getRect(input).left, surface.left);
-        expect(tester.getRect(input).right, surface.right);
         expect(rowContent.left - surface.left, BookListItem.inset);
         expect(surface.right - rowContent.right, BookListItem.inset);
         expect(tester.getSize(input).width, closeTo(frameWidth, .01));
@@ -475,7 +486,7 @@ void main() {
       addTearDown(tester.view.reset);
       final h = SearchHarness(tester);
       await h.mount();
-      expect(find.text('Enter a keyword, then choose Search.'), findsOneWidget);
+      expect(find.text('Recent searches will appear here.'), findsOneWidget);
       await tester.enterText(input, 'query');
       await tester.pump();
       await tester.tap(submit);
@@ -680,7 +691,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('current'), findsOneWidget);
       expect(find.text('outdated'), findsNothing);
-      expect(find.text('Results for “new”'), findsOneWidget);
+      expect(find.text('1 book'), findsOneWidget);
+      expect(h.field.controller!.text, 'new');
       expect(h.repository.calls.length, 2);
     },
     variant: windows,

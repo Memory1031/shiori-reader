@@ -117,7 +117,15 @@ void main() {
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('search-submit')));
         await tester.pumpAndSettle();
-        final result = tester.getRect(find.byKey(ValueKey(book.key)));
+        final bookRow = find.byKey(ValueKey(book.key));
+        final result = tester.getRect(
+          find.ancestor(of: bookRow, matching: find.byType(DesktopBookPair)),
+        );
+        expect(tester.getRect(bookRow).left, result.left);
+        expect(
+          tester.getRect(bookRow).width,
+          bounded ? result.width : (result.width - 32) / 2,
+        );
         final searchView = tester.getRect(find.byType(CustomScrollView));
         expect(
           tester.getRect(find.byKey(const ValueKey('search-input'))).center.dx,

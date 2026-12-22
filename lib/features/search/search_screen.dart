@@ -13,6 +13,10 @@ import '../../shared/widgets/controller_scope.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/book_cover.dart';
 import '../../shared/widgets/book_list_tile.dart';
+import '../bookshelf/desktop_shelf.dart';
+import '../local_books/local_book_plate.dart';
+import 'recent_searches.dart';
+import 'recent_search_list.dart';
 import 'search_controller.dart';
 
 /// The shell can show search without constructing a source or a controller.
@@ -62,7 +66,11 @@ class SearchScreen extends StatelessWidget {
     this.sourceName,
     this.environmentLabel,
     this.images,
+    this.recent,
+    this.shelf = const {},
   });
+  final RecentSearches? recent;
+  final Set<NovelKey> shelf;
   final NovelRepository repository;
   final SourceId sourceId;
   final AppRoutes routes;
@@ -76,9 +84,11 @@ class SearchScreen extends StatelessWidget {
       repository: repository,
       sourceId: sourceId,
       supportsPaging: supportsPaging,
+      recent: recent,
     ),
     builder: (context, controller) => _SearchBody(
       controller: controller,
+      shelf: shelf,
       routes: routes,
       sourceName: sourceName,
       environmentLabel: environmentLabel,
@@ -91,11 +101,13 @@ class _SearchBody extends StatefulWidget {
   const _SearchBody({
     required this.controller,
     required this.routes,
+    required this.shelf,
     this.sourceName,
     this.environmentLabel,
     this.images,
   });
   final SearchController controller;
+  final Set<NovelKey> shelf;
   final AppRoutes routes;
   final String? sourceName, environmentLabel;
   final ImageRepository? images;
@@ -120,12 +132,14 @@ class _SearchBodyState extends State<_SearchBody> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final sourceName = widget.sourceName;
-    final environmentLabel = widget.environmentLabel;
+    final source = widget.environmentLabel ?? widget.sourceName;
     final desktop = DesktopLayoutScope.useDesktopPage(context);
     final strings = AppLocalizations.of(context);
     final state = controller.state;
     final pointerFirst = ShioriCapabilities.of(context).pointerFirst;
+    final compactInput =
+        DesktopLayoutScope.widthOf(context) <
+        MediaQuery.textScalerOf(context).scale(280);
     final gutter = desktop
         ? ShioriLayout.gutter(DesktopLayoutScope.widthOf(context))
         : 0.0;
@@ -136,100 +150,141 @@ class _SearchBodyState extends State<_SearchBody> {
 
     void clear() {
       _text.clear();
-      controller.edit('');
+      controller.clear();
       _inputFocus.requestFocus();
+    }
+
+    void searchAgain(String query) {
+      _text.value = TextEditingValue(
+        text: query,
+        selection: TextSelection.collapsed(offset: query.length),
+      );
+      controller.edit(query);
+      final scroll = pointerFirst
+          ? _scroll
+          : PrimaryScrollController.maybeOf(context);
+      if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+      submit();
+    }
+
+    final recent = controller.recent;
+    final showHistory =
+        state.status == SearchStatus.idle &&
+        (recent.queries.isNotEmpty || recent.failure != null);
+    final sourceLabel = source == null
+        ? null
+        : Tooltip(
+            message: source,
+            child: Text(
+              source,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          );
+
+    Widget result(int index, int columns) {
+      final book = state.items[index];
+      return IndexedSemantics(
+        index: index,
+        child: _ResultRow(
+          key: ValueKey(book.key),
+          book: book,
+          onShelf: widget.shelf.contains(book.key),
+          showDivider: index + columns < state.items.length,
+          images: widget.images,
+          desktop: desktop,
+          onTap: () {
+            if (!desktop) FocusScope.of(context).unfocus();
+            widget.routes.open(context, NovelDestination(book.key));
+          },
+        ),
+      );
     }
 
     final slivers = <Widget>[
       SliverPadding(
-        padding: EdgeInsets.symmetric(
-          horizontal: desktop ? 0 : ShioriSpace.page,
-          vertical: ShioriSpace.page,
+        padding: EdgeInsets.fromLTRB(
+          desktop ? 0 : ShioriSpace.page,
+          desktop ? ShioriSpace.tight : ShioriSpace.small,
+          desktop ? 0 : ShioriSpace.page,
+          ShioriSpace.small,
         ),
         sliver: SliverToBoxAdapter(
-          child: Align(
-            alignment: desktop
-                ? Alignment.topCenter
-                : AlignmentDirectional.topStart,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: desktop ? ShioriLayout.shelfList : double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SearchInput(
+                compact: compactInput,
+                text: _text,
+                focusNode: _inputFocus,
+                keepFocus: desktop,
+                onChanged: controller.edit,
+                onClear: clear,
+                onSubmit: submit,
+                enabled:
+                    state.draftKeyword.trim().isNotEmpty &&
+                    state.status != SearchStatus.loading &&
+                    !state.loadingMore,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (sourceName != null || environmentLabel != null) ...[
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(ShioriShape.tag),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          child: Text(
-                            environmentLabel ??
-                                sourceName ??
-                                strings.onlineSource,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      ),
+              if (showHistory) ...[
+                const SizedBox(height: ShioriSpace.item),
+                RecentSearchList(controller: controller, onSearch: searchAgain),
+              ],
+              if (state.items.isNotEmpty) ...[
+                const SizedBox(height: ShioriSpace.page),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: ShioriSpace.small,
+                  children: [
+                    Text(
+                      state.needsSubmission
+                          ? strings.searchResultsFor(state.submittedQuery!)
+                          : strings.searchResults,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    const SizedBox(height: ShioriSpace.medium),
+                    Text(
+                      controller.resultsComplete
+                          ? strings.shelfBookCount(state.items.length)
+                          : strings.searchLoaded(state.items.length),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ],
-                  _SearchInput(
-                    text: _text,
-                    focusNode: _inputFocus,
-                    keepFocus: desktop,
-                    onChanged: controller.edit,
-                    onClear: clear,
-                    onSubmit: submit,
-                    enabled:
-                        state.draftKeyword.trim().isNotEmpty &&
-                        state.status != SearchStatus.loading &&
-                        !state.loadingMore,
+                ),
+                if (state.needsSubmission) ...[
+                  const SizedBox(height: ShioriSpace.tight),
+                  Text(
+                    strings.searchDraftNotice,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  if (state.submittedQuery != null &&
-                      state.status != SearchStatus.idle) ...[
-                    const SizedBox(height: ShioriSpace.item),
-                    Text(
-                      strings.searchResultsFor(state.submittedQuery!),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                  if (state.needsSubmission && state.items.isNotEmpty) ...[
-                    const SizedBox(height: ShioriSpace.tight),
-                    Text(
-                      strings.searchDraftNotice,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
                 ],
-              ),
-            ),
+              ],
+            ],
           ),
         ),
       ),
       if (state.status == SearchStatus.ready) ...[
-        SliverList.builder(
-          itemCount: state.items.length,
-          itemBuilder: (context, index) {
-            final book = state.items[index];
-            return _ResultRow(
-              key: ValueKey(book.key),
-              book: book,
-              images: widget.images,
-              desktop: desktop,
-              onTap: () {
-                if (!desktop) FocusScope.of(context).unfocus();
-                widget.routes.open(context, NovelDestination(book.key));
+        SliverLayoutBuilder(
+          builder: (context, constraints) {
+            final columns = desktopShelfListColumns(
+              constraints.crossAxisExtent,
+              MediaQuery.textScalerOf(context),
+            );
+            final count = state.items.length;
+            return SliverList.builder(
+              // Keep lazy units stable when the same two results reflow.
+              itemCount: (count + 1) ~/ 2,
+              addSemanticIndexes: false,
+              itemBuilder: (context, row) {
+                final start = row * 2;
+                return DesktopBookPair(
+                  stacked: columns == 1,
+                  first: result(start, columns),
+                  second: start + 1 < count ? result(start + 1, columns) : null,
+                );
               },
             );
           },
@@ -256,6 +311,8 @@ class _SearchBodyState extends State<_SearchBody> {
                       child: Text(strings.loadMoreAction),
                     ),
                   )
+                : !controller.resultsComplete
+                ? const SizedBox.shrink()
                 : Text(
                     strings.searchNoMore,
                     style: Theme.of(context).textTheme.bodySmall,
@@ -263,7 +320,7 @@ class _SearchBodyState extends State<_SearchBody> {
                   ),
           ),
         ),
-      ] else
+      ] else if (!showHistory)
         SliverFillRemaining(
           hasScrollBody: false,
           child: Padding(
@@ -288,6 +345,9 @@ class _SearchBodyState extends State<_SearchBody> {
       // Touch layouts inherit the route primary (including iOS status-bar
       // scroll-to-top). Pointer layouts keep one owner at every window width.
       controller: pointerFirst ? _scroll : null,
+      // Each child already builds a pair. Anchor reflow at the visible
+      // pair rather than a previously cached row above the viewport.
+      cacheExtent: 0,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       // Keep one viewport across the Workspace for edge scrollbar and
       // wheel access. Persistent sliver wrappers center only the content, also
@@ -310,7 +370,30 @@ class _SearchBodyState extends State<_SearchBody> {
       ],
     );
     return Scaffold(
-      appBar: desktop ? null : AppBar(title: Text(strings.searchTitle)),
+      appBar: desktop
+          ? null
+          : AppBar(
+              title: Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      strings.searchTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (sourceLabel != null)
+                    Flexible(
+                      flex: 2,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: sourceLabel,
+                      ),
+                    ),
+                ],
+              ),
+            ),
       body: SafeArea(
         child: Column(
           children: [
@@ -318,6 +401,7 @@ class _SearchBodyState extends State<_SearchBody> {
               DesktopPageChrome(
                 child: DesktopPageToolbar(
                   title: strings.searchTitle,
+                  actions: [?sourceLabel],
                   leading:
                       ModalRoute.of(context)?.impliesAppBarDismissal == true
                       ? const BackButton()
@@ -343,10 +427,12 @@ class _SearchInput extends StatelessWidget {
     required this.text,
     required this.focusNode,
     required this.keepFocus,
+    required this.compact,
   });
   final TextEditingController text;
   final FocusNode focusNode;
   final bool keepFocus;
+  final bool compact;
   final bool enabled;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
@@ -397,7 +483,7 @@ class _SearchInput extends StatelessWidget {
             width: 1,
           ),
         ),
-        prefixIcon: const Icon(Icons.search, size: 22),
+        prefixIcon: compact ? null : const Icon(Icons.search, size: 22),
         suffixIcon: Padding(
           padding: const EdgeInsets.all(ShioriSpace.tight),
           child: Row(
@@ -419,14 +505,21 @@ class _SearchInput extends StatelessWidget {
                 onPressed: enabled ? onSubmit : null,
                 style: TextButton.styleFrom(
                   foregroundColor: Theme.of(context).colorScheme.primary,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: ShioriSpace.item,
+                  minimumSize: const Size(44, 44),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? ShioriSpace.small : ShioriSpace.item,
                   ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(ShioriShape.control),
                   ),
                 ),
-                child: Text(AppLocalizations.of(context).searchTitle),
+                child: compact
+                    ? Icon(
+                        Icons.search,
+                        size: 22,
+                        semanticLabel: AppLocalizations.of(context).searchTitle,
+                      )
+                    : Text(AppLocalizations.of(context).searchTitle),
               ),
             ],
           ),
@@ -441,10 +534,13 @@ class _ResultRow extends StatelessWidget {
     super.key,
     required this.book,
     required this.onTap,
+    required this.onShelf,
+    required this.showDivider,
     this.images,
     this.desktop = false,
   });
   final bool desktop;
+  final bool onShelf, showDivider;
   final ImageRepository? images;
   final NovelSummary book;
   final VoidCallback onTap;
@@ -453,17 +549,41 @@ class _ResultRow extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     onTap: onTap,
-    label: [book.title, ...book.authors].join(', '),
+    label: [
+      book.title,
+      ...book.authors,
+      if (onShelf) AppLocalizations.of(context).detailOnShelf,
+    ].join(', '),
     excludeSemantics: true,
     child: Padding(
       padding: EdgeInsets.symmetric(
         horizontal: desktop ? 0 : ShioriSpace.page - BookListItem.inset,
       ),
       child: BookListItem(
-        minHeight: 0,
+        minHeight: desktop ? DesktopBookRow.minHeight : 0,
+        showDivider: showDivider,
         onTap: onTap,
         child: BookListTile(
-          cover: BookCover(book: book, images: images),
+          cover: BookCover(
+            book: book,
+            images: images,
+            placeholder: FileBookplate(title: book.title),
+          ),
+          centerDetails: true,
+          artworkWidth:
+              desktop &&
+                  MediaQuery.textScalerOf(context).scale(15) <=
+                      15 * maxDensityScale
+              ? DesktopBookRow.coverWidth
+              : BookListTile.coverWidth,
+          footer: onShelf
+              ? Text(
+                  AppLocalizations.of(context).detailOnShelf,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                )
+              : null,
           title: book.title,
           subtitle: book.authors.isEmpty ? null : book.authors.join(', '),
           subtitleMaxLines: null,

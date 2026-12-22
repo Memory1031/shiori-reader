@@ -8,3 +8,4 @@ export 'release_identity.dart';
 export 'app_distribution.dart';
 export 'update_capabilities.dart';
 export 'user_bookmark.dart';
+export 'search_history.dart';

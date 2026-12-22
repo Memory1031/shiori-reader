@@ -197,7 +197,15 @@ void main() {
       expect(find.textContaining('Short chapter'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Results for “shortChapter”'), findsOneWidget);
+      expect(find.text('Search results'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('search-input')))
+            .controller!
+            .text,
+        'shortChapter',
+      );
+      expect(find.textContaining('Short chapter'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     },
