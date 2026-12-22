@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -20,7 +21,7 @@ Future<void> showReaderSettings(
 }) async {
   await showReaderPanel<void>(
     context,
-    barrierColor: Colors.black.withValues(alpha: .18),
+    barrierColor: ReaderSettingsPanel.barrierColor,
     // The panel owns the handle so it follows live reading-theme changes.
     owned: true,
     builder: (sheet) => ReaderSettingsPanel(
@@ -36,6 +37,8 @@ Future<void> showReaderSettings(
 /// Reading colours and typography. Placement agnostic: [sheet] adds the drag
 /// handle, rounded top and lift a modal host needs; a docked host omits them.
 class ReaderSettingsPanel extends StatefulWidget {
+  static final barrierColor = Colors.black.withValues(alpha: .18);
+
   const ReaderSettingsPanel({
     super.key,
     required this.preferences,
@@ -103,52 +106,64 @@ class _ReaderSettingsPanelState extends State<ReaderSettingsPanel> {
     final canUndo = _beforeReset != null;
     final isDefault = s == _defaults(s).copyWith(mode: s.mode);
 
-    final header = Padding(
-      padding: EdgeInsets.fromLTRB(
-        ShioriSpace.page,
-        widget.sheet ? ShioriSpace.medium : ShioriSpace.small,
-        ShioriSpace.small,
-        0,
-      ),
-      child: Column(
-        children: [
-          if (widget.sheet) ...[
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: scheme.outlineVariant,
-                borderRadius: BorderRadius.circular(ShioriShape.indicator),
-              ),
+    final header = Column(
+      children: [
+        if (widget.sheet)
+          Container(
+            width: ShioriSpace.section,
+            height: ShioriSpace.tight,
+            margin: const EdgeInsets.only(top: ShioriSpace.medium),
+            decoration: BoxDecoration(
+              color: theme.bottomSheetTheme.dragHandleColor,
+              borderRadius: BorderRadius.circular(ShioriShape.indicator),
             ),
-            const SizedBox(height: ShioriSpace.tight),
-          ],
-          Row(
+          ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            ShioriSpace.page,
+            widget.sheet ? ShioriSpace.tight : ShioriSpace.small,
+            ShioriSpace.small,
+            0,
+          ),
+          child: Row(
             children: [
               Expanded(
-                child: Text(
-                  l.readerSettings,
-                  style: theme.textTheme.titleMedium,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      flex: 3,
+                      child: Text(
+                        l.readerSettings,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
+                    Flexible(
+                      flex: 2,
+                      child: TextButton(
+                        key: const ValueKey('reader-settings-reset'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: canUndo
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: ShioriSpace.medium,
+                          ),
+                        ),
+                        onPressed: canUndo
+                            ? _undoReset
+                            : isDefault
+                            ? null
+                            : () => _reset(s),
+                        child: Text(
+                          canUndo ? l.readerUndo : l.readerReset,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Flexible(
-                child: TextButton(
-                  key: const ValueKey('reader-settings-reset'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: canUndo
-                        ? scheme.primary
-                        : scheme.onSurfaceVariant,
-                  ),
-                  onPressed: canUndo
-                      ? _undoReset
-                      : isDefault
-                      ? null
-                      : () => _reset(s),
-                  child: Text(canUndo ? l.readerUndo : l.readerReset),
-                ),
-              ),
-
               if (widget.onDone != null && !widget.sheet)
                 IconButton(
                   tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
@@ -157,8 +172,8 @@ class _ReaderSettingsPanelState extends State<ReaderSettingsPanel> {
                 ),
             ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
     final body = SingleChildScrollView(
@@ -180,7 +195,10 @@ class _ReaderSettingsPanelState extends State<ReaderSettingsPanel> {
             const SizedBox(height: ShioriSpace.medium),
           ],
           _Appearance(settings: s, onChanged: _preferences.update),
-          Divider(height: ShioriSpace.item, color: scheme.outlineVariant),
+          Divider(
+            height: ShioriSpace.medium * 2,
+            color: scheme.outlineVariant.withValues(alpha: .45),
+          ),
           _Typography(
             settings: s,
             onChanged: _preferences.update,
@@ -296,13 +314,16 @@ class _Appearance extends StatelessWidget {
         Semantics(
           container: true,
           label: l.readerColors,
-          child: Row(
-            children: [
-              for (final (index, swatch) in swatches.indexed) ...[
-                if (index > 0) const SizedBox(width: ShioriSpace.small),
-                Expanded(child: swatch),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, swatch) in swatches.indexed) ...[
+                  if (index > 0) const SizedBox(width: ShioriSpace.small),
+                  Expanded(child: swatch),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         const SizedBox(height: ShioriSpace.small),
@@ -310,8 +331,10 @@ class _Appearance extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => follow(!following),
-            child: Padding(
-              padding: const EdgeInsets.only(top: ShioriSpace.tight),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: kMinInteractiveDimension,
+              ),
               child: Row(
                 children: [
                   Expanded(
@@ -392,11 +415,12 @@ class _PaperSwatch extends StatelessWidget {
             highlightColor: ink.withValues(alpha: .08),
             focusColor: ink.withValues(alpha: .08),
             child: Stack(
+              alignment: Alignment.center,
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: ShioriSpace.small,
-                    vertical: 10,
+                    vertical: ShioriSpace.medium / 2,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -404,7 +428,7 @@ class _PaperSwatch extends StatelessWidget {
                       Text(
                         'Aa',
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.titleLarge?.copyWith(
+                        style: theme.textTheme.titleMedium?.copyWith(
                           color: ink,
                           height: 1.2,
                         ),
@@ -413,8 +437,6 @@ class _PaperSwatch extends StatelessWidget {
                       Text(
                         label,
                         textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: ink.withValues(alpha: .72),
                           height: 1.3,
@@ -453,7 +475,8 @@ class _PaperSwatch extends StatelessWidget {
   }
 }
 
-/// Label column plus one full-width control per row.
+/// The slider and segmented choices use the whole line. Steppers share a
+/// trailing column wide enough for every margin tier.
 class _Typography extends StatelessWidget {
   const _Typography({
     required this.settings,
@@ -484,63 +507,6 @@ class _Typography extends StatelessWidget {
       return next == value ? null : () => onChanged(change(next));
     }
 
-    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    final labels = [
-      l.readerFontSize,
-      l.readerLineHeight,
-      l.readerParagraphSpacing,
-      if (txt) l.readerTxtBlankLines,
-      l.readerHorizontalPadding,
-      l.readerPageTurn,
-    ];
-    // One label column sized to the longest label; long translations wrap.
-    final painter = TextPainter(
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    );
-    var labelWidth = 0.0;
-    for (final label in labels) {
-      painter
-        ..text = TextSpan(text: label, style: labelStyle)
-        ..layout();
-      if (painter.width > labelWidth) labelWidth = painter.width;
-    }
-    painter.dispose();
-    labelWidth = labelWidth.ceilToDouble().clamp(0.0, 96.0);
-
-    Widget row(String label, Widget control, {double? minControlWidth}) =>
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: ShioriSpace.tight),
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              if (minControlWidth != null &&
-                  bounds.maxWidth - labelWidth - ShioriSpace.item <
-                      minControlWidth) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(label, style: labelStyle),
-                    const SizedBox(height: ShioriSpace.tight),
-                    control,
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  SizedBox(
-                    width: labelWidth,
-                    child: Text(label, style: labelStyle),
-                  ),
-                  const SizedBox(width: ShioriSpace.item),
-                  Expanded(child: control),
-                ],
-              );
-            },
-          ),
-        );
-
     ReaderSettings font(double v) => s.copyWith(fontSize: v);
     ReaderSettings line(double v) => s.copyWith(lineHeight: v);
     ReaderSettings paragraph(double v) => s.copyWith(paragraphSpacing: v);
@@ -554,18 +520,70 @@ class _Typography extends StatelessWidget {
     ];
     ReaderSettings marginAt(int tier) =>
         s.copyWith(horizontalPadding: readerMarginValues[tier]);
+
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    var valueWidth = ShioriSpace.section * 2;
+    for (final label in marginLabels) {
+      painter
+        ..text = TextSpan(text: label, style: theme.textTheme.labelLarge)
+        ..layout();
+      valueWidth = math.max(
+        valueWidth,
+        painter.width.ceilToDouble() + ShioriSpace.item,
+      );
+    }
+    painter.dispose();
+    final stepperWidth = 2 * _buttonSize(context) + valueWidth;
+
+    Widget row(String label, Widget control) => LayoutBuilder(
+      builder: (context, bounds) {
+        final caption = Text(label, style: theme.textTheme.bodyMedium);
+        if (bounds.maxWidth - stepperWidth < 2 * kMinInteractiveDimension) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              caption,
+              const SizedBox(height: ShioriSpace.tight),
+              control,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: caption),
+            const SizedBox(width: ShioriSpace.medium),
+            SizedBox(width: stepperWidth, child: control),
+          ],
+        );
+      },
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        row(
-          l.readerFontSize,
-          _FontSize(
-            label: l.readerFontSize,
-            value: s.fontSize,
-            onChanged: (v) => onChanged(font(v)),
-            onDecrease: step(s.fontSize, -1, 14, 32, font),
-            onIncrease: step(s.fontSize, 1, 14, 32, font),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(l.readerFontSize, style: theme.textTheme.bodyMedium),
+            ),
+            Text(
+              s.fontSize.toStringAsFixed(0),
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.primary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        _FontSize(
+          label: l.readerFontSize,
+          value: s.fontSize,
+          onChanged: (v) => onChanged(font(v)),
+          onDecrease: step(s.fontSize, -1, 14, 32, font),
+          onIncrease: step(s.fontSize, 1, 14, 32, font),
         ),
         row(
           l.readerLineHeight,
@@ -587,7 +605,6 @@ class _Typography extends StatelessWidget {
         ),
         row(
           l.readerHorizontalPadding,
-          minControlWidth: 185,
           _Stepper(
             label: l.readerHorizontalPadding,
             value: marginLabels[marginTier],
@@ -600,37 +617,40 @@ class _Typography extends StatelessWidget {
                 : null,
           ),
         ),
-        if (txt)
-          row(
-            l.readerTxtBlankLines,
-            _Segmented<TxtBlankLineMode>(
-              wrap: true,
-              selected: s.txtBlankLines,
-              options: [
-                (TxtBlankLineMode.merge, l.readerTxtBlankLinesMerge),
-                (TxtBlankLineMode.preserve, l.readerTxtBlankLinesPreserve),
-              ],
-              onSelect: (value) => onChanged(s.copyWith(txtBlankLines: value)),
-            ),
-          ),
-        row(
-          l.readerPageTurn,
-          _Segmented<PageTurnStyle>(
-            selected: s.pageTurn,
+        if (txt) ...[
+          const SizedBox(height: ShioriSpace.small),
+          Text(l.readerTxtBlankLines, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: ShioriSpace.small),
+          _Segmented<TxtBlankLineMode>(
+            selected: s.txtBlankLines,
             options: [
-              for (final style in PageTurnStyle.values)
-                (
-                  style,
-                  switch (style) {
-                    PageTurnStyle.curl => l.readerPageTurnCurl,
-                    PageTurnStyle.cover => l.readerPageTurnCover,
-                    PageTurnStyle.slide => l.readerPageTurnSlide,
-                    PageTurnStyle.none => l.readerPageTurnNone,
-                  },
-                ),
+              (TxtBlankLineMode.merge, l.readerTxtBlankLinesMerge),
+              (TxtBlankLineMode.preserve, l.readerTxtBlankLinesPreserve),
             ],
-            onSelect: (style) => onChanged(s.copyWith(pageTurn: style)),
+            onSelect: (value) => onChanged(s.copyWith(txtBlankLines: value)),
           ),
+        ],
+        Divider(
+          height: ShioriSpace.medium * 2,
+          color: theme.colorScheme.outlineVariant.withValues(alpha: .45),
+        ),
+        Text(l.readerPageTurn, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: ShioriSpace.small),
+        _Segmented<PageTurnStyle>(
+          selected: s.pageTurn,
+          options: [
+            for (final style in PageTurnStyle.values)
+              (
+                style,
+                switch (style) {
+                  PageTurnStyle.curl => l.readerPageTurnCurl,
+                  PageTurnStyle.cover => l.readerPageTurnCover,
+                  PageTurnStyle.slide => l.readerPageTurnSlide,
+                  PageTurnStyle.none => l.readerPageTurnNone,
+                },
+              ),
+          ],
+          onSelect: (style) => onChanged(s.copyWith(pageTurn: style)),
         ),
       ],
     );
@@ -644,6 +664,11 @@ BoxDecoration _track(BuildContext context) => BoxDecoration(
 );
 
 const _controlHeight = 40.0;
+
+double _buttonSize(BuildContext context) =>
+    ShioriCapabilities.of(context).touchFirst
+    ? kMinInteractiveDimension
+    : _controlHeight;
 
 /// Font size: a slider for large jumps, small and large "A" for single steps.
 class _FontSize extends StatelessWidget {
@@ -665,54 +690,52 @@ class _FontSize extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final glyph = theme.textTheme.labelLarge?.copyWith(height: 1);
-    return Row(
-      children: [
-        _RepeatButton(
-          label: l.readerDecrease(label),
-          onStep: onDecrease,
-          child: Text('A', style: glyph?.copyWith(fontSize: 13)),
-        ),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 4,
-              activeTrackColor: scheme.primary,
-              inactiveTrackColor: scheme.onSurface.withValues(alpha: .1),
-              thumbColor: scheme.primary,
-              overlayColor: scheme.primary.withValues(alpha: .12),
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-              tickMarkShape: SliderTickMarkShape.noTickMark,
-              showValueIndicator: ShowValueIndicator.never,
-            ),
-            child: Slider(
-              value: value.clamp(14, 32),
-              min: 14,
-              max: 32,
-              divisions: 18,
-              semanticFormatterCallback: (v) => v.toStringAsFixed(0),
-              onChanged: (v) {
-                if (v.roundToDouble() != value) onChanged(v.roundToDouble());
-              },
+    return SizedBox(
+      height: _buttonSize(context),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _RepeatButton(
+            label: l.readerDecrease(label),
+            onStep: onDecrease,
+            child: Text('A', style: glyph?.copyWith(fontSize: 13)),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 4,
+                activeTrackColor: scheme.primary,
+                inactiveTrackColor: scheme.onSurface.withValues(alpha: .1),
+                thumbColor: scheme.primary,
+                overlayColor: scheme.primary.withValues(alpha: .12),
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 8,
+                  elevation: 0,
+                  pressedElevation: 0,
+                ),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+                tickMarkShape: SliderTickMarkShape.noTickMark,
+                showValueIndicator: ShowValueIndicator.never,
+              ),
+              child: Slider(
+                value: value.clamp(14, 32),
+                min: 14,
+                max: 32,
+                divisions: 18,
+                semanticFormatterCallback: (v) => v.toStringAsFixed(0),
+                onChanged: (v) {
+                  if (v.roundToDouble() != value) onChanged(v.roundToDouble());
+                },
+              ),
             ),
           ),
-        ),
-        _RepeatButton(
-          label: l.readerIncrease(label),
-          onStep: onIncrease,
-          child: Text('A', style: glyph?.copyWith(fontSize: 19)),
-        ),
-        SizedBox(
-          width: 32,
-          child: Text(
-            value.toStringAsFixed(0),
-            textAlign: TextAlign.end,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          _RepeatButton(
+            label: l.readerIncrease(label),
+            onStep: onIncrease,
+            child: Text('A', style: glyph?.copyWith(fontSize: 19)),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -733,49 +756,54 @@ class _Stepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    return Container(
-      constraints: const BoxConstraints(minHeight: _controlHeight),
-      decoration: _track(context),
-      child: Row(
-        children: [
-          _RepeatButton(
-            label: l.readerDecrease(label),
-            onStep: onDecrease,
-            child: const Icon(Icons.remove, size: 18),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: ShioriSpace.tight,
-                vertical: ShioriSpace.tight,
-              ),
-              child: Text(
-                value,
-                maxLines: wrapLabel ? null : 1,
-                overflow: wrapLabel
-                    ? TextOverflow.visible
-                    : TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style:
-                    (wrapLabel
-                            ? theme.textTheme.bodyMedium?.copyWith(
-                                height: 1.3,
-                                fontWeight: FontWeight.w600,
-                              )
-                            : theme.textTheme.titleSmall)
-                        ?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+    return Stack(
+      children: [
+        Positioned.fill(
+          top: ShioriSpace.tight,
+          bottom: ShioriSpace.tight,
+          child: DecoratedBox(decoration: _track(context)),
+        ),
+        Row(
+          children: [
+            _RepeatButton(
+              label: l.readerDecrease(label),
+              onStep: onDecrease,
+              child: const Icon(Icons.remove, size: 18),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ShioriSpace.tight,
+                  vertical: ShioriSpace.tight,
+                ),
+                child: Text(
+                  value,
+                  maxLines: wrapLabel ? null : 1,
+                  overflow: wrapLabel
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style:
+                      (wrapLabel
+                              ? theme.textTheme.bodyMedium?.copyWith(
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w600,
+                                )
+                              : theme.textTheme.titleSmall)
+                          ?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                ),
               ),
             ),
-          ),
-          _RepeatButton(
-            label: l.readerIncrease(label),
-            onStep: onIncrease,
-            child: const Icon(Icons.add, size: 18),
-          ),
-        ],
-      ),
+            _RepeatButton(
+              label: l.readerIncrease(label),
+              onStep: onIncrease,
+              child: const Icon(Icons.add, size: 18),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -819,9 +847,7 @@ class _RepeatButtonState extends State<_RepeatButton> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onStep != null;
-    final size = ShioriCapabilities.of(context).touchFirst
-        ? kMinInteractiveDimension
-        : _controlHeight;
+    final size = _buttonSize(context);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -864,12 +890,10 @@ class _Segmented<T> extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onSelect,
-    this.wrap = false,
   });
   final List<(T, String)> options;
   final T selected;
   final ValueChanged<T> onSelect;
-  final bool wrap;
 
   @override
   Widget build(BuildContext context) {
@@ -917,8 +941,7 @@ class _Segmented<T> extends StatelessWidget {
                       onTap: value == selected ? null : () => onSelect(value),
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
-                          minHeight:
-                              wrap && ShioriCapabilities.of(context).touchFirst
+                          minHeight: ShioriCapabilities.of(context).touchFirst
                               ? kMinInteractiveDimension
                               : _controlHeight - 2 * inset,
                         ),
@@ -939,14 +962,7 @@ class _Segmented<T> extends StatelessWidget {
                                     ? FontWeight.w600
                                     : FontWeight.w400,
                               ),
-                              child: Text(
-                                label,
-                                maxLines: wrap ? null : 1,
-                                overflow: wrap
-                                    ? TextOverflow.visible
-                                    : TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                              ),
+                              child: Text(label, textAlign: TextAlign.center),
                             ),
                           ),
                         ),

@@ -478,6 +478,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     builder,
     ShioriSheetSize size = ShioriSheetSize.fit,
     bool owned = false,
+    Color? barrierColor,
   }) {
     if (_panel?.isValid == true || !_interactive) return null;
     final panel = ReaderPanelHandle<T>.open(
@@ -486,6 +487,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
       semanticLabel: semanticLabel,
       size: size,
       owned: owned,
+      barrierColor: barrierColor,
       themeChanges: _preferences,
       theme: (context) => readerTheme(
         _preferences.value,
@@ -573,6 +575,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
       ReaderPanelPlacement.end,
       semanticLabel: AppLocalizations.of(context).readerSettings,
       owned: true,
+      barrierColor: ReaderSettingsPanel.barrierColor,
       builder: (context, panel) => ReaderSettingsPanel(
         sheet: ShioriPanelScope.isSheet(context),
         preferences: _preferences,

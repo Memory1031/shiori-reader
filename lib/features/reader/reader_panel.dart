@@ -77,6 +77,7 @@ class ReaderPanelHandle<T> {
     Listenable? themeChanges,
     ShioriSheetSize size = ShioriSheetSize.fit,
     bool owned = false,
+    Color? barrierColor,
   }) {
     final context = owner.context;
     final handle = ReaderPanelHandle<T>._(
@@ -89,6 +90,7 @@ class ReaderPanelHandle<T> {
       builder: (context) => builder(context, handle),
       size: size,
       owned: owned,
+      barrierColor: barrierColor,
       semanticLabel: semanticLabel,
       theme: theme,
       themeChanges: themeChanges,

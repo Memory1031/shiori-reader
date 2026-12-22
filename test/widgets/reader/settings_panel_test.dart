@@ -108,6 +108,17 @@ void main() {
         final strings = AppLocalizations.of(
           tester.element(find.byType(ReaderSettingsPanel)),
         );
+        final slider = tester.getRect(find.byType(Slider));
+        expect(slider.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        await tester.dragFrom(
+          slider.center + const Offset(0, 18),
+          Offset(slider.width / 3, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          preferences.value.fontSize,
+          greaterThan(ReaderSettings().fontSize),
+        );
         final labels = [
           strings.readerFontSize,
           strings.readerLineHeight,

@@ -80,7 +80,7 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
           Expanded(
             child: Text(
               l.readerReadingProgress,
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.titleLarge,
             ),
           ),
           if (!isSheet)
@@ -94,10 +94,15 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
     );
 
     const tabular = [FontFeature.tabularFigures()];
-    final chapterPercentColor = _scrubbing
-        ? scheme.primary
-        : scheme.onSurfaceVariant;
     final disabledThumb = Color.lerp(panelBase, scheme.onSurfaceVariant, .45)!;
+
+    final stepStyle = TextButton.styleFrom(
+      padding: const EdgeInsets.all(ShioriSpace.small),
+      foregroundColor: scheme.onSurface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ShioriShape.control),
+      ),
+    );
 
     final body = Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -110,14 +115,6 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (book != null) ...[
-            _BookProgressCard(
-              label: l.readerBookProgress,
-              fraction: book.clamp(0.0, 1.0),
-              panelBase: panelBase,
-            ),
-            const SizedBox(height: ShioriSpace.page),
-          ],
           if (widget.enabled && widget.scopeLabel != null) ...[
             Text(widget.scopeLabel!, style: theme.textTheme.bodySmall),
             const SizedBox(height: ShioriSpace.tight),
@@ -141,7 +138,7 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
                 Text(
                   '${formatReadingPercent(_fraction)}%',
                   style: theme.textTheme.titleSmall?.copyWith(
-                    color: chapterPercentColor,
+                    color: _scrubbing ? scheme.primary : scheme.onSurface,
                     fontFeatures: tabular,
                   ),
                 ),
@@ -201,34 +198,45 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
               ),
             ),
           ),
-          if (widget.showChapterStepper) ...[
-            const SizedBox(height: ShioriSpace.tight),
+          if (widget.showChapterStepper)
             IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    child: _ChapterStepButton(
-                      label: l.previousChapter,
-                      leadingIcon: Icons.chevron_left,
+                    child: TextButton.icon(
+                      style: stepStyle,
                       onPressed: widget.onPreviousChapter == null
                           ? null
                           : () => step(widget.onPreviousChapter),
+                      icon: const Icon(Icons.chevron_left, size: 20),
+                      label: Text(
+                        l.previousChapter,
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ),
                   const SizedBox(width: ShioriSpace.small),
                   Expanded(
-                    child: _ChapterStepButton(
-                      label: l.nextChapter,
-                      trailingIcon: Icons.chevron_right,
+                    child: TextButton.icon(
+                      style: stepStyle,
                       onPressed: widget.onNextChapter == null
                           ? null
                           : () => step(widget.onNextChapter),
+                      icon: const Icon(Icons.chevron_right, size: 20),
+                      iconAlignment: IconAlignment.end,
+                      label: Text(l.nextChapter, textAlign: TextAlign.center),
                     ),
                   ),
                 ],
               ),
             ),
+          if (book != null) ...[
+            Divider(
+              height: ShioriSpace.section,
+              color: scheme.outlineVariant.withValues(alpha: .45),
+            ),
+            _BookProgress(fraction: book.clamp(0.0, 1.0)),
           ],
         ],
       ),
@@ -252,128 +260,46 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
   }
 }
 
-class _BookProgressCard extends StatelessWidget {
-  const _BookProgressCard({
-    required this.label,
-    required this.fraction,
-    required this.panelBase,
-  });
-
-  final String label;
+class _BookProgress extends StatelessWidget {
+  const _BookProgress({required this.fraction});
   final double fraction;
-  final Color panelBase;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    // Blend the accent wash over the surface tone so paper, warm, and night
-    // themes each keep a gentle step of elevation without looking stark.
-    final base = dark ? scheme.surface : panelBase;
-    final background = Color.alphaBlend(
-      scheme.primary.withValues(alpha: dark ? .08 : .06),
-      base,
-    );
-
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: ShioriSpace.item,
-        vertical: ShioriSpace.medium,
-      ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(ShioriShape.control),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(label, style: theme.textTheme.bodySmall)),
-              const SizedBox(width: ShioriSpace.small),
-              Text(
-                '${formatReadingPercent(fraction)}%',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: ShioriSpace.small),
-          ExcludeSemantics(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(ShioriShape.indicator),
-              child: SizedBox(
-                height: 3,
-                child: LinearProgressIndicator(
-                  value: fraction,
-                  backgroundColor: scheme.onSurface.withValues(alpha: .08),
-                  valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
-                ),
+    final style = theme.textTheme.bodySmall;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context).readerBookProgress,
+                style: style,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChapterStepButton extends StatelessWidget {
-  const _ChapterStepButton({
-    required this.label,
-    required this.onPressed,
-    this.leadingIcon,
-    this.trailingIcon,
-  });
-
-  final String label;
-  final VoidCallback? onPressed;
-  final IconData? leadingIcon;
-  final IconData? trailingIcon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final enabled = onPressed != null;
-
-    return OutlinedButton(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(
-          horizontal: ShioriSpace.small,
-          vertical: ShioriSpace.small,
-        ),
-        side: BorderSide(
-          color: scheme.outlineVariant.withValues(alpha: enabled ? .85 : .35),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (leadingIcon != null) ...[
-            Icon(leadingIcon, size: 18),
-            const SizedBox(width: ShioriSpace.tight / 2),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: enabled
-                    ? scheme.onSurface
-                    : scheme.onSurface.withValues(alpha: .38),
+            const SizedBox(width: ShioriSpace.small),
+            Text(
+              '${formatReadingPercent(fraction)}%',
+              style: style?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-          ),
-          if (trailingIcon != null) ...[
-            const SizedBox(width: ShioriSpace.tight / 2),
-            Icon(trailingIcon, size: 18),
           ],
-        ],
-      ),
+        ),
+        const SizedBox(height: ShioriSpace.small),
+        ExcludeSemantics(
+          child: LinearProgressIndicator(
+            minHeight: 3,
+            borderRadius: BorderRadius.circular(ShioriShape.indicator),
+            value: fraction,
+            backgroundColor: scheme.onSurface.withValues(alpha: .08),
+            color: scheme.primary.withValues(alpha: .65),
+          ),
+        ),
+      ],
     );
   }
 }

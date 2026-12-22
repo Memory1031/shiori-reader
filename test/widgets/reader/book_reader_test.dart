@@ -127,9 +127,16 @@ void main() {
         final title = find.byKey(const ValueKey('reader-chapter-title'));
         expect(tester.widget<Text>(title).data, catalogTitle ?? content.title);
         expect(find.byTooltip(catalogTitle ?? content.title), findsOneWidget);
-        await tester.tap(
-          find.widgetWithText(TextButton, l.readerChapterPercent('0')),
+        // The compact toolbar may show just the percentage.
+        final progress = find.descendant(
+          of: find.byKey(const ValueKey('reader-progress-text')),
+          matching: find.textContaining('0%'),
         );
+        expect(
+          tester.widget<Text>(progress).semanticsLabel,
+          l.readerChapterPercent('0'),
+        );
+        await tester.tap(progress);
         await tester.pumpAndSettle();
         final sheet = find.byType(BottomSheet);
         expect(
