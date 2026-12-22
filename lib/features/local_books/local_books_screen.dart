@@ -272,6 +272,8 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
         books,
         batch: batch,
         reviewText: reviewText,
+        images: widget.images,
+        cover: batch ? null : _covers[books.single.key],
         desktop: DesktopLayoutScope.useDesktopPage(context),
       );
     } finally {
@@ -745,7 +747,9 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
     ShioriMenuItem(
       value: 'read',
       label: _progressOf(book.key) == null ? l.detailStart : l.detailContinue,
-      icon: Icons.menu_book_outlined,
+      icon: _progressOf(book.key) == null
+          ? Icons.menu_book_outlined
+          : Icons.play_arrow_rounded,
     ),
     ShioriMenuItem(
       value: 'details',

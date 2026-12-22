@@ -500,8 +500,13 @@ void main() {
       await _rightClick(tester, tester.getCenter(card(h)));
       expect(find.text(h.l.novelDetailsTitle), findsOneWidget);
       expect(find.text(h.l.detailRemoveShelf), findsOneWidget);
-      // A started book resumes; the menu offers nothing else.
-      expect(find.byType(PopupMenuDivider), findsOneWidget);
+      // Reading, management and removal are separate groups.
+      expect(find.byType(PopupMenuDivider), findsNWidgets(2));
+      final removal = tester.widget<Text>(find.text(h.l.detailRemoveShelf));
+      expect(
+        removal.style?.color,
+        Theme.of(tester.element(card(h))).colorScheme.error,
+      );
       expect(find.byType(DetailScreen), findsNothing);
       expect(find.byType(BookReaderScreen), findsNothing);
 

@@ -268,12 +268,7 @@ class _ReadingHomeState extends State<ReadingHome> {
               cache: widget.cache!,
               images: widget.images,
               currentChapterOf: (key) => library.progressFor(key)?.chapterKey,
-              summaryOf: (key) =>
-                  library.books
-                      .where((entry) => entry.snapshot.key == key)
-                      .firstOrNull
-                      ?.snapshot ??
-                  library.progressFor(key)?.snapshot,
+              summaryOf: library.summaryFor,
               onRead: (key) =>
                   _routes.open(context, OfflineReaderDestination(key)),
             ),

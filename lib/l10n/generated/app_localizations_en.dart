@@ -779,8 +779,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cacheUntitled => 'Untitled book';
 
   @override
+  String get cacheRefresh => 'Refresh';
+
+  @override
   String get cacheOfflineHint =>
-      'Cached chapters are available offline. You need an internet connection to load missing illustrations. The app may clear cached content to free up space.';
+      'Cached chapters are available offline. You need an internet connection to load missing illustrations.\n\nThe app may clear cached content to free up space.';
 
   @override
   String cacheChapterStatus(int saved, int total) {
@@ -1404,8 +1407,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Processing took too long and was stopped. Your previous content was kept.';
 
   @override
+  String get localReparseTitle => 'Reparse this book?';
+
+  @override
   String get localReparseConfirm =>
-      'Reparse the saved original, keeping your reading position where possible. Keep the previous content if this fails or is cancelled.';
+      'Shiori will reparse the original file and try to keep your reading position. If parsing fails or you cancel, the current content stays unchanged.';
 
   @override
   String get localReparseDone =>

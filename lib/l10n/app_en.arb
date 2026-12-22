@@ -315,7 +315,8 @@
     "placeholders": {"size": {"type": "String"}}
   },
   "cacheUntitled": "Untitled book",
-  "cacheOfflineHint": "Cached chapters are available offline. You need an internet connection to load missing illustrations. The app may clear cached content to free up space.",
+  "cacheRefresh": "Refresh",
+  "cacheOfflineHint": "Cached chapters are available offline. You need an internet connection to load missing illustrations.\n\nThe app may clear cached content to free up space.",
   "cacheChapterStatus": "Illustrations cached: {saved}/{total}",
   "@cacheChapterStatus": {
     "placeholders": {
@@ -619,7 +620,8 @@
   "localTextAdvanced": "Advanced options",
   "localTextDecodeFailure": "Could not read all the text this way. Check the original file.",
   "localParseTimeout": "Processing took too long and was stopped. Your previous content was kept.",
-  "localReparseConfirm": "Reparse the saved original, keeping your reading position where possible. Keep the previous content if this fails or is cancelled.",
+  "localReparseTitle": "Reparse this book?",
+  "localReparseConfirm": "Shiori will reparse the original file and try to keep your reading position. If parsing fails or you cancel, the current content stays unchanged.",
   "localReparseDone": "Reparsed. Your reading position is preserved.",
   "localReparseApproximate": "Reparsed. Restored a nearby position; please check the current text.",
   "localReparseReaderClosed": "This book is being reparsed. Return to the library and reopen it.",

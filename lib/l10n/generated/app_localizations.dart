@@ -1472,10 +1472,16 @@ abstract class AppLocalizations {
   /// **'Untitled book'**
   String get cacheUntitled;
 
+  /// No description provided for @cacheRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get cacheRefresh;
+
   /// No description provided for @cacheOfflineHint.
   ///
   /// In en, this message translates to:
-  /// **'Cached chapters are available offline. You need an internet connection to load missing illustrations. The app may clear cached content to free up space.'**
+  /// **'Cached chapters are available offline. You need an internet connection to load missing illustrations.\n\nThe app may clear cached content to free up space.'**
   String get cacheOfflineHint;
 
   /// No description provided for @cacheChapterStatus.
@@ -2468,10 +2474,16 @@ abstract class AppLocalizations {
   /// **'Processing took too long and was stopped. Your previous content was kept.'**
   String get localParseTimeout;
 
+  /// No description provided for @localReparseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reparse this book?'**
+  String get localReparseTitle;
+
   /// No description provided for @localReparseConfirm.
   ///
   /// In en, this message translates to:
-  /// **'Reparse the saved original, keeping your reading position where possible. Keep the previous content if this fails or is cancelled.'**
+  /// **'Shiori will reparse the original file and try to keep your reading position. If parsing fails or you cancel, the current content stays unchanged.'**
   String get localReparseConfirm;
 
   /// No description provided for @localReparseDone.

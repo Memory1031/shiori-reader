@@ -2158,6 +2158,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     // The cache route owns later selections; only its first successful open
     // needs this reader's save/removal barrier.
     final reader = widget;
+    final currentChapter = source.chapter;
     var retired = false;
     Future<bool> Function(bool Function())? retire = _retireForCache;
     _beginLeaving();
@@ -2167,6 +2168,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         settings: const RouteSettings(name: '/cache'),
         builder: (_) => ReaderCacheScreen(
           reader: reader,
+          currentChapter: currentChapter,
           beforeOpen: (accepts) async {
             final original = retire;
             if (original == null) return retired;

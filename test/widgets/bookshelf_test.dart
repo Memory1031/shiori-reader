@@ -719,13 +719,32 @@ void main() {
       find.descendant(of: sheet, matching: find.text('TXT')),
       findsOneWidget,
     );
+    // A short viewport must keep the final action reachable at larger scales.
+    tester.view
+      ..physicalSize = const Size(740, 360)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete local book'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete local book').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Reparse'));
     await tester.pumpAndSettle();
-    expect(sheet, findsNothing);
+    expect(sheet, findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text(book.title)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text('TXT')),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Reparse'));
     await tester.pumpAndSettle();
     expect(local.reparsed, [book.key]);
-    // The shelf has no inline progress, so the result stays in the dialog.
+    // The shelf has no inline progress, so the result stays in the sheet.
     expect(
       find.text('Reparsed. Your reading position is preserved.'),
       findsOneWidget,
@@ -734,6 +753,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.longPress(find.byKey(ValueKey(book.key)));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Start reading'));
     await tester.tap(find.text('Start reading'));
     await tester.pumpAndSettle();
     expect(opened, [book.key]);

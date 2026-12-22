@@ -13,6 +13,8 @@ import '../../shared/capabilities.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import 'desktop_cache.dart';
 import '../../shared/widgets/shiori_menu.dart';
+import '../../shared/widgets/shiori_panel.dart';
+import '../../shared/widgets/shiori_action_panel.dart';
 import '../../shared/widgets/state_views.dart';
 
 class CacheScreen extends StatefulWidget {
@@ -159,7 +161,7 @@ class _CacheScreenState extends State<CacheScreen> {
     final refresh = IconButton(
       key: const ValueKey('cache-refresh'),
       onPressed: _locked ? null : _load,
-      tooltip: l.retryAction,
+      tooltip: _failure == null ? l.cacheRefresh : l.retryAction,
       icon: _busy && _overview != null
           ? SizedBox.square(
               dimension: 18,
@@ -395,23 +397,21 @@ class _CacheScreenState extends State<CacheScreen> {
                     if (value == 'clear') {
                       _clear(widget.novel);
                     } else {
-                      showDialog<void>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          scrollable: true,
-                          title: Text(l.cacheAbout),
-                          content: Text(l.cacheOfflineHint),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: Text(
-                                MaterialLocalizations.of(
-                                  context,
-                                ).closeButtonLabel,
-                              ),
-                            ),
-                          ],
-                        ),
+                      Widget info(BuildContext panel) => ShioriActionPanel(
+                        title: l.cacheAbout,
+                        content: Text(l.cacheOfflineHint),
+                        actions: [
+                          ShioriPanelAction(
+                            l.readerGotIt,
+                            () => Navigator.pop(panel),
+                            primary: true,
+                          ),
+                        ],
+                      );
+                      showShioriPanel<void>(
+                        context,
+                        builder: info,
+                        dialogBuilder: info,
                       );
                     }
                   },

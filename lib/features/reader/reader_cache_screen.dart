@@ -8,6 +8,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/shiori_feedback.dart';
+import '../../shared/widgets/controller_scope.dart';
+import '../bookshelf/library_controller.dart';
 import '../cache/cache_screen.dart';
 import 'book_reader_screen.dart';
 
@@ -16,9 +18,11 @@ class ReaderCacheScreen extends StatefulWidget {
   const ReaderCacheScreen({
     super.key,
     required this.reader,
+    this.currentChapter,
     required this.beforeOpen,
   });
   final BookReaderScreen reader;
+  final ChapterKey? currentChapter;
   final Future<bool> Function(bool Function() accepts) beforeOpen;
 
   @override
@@ -141,6 +145,21 @@ class _ReaderCacheScreenState extends State<ReaderCacheScreen>
     );
   }
 
+  Widget _cache(LibraryController? library) {
+    // The source reader may have moved beyond its last saved position.
+    final active = _beforeOpen == null ? null : widget.currentChapter;
+    return CacheScreen(
+      cache: widget.reader.cache!,
+      images: widget.reader.images,
+      summaryOf: library?.summaryFor,
+      currentChapterOf: (key) => active?.novelKey == key
+          ? active
+          : library?.progressFor(key)?.chapterKey,
+      openingChapter: _opening,
+      onRead: _read,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope<void>(
     onPopInvokedWithResult: (didPop, _) {
@@ -158,11 +177,12 @@ class _ReaderCacheScreenState extends State<ReaderCacheScreen>
         }
         return KeyEventResult.ignored;
       },
-      child: CacheScreen(
-        cache: widget.reader.cache!,
-        openingChapter: _opening,
-        onRead: _read,
-      ),
+      child: widget.reader.library == null
+          ? _cache(null)
+          : ControllerScope<LibraryController>(
+              create: () => LibraryController(widget.reader.library!),
+              builder: (_, library) => _cache(library),
+            ),
     ),
   );
 }

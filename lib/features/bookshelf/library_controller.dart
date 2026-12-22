@@ -92,6 +92,10 @@ class LibraryController extends ScopedController {
 
   bool contains(NovelKey key) => books.any((b) => b.snapshot.key == key);
   ReadingProgress? progressFor(NovelKey key) => _progressByBook[key];
+  NovelSummary? summaryFor(NovelKey key) =>
+      books.where((entry) => entry.snapshot.key == key).firstOrNull?.snapshot ??
+      progressFor(key)?.snapshot;
+
   ReadingProgress? get continueReadingProgress {
     final shelfKeys = {for (final book in books) book.snapshot.key};
     ReadingProgress? fallback;

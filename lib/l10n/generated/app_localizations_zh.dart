@@ -728,8 +728,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cacheUntitled => '未命名书籍';
 
   @override
+  String get cacheRefresh => '刷新';
+
+  @override
   String get cacheOfflineHint =>
-      '已缓存的章节可以离线阅读。未缓存的插图需要联网才能加载。为释放空间，应用可能会自动清理缓存。';
+      '已缓存的章节可以离线阅读。未缓存的插图需要联网才能加载。\n\n为释放空间，应用可能会自动清理缓存。';
 
   @override
   String cacheChapterStatus(int saved, int total) {
@@ -1266,7 +1269,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localParseTimeout => '处理这本书耗时过长，已停止。原有内容已保留。';
 
   @override
-  String get localReparseConfirm => '从保留的原文件重新解析，并尽量保留阅读位置。失败或取消时保留原内容。';
+  String get localReparseTitle => '重新解析书籍？';
+
+  @override
+  String get localReparseConfirm => '将重新解析原文件，并尽量保留当前阅读位置。若解析失败或取消，现有内容不会改变。';
 
   @override
   String get localReparseDone => '重新解析完成，阅读位置已保留。';

@@ -19,36 +19,52 @@ Future<bool?> confirmBookAction(
 }) {
   final route = bookBatchRoute<bool>(
     context,
-    (dialog) => BookBatchPanel(
+    (dialog) => bookConfirmationPanel(
+      dialog,
       title: title,
-      content: SizedBox(
-        width: bookPanelContentWidth,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            preview,
-            const SizedBox(height: ShioriSpace.item),
-            Text(message, style: Theme.of(dialog).textTheme.bodyMedium),
-          ],
-        ),
-      ),
-      actions: [
-        BookBatchAction(
-          AppLocalizations.of(dialog).importCancel,
-          () => Navigator.pop(dialog, false),
-        ),
-        BookBatchAction(
-          confirm,
-          () => Navigator.pop(dialog, true),
-          primary: true,
-          destructive: destructive,
-        ),
-      ],
+      preview: preview,
+      message: message,
+      confirm: confirm,
+      destructive: destructive,
     ),
   );
   return Navigator.of(context, rootNavigator: true).push(route);
 }
+
+Widget bookConfirmationPanel(
+  BuildContext dialog, {
+  required String title,
+  required Widget preview,
+  required String message,
+  required String confirm,
+  required bool destructive,
+}) => BookBatchPanel(
+  title: title,
+  content: SizedBox(
+    width: bookPanelContentWidth,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        preview,
+        const SizedBox(height: ShioriSpace.item),
+        Text(message, style: Theme.of(dialog).textTheme.bodyMedium),
+      ],
+    ),
+  ),
+  actions: [
+    BookBatchAction(
+      AppLocalizations.of(dialog).importCancel,
+      () => Navigator.pop(dialog, false),
+    ),
+    BookBatchAction(
+      confirm,
+      () => Navigator.pop(dialog, true),
+      primary: true,
+      destructive: destructive,
+    ),
+  ],
+);
 
 Future<bool?> confirmBookRemoval(
   BuildContext context, {

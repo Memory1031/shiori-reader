@@ -10,9 +10,11 @@ import '../../domain/contracts/local_book_decoder.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/shiori_feedback.dart';
+import '../../shared/widgets/shiori_task_progress_bar.dart';
 import 'local_reparse_controller.dart';
 import '../bookshelf/book_selection_controller.dart';
 import '../bookshelf/book_batch_views.dart';
+import '../bookshelf/book_confirmation.dart';
 import '../import/txt_preview_choices.dart';
 
 enum LocalReparseIntent { single, selected, all }
@@ -47,19 +49,12 @@ class LocalReparseFlow extends ChangeNotifier {
     BuildContext context,
     WidgetBuilder builder, {
     bool dismissible = true,
-    bool panel = false,
     CancellationToken? cancellation,
   }) async {
     if (_disposed || !context.mounted || cancellation?.isCancelled == true) {
       return null;
     }
-    final ModalRoute<T> route = panel
-        ? bookBatchRoute<T>(context, builder, dismissible: dismissible)
-        : DialogRoute<T>(
-            context: context,
-            builder: builder,
-            barrierDismissible: dismissible,
-          );
+    final route = bookBatchRoute<T>(context, builder, dismissible: dismissible);
     _routes.add(route);
     var settled = false;
     unawaited(
@@ -81,6 +76,8 @@ class LocalReparseFlow extends ChangeNotifier {
     bool batch = false,
     bool desktop = false,
     bool reviewText = false,
+    ImageRepository? images,
+    MediaRef? cover,
     LocalReparseIntent? intent,
     int excluded = 0,
     bool? Function(NovelKey key)? exists,
@@ -101,6 +98,14 @@ class LocalReparseFlow extends ChangeNotifier {
     _modal = desktop || selected;
     _changed();
     final l = AppLocalizations.of(context);
+    final bookPreview = batch
+        ? null
+        : BookActionPreview(
+            title: targets.single.title,
+            subtitle: targets.single.format.name.toUpperCase(),
+            cover: cover,
+            images: images,
+          );
     TxtEncoding? encoding;
     try {
       final confirmed = await _dialog<bool>(
@@ -186,26 +191,30 @@ class LocalReparseFlow extends ChangeNotifier {
                   ],
                 ),
               )
-            : AlertDialog(
-                title: Text(batch ? l.localReparseAll : l.localReparse),
-                scrollable: true,
-                content: Text(
-                  batch
-                      ? l.localReparseAllConfirm(targets.length)
-                      : l.localReparseConfirm,
-                ),
+            : batch
+            ? BookBatchPanel(
+                title: l.localReparseAll,
+                content: Text(l.localReparseAllConfirm(targets.length)),
                 actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog, false),
-                    child: Text(l.importCancel),
+                  BookBatchAction(
+                    l.importCancel,
+                    () => Navigator.pop(dialog, false),
                   ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(dialog, true),
-                    child: Text(batch ? l.localReparseAll : l.localReparse),
+                  BookBatchAction(
+                    l.localReparseAll,
+                    () => Navigator.pop(dialog, true),
+                    primary: true,
                   ),
                 ],
+              )
+            : bookConfirmationPanel(
+                dialog,
+                title: l.localReparseTitle,
+                preview: bookPreview!,
+                message: l.localReparseConfirm,
+                confirm: l.localReparse,
+                destructive: false,
               ),
-        panel: selected || reviewText,
         cancellation: session.token,
       );
       if (confirmed != true ||
@@ -224,59 +233,36 @@ class LocalReparseFlow extends ChangeNotifier {
                 encoding: encoding,
                 reviewText: reviewText,
                 exists: exists,
-                chooseEncoding: (book, preview) => _dialog<TxtEncoding>(
-                  context,
-                  (dialog) {
-                    final choices = TxtPreviewChoices(
-                      preview: preview,
-                      onChoice: (encoding) => Navigator.pop(dialog, encoding),
-                    );
-                    return selected || reviewText
-                        ? BookBatchPanel(
-                            title: reviewText ? l.localTextPreview : book.title,
-                            content: reviewText
-                                ? Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        book.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(
-                                        height: ShioriSpace.medium,
-                                      ),
-                                      choices,
-                                    ],
-                                  )
-                                : choices,
-                            actions: [
-                              BookBatchAction(
-                                l.importCancel,
-                                () => Navigator.pop(dialog),
-                              ),
-                            ],
-                          )
-                        : AlertDialog(
-                            title: Text(book.title),
-                            scrollable: true,
-                            content: SizedBox(
-                              width: ShioriLayout.panel,
-                              child: choices,
+                chooseEncoding: (book, preview) =>
+                    _dialog<TxtEncoding>(context, (dialog) {
+                      final choices = TxtPreviewChoices(
+                        preview: preview,
+                        onChoice: (encoding) => Navigator.pop(dialog, encoding),
+                      );
+                      return BookBatchPanel(
+                        title: l.localTextPreview,
+                        content: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              book.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(dialog).textTheme.titleSmall,
                             ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(dialog),
-                                child: Text(l.importCancel),
-                              ),
-                            ],
-                          );
-                  },
-                  panel: selected || reviewText,
-                  cancellation: controller.cancellation,
-                ),
+                            const SizedBox(height: ShioriSpace.medium),
+                            choices,
+                          ],
+                        ),
+                        actions: [
+                          BookBatchAction(
+                            l.importCancel,
+                            () => Navigator.pop(dialog),
+                          ),
+                        ],
+                      );
+                    }, cancellation: controller.cancellation),
               ),
       );
       if (_modal) {
@@ -287,10 +273,10 @@ class LocalReparseFlow extends ChangeNotifier {
           (dialog) => _OperationDialog(
             controller: controller,
             selected: selected,
+            bookPreview: bookPreview,
             excludedBooks: excludedBooks,
           ),
           dismissible: false,
-          panel: selected,
           cancellation: session.token,
         );
         // A route replacement may close the dialog while the service unwinds.
@@ -304,14 +290,14 @@ class LocalReparseFlow extends ChangeNotifier {
       if (batch) {
         await _dialog<void>(
           context,
-          (dialog) => AlertDialog(
-            title: Text(l.localReparseAll),
-            scrollable: true,
+          (dialog) => BookBatchPanel(
+            title: l.localReparseAll,
             content: LocalReparseResultView(controller: controller),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: Text(l.importDone),
+              BookBatchAction(
+                l.importDone,
+                () => Navigator.pop(dialog),
+                primary: true,
               ),
             ],
           ),
@@ -373,8 +359,12 @@ class LocalReparseResultView extends StatelessWidget {
         if (c.batch && c.cleanupPending) Text(l.localCleanupPending),
         for (final (title, failure) in c.failures)
           Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text('$title\n${failureMessage(l, failure)}'),
+            padding: EdgeInsets.only(top: c.batch ? ShioriSpace.medium : 0),
+            child: Text(
+              c.batch
+                  ? '$title\n${failureMessage(l, failure)}'
+                  : failureMessage(l, failure),
+            ),
           ),
       ],
     );
@@ -384,11 +374,13 @@ class LocalReparseResultView extends StatelessWidget {
 class _OperationDialog extends StatelessWidget {
   const _OperationDialog({
     required this.controller,
+    this.bookPreview,
     this.selected = false,
     this.excludedBooks = const [],
   });
   final LocalReparseController controller;
   final bool selected;
+  final BookActionPreview? bookPreview;
   final List<BookSelectionItem> excludedBooks;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -409,65 +401,62 @@ class _OperationDialog extends StatelessWidget {
               const SingleActivator(LogicalKeyboardKey.escape):
                   const DoNothingAndStopPropagationIntent(),
           },
-          child: selected
-              ? BookBatchPanel(
-                  title: c.busy
-                      ? l.bookReparseSelected(c.total)
-                      : l.bookBatchResults,
-                  content: c.busy
-                      ? BookBatchProgressView(
-                          title: c.active?.title ?? '',
-                          index: c.index,
-                          total: c.total,
-                        )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            BookBatchResultView(
-                              outcomes: [
-                                ...c.outcomes,
-                                for (final b in excludedBooks)
-                                  BookBatchOutcome(
-                                    b.key,
-                                    b.title,
-                                    BookBatchStatus.inapplicable,
-                                  ),
-                              ],
-                            ),
-                            if (c.approximate > 0)
-                              BookBatchNote(
-                                l.localReparseAllApproximate(c.approximate),
-                              ),
-                            if (c.cleanupPending)
-                              BookBatchNote(l.bookReparseCleanupPending),
-                          ],
-                        ),
-                  actions: [BookBatchAction(label, action)],
-                )
-              : AlertDialog(
-                  title: Text(c.batch ? l.localReparseAll : l.localReparse),
-                  scrollable: true,
-                  content: c.busy
-                      ? Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              l.localReparseAllProgress(
-                                c.index,
-                                c.total,
-                                c.active?.title ?? '',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            const LinearProgressIndicator(),
-                          ],
-                        )
-                      : LocalReparseResultView(controller: c),
-                  actions: [TextButton(onPressed: action, child: Text(label))],
-                ),
+          child: BookBatchPanel(
+            title: selected
+                ? (c.busy ? l.bookReparseSelected(c.total) : l.bookBatchResults)
+                : (c.batch ? l.localReparseAll : l.localReparse),
+            content: _content(l),
+            actions: [
+              BookBatchAction(label, action, primary: !selected && !c.busy),
+            ],
+          ),
         ),
       );
     },
   );
+
+  Widget _content(AppLocalizations l) {
+    final c = controller;
+    if (bookPreview case final preview?) {
+      return SizedBox(
+        width: bookPanelContentWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            preview,
+            const SizedBox(height: ShioriSpace.item),
+            if (c.busy)
+              ShioriTaskProgressBar(semanticsLabel: l.loading)
+            else
+              LocalReparseResultView(controller: c),
+          ],
+        ),
+      );
+    }
+    if (c.busy) {
+      return BookBatchProgressView(
+        title: c.active?.title ?? '',
+        index: c.index,
+        total: c.total,
+      );
+    }
+    if (!selected) return LocalReparseResultView(controller: c);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BookBatchResultView(
+          outcomes: [
+            ...c.outcomes,
+            for (final b in excludedBooks)
+              BookBatchOutcome(b.key, b.title, BookBatchStatus.inapplicable),
+          ],
+        ),
+        if (c.approximate > 0)
+          BookBatchNote(l.localReparseAllApproximate(c.approximate)),
+        if (c.cleanupPending) BookBatchNote(l.bookReparseCleanupPending),
+      ],
+    );
+  }
 }

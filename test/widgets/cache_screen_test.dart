@@ -87,6 +87,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
+      expect(find.byTooltip(l.cacheRefresh), findsOneWidget);
       expect(find.text(l.cacheClearAll), findsNothing);
       await tester.tap(find.byKey(const ValueKey('cache-storage-actions')));
       await tester.pumpAndSettle();
@@ -95,7 +96,16 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       await tester.tap(find.text(l.cacheAbout));
       await tester.pumpAndSettle();
-      expect(find.text(l.cacheOfflineHint), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(l.cacheOfflineHint),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, l.readerGotIt));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
       expect(cache.clears, 0);
     },
   );

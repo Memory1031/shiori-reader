@@ -133,6 +133,12 @@ class Library implements LibraryRepository, LibraryBookRemoval {
   @override
   Stream<NovelKey> get removedBooks => backing.removedBooks;
   @override
+  Stream<Result<List<BookshelfEntry>>> watchBookshelf() =>
+      backing.watchBookshelf();
+  @override
+  Stream<Result<List<ReadingProgress>>> watchRecentReading() =>
+      backing.watchRecentReading();
+  @override
   Future<Result<ReadingProgress?>> getProgress(
     NovelKey key, {
     required CancellationToken cancellation,
@@ -432,6 +438,38 @@ const platforms = TargetPlatformVariant({
   TargetPlatform.windows,
 });
 void main() {
+  testWidgets(
+    'reader cache uses shelf artwork offline and marks the active chapter',
+    (tester) async {
+      final h = Harness(tester);
+      final key = h.repo.key;
+      final summary = NovelSummary(
+        key: key,
+        title: 'Shelf title',
+        cover: MediaRef(sourceId: key.sourceId, mediaId: 'cover'),
+      );
+      await h.library.backing.putBookshelf(
+        BookshelfEntry(snapshot: summary, addedAt: DateTime.utc(2026)),
+        cancellation: CancellationSource().token,
+      );
+      await h.pump();
+      h.images.modes.clear();
+      await h.manage();
+      expect(find.text(summary.title), findsOneWidget);
+      expect(h.images.modes, isNotEmpty);
+      expect(h.images.modes, everyElement(ReadMode.cacheOnly));
+      expect(
+        find.descendant(
+          of: h.row(0),
+          matching: find.byIcon(Icons.menu_book_rounded),
+        ),
+        findsOneWidget,
+      );
+      await h.back();
+      await h.close();
+    },
+  );
+
   testWidgets(
     'A cache B back cache C back home retains cache identity and last source anchor',
     (tester) async {

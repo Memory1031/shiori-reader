@@ -174,6 +174,7 @@ class _BookshelfViewState extends State<BookshelfView> {
           strings.localReparse,
           enabled: !reparse.busy,
         ),
+      null,
       _BookEntry(
         _BookAction.remove,
         book.key.sourceId == LocalBookIdentity.sourceId
@@ -198,11 +199,15 @@ class _BookshelfViewState extends State<BookshelfView> {
       case _BookAction.reparse:
         final format = controller.localFormats[book.key];
         // The shelf has no inline progress row, so the operation always
-        // runs in its dialog.
+        // runs in a modal panel.
         if (format != null) {
-          _reparse?.start(context, [
-            LocalReparseTarget(book.key, book.title, format),
-          ], desktop: true);
+          _reparse?.start(
+            context,
+            [LocalReparseTarget(book.key, book.title, format)],
+            desktop: true,
+            cover: book.cover,
+            images: widget.images,
+          );
         }
       case _BookAction.remove:
         removeShelfBook(context, controller, book, images: widget.images);
@@ -219,18 +224,18 @@ class _BookshelfViewState extends State<BookshelfView> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final metadata = [
+    final progress = controller.progressFor(book.key)?.bookProgress;
+    String metadata({bool descriptive = false}) => [
       ?_sourceBadgeLabel(book.key, controller.localFormats[book.key]),
-      ?bookProgressLabel(
-        strings,
-        controller.progressFor(book.key)?.bookProgress,
-        descriptive: true,
-      ),
+      ?bookProgressLabel(strings, progress, descriptive: descriptive),
     ].join(' · ');
+    final label = metadata();
     final entries = _entries(book);
     final action = await showShioriPanel<_BookAction>(
       context,
-      builder: (sheet) => Padding(
+      size: ShioriSheetSize.fitUpToTall,
+      builder: (sheet) => SingleChildScrollView(
+        primary: false,
         padding: const EdgeInsets.fromLTRB(
           ShioriSpace.small,
           0,
@@ -271,11 +276,10 @@ class _BookshelfViewState extends State<BookshelfView> {
                             overflow: TextOverflow.ellipsis,
                             style: muted,
                           ),
-                        if (metadata.isNotEmpty)
+                        if (label.isNotEmpty)
                           Text(
-                            metadata,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            label,
+                            semanticsLabel: metadata(descriptive: true),
                             style: muted,
                           ),
                       ],
@@ -295,6 +299,8 @@ class _BookshelfViewState extends State<BookshelfView> {
                 )
               else
                 ListTile(
+                  iconColor: entry.destructive ? theme.colorScheme.error : null,
+                  textColor: entry.destructive ? theme.colorScheme.error : null,
                   leading: Icon(entry.icon),
                   title: Text(entry.label),
                   enabled: entry.enabled,
@@ -339,6 +345,7 @@ class _BookshelfViewState extends State<BookshelfView> {
           else
             ShioriMenuItem(
               value: entry.action,
+              destructive: entry.destructive,
               icon: entry.icon,
               label: entry.label,
               enabled: entry.enabled,
@@ -1040,6 +1047,7 @@ enum _BookAction { open, details, reparse, remove, select }
 class _BookEntry {
   const _BookEntry(this.action, this.icon, this.label, {this.enabled = true});
   final _BookAction action;
+  bool get destructive => action == _BookAction.remove;
   final IconData icon;
   final String label;
   final bool enabled;

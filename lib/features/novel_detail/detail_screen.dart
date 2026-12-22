@@ -74,18 +74,25 @@ class DetailScreen extends StatelessWidget {
           ShioriMenuItem(
             key: const ValueKey('detail-refresh'),
             value: 'refresh',
+            icon: Icons.refresh,
             enabled: controller.canLoad,
             label: strings.detailRefresh,
           ),
-          if (isOnShelf && loaded != null)
+          if (isOnShelf && loaded != null) ...[
+            const PopupMenuDivider(),
             ShioriMenuItem(
               key: const ValueKey('detail-remove'),
               value: 'remove',
+              destructive: true,
+              icon: novel.sourceId == LocalBookIdentity.sourceId
+                  ? Icons.delete_outline
+                  : Icons.bookmark_remove_outlined,
               enabled: canChangeShelf,
               label: novel.sourceId == LocalBookIdentity.sourceId
                   ? strings.localDeleteBook
                   : strings.detailRemoveShelf,
             ),
+          ],
         ],
       );
       final desktop = DesktopLayoutScope.useDesktopPage(context);
