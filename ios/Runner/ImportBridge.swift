@@ -88,7 +88,7 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
         do {
           let value: Any?
           if call.method == "pending" {
-            value = try self.inboxes.pending()
+            value = try self.inboxes.pendingForApp()
           } else {
             try self.inboxes.acknowledge((call.arguments as? [String: Any])?["id"] as? String ?? "")
             value = nil
@@ -156,7 +156,7 @@ final class ImportBridge: NSObject, FlutterStreamHandler, UIDocumentPickerDelega
     worker.async {
       var issue: String?
       do {
-        try self.inboxes.receive(urls, cancellation: token) { count in
+        try self.inboxes.receive(urls, opened: !picked, cancellation: token) { count in
           DispatchQueue.main.async { self.sink?(["bytes": count]) }
         }
       } catch { issue = (error as? ImportIssue)?.rawValue ?? "unreadable" }
@@ -178,6 +178,36 @@ final class AppImportInboxes {
   private let sharedDirectory: () throws -> URL?
   private let privateDirectory: () throws -> URL
   private let limits: ImportLimits
+  private var openedIDs = Set<String>()
+  private var newShares = Set<String>()
+
+  // A picker preflight must not mark extension deliveries as seen. Only the
+  // Runner scan records opaque IDs, never paths or names. Keep new hints
+  // throughout this launch so a superseded scan cannot lose them.
+  func pendingForApp(defaults: UserDefaults = .standard) throws -> [[String: Any]] {
+    let key = "shiori.seenSharedImports"
+    let shared = try sharedDirectory()
+    var rows = try receipts(at: privateDirectory(), source: "private")
+    if let shared = shared {
+      let incoming = try receipts(at: shared, source: "shared")
+      let ids = Set(incoming.compactMap { row in
+        row["fromExtension"] as? Bool == true ? row["id"] as? String : nil
+      })
+      let seen = Set(defaults.stringArray(forKey: key) ?? [])
+      newShares.formIntersection(ids)
+      newShares.formUnion(ids.subtracting(seen))
+      if seen != ids { defaults.set(Array(ids), forKey: key) }
+      rows += incoming
+    }
+    return rows.map { receipt in
+      var value = receipt
+      value.removeValue(forKey: "fromExtension")
+      let id = value["id"] as! String
+      if openedIDs.contains(id) { value["origin"] = "open" }
+      else if newShares.contains(id) { value["origin"] = "extension" }
+      return value
+    }
+  }
 
   init(sharedDirectory: @escaping () throws -> URL? = ImportInbox.sharedDirectory,
        privateDirectory: @escaping () throws -> URL = {
@@ -206,12 +236,17 @@ final class AppImportInboxes {
     }
   }
 
-  func receive(_ urls: [URL], cancellation: ImportCancellation,
+  func receive(_ urls: [URL], opened: Bool = false, cancellation: ImportCancellation,
                progress: (Int64) -> Void) throws {
     do {
-      let directory = try sharedDirectory() ?? privateDirectory()
-      try ImportInbox(directory: directory, limits: limits)
+      let shared = try sharedDirectory()
+      let directory = try shared ?? privateDirectory()
+      let summary = try ImportInbox(directory: directory, limits: limits)
         .stage(urls, cancellation: cancellation, progress: progress)
+      if opened {
+        let prefix = shared == nil ? "private:" : "shared:"
+        openedIDs.formUnion(summary.ids.map { prefix + $0 })
+      }
     } catch { throw (error as? ImportIssue) ?? ImportIssue.storage }
   }
 
@@ -228,5 +263,7 @@ final class AppImportInboxes {
       rawID = id.hasPrefix("shared:") ? String(id.dropFirst(7)) : id
     }
     try ImportInbox(directory: directory, limits: limits).acknowledge(rawID)
+    openedIDs.remove(id)
+    newShares.remove(id)
   }
 }

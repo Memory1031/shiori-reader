@@ -955,7 +955,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cacheMissMessage => '暂无可用缓存，请联网后再试。';
 
   @override
-  String get importIncoming => '有文件等待导入';
+  String importReceivedOne(String title) {
+    return '已收到《$title》';
+  }
+
+  @override
+  String importReceivedCount(int count) {
+    return '已收到 $count 个文件';
+  }
+
+  @override
+  String importReceivedTotal(int added, int total) {
+    return '新收到 $added 个文件，共 $total 个待导入';
+  }
+
+  @override
+  String importDeliveryBusy(int count) {
+    return '还有 $count 个文件待导入，请先处理。';
+  }
+
+  @override
+  String get importReceiveUnreadable => '无法读取文件，请重新分享或打开。';
+
+  @override
+  String get importReceiveUnsupported => '仅支持 TXT 和 EPUB 文件。';
+
+  @override
+  String get importReceiveUncertain => '文件可能已收到，请先查看待导入列表。';
+
+  @override
+  String get importReceiveFull => '待导入文件过多，请先处理已有文件。';
 
   @override
   String get importReview => '查看';

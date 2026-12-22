@@ -1898,11 +1898,53 @@ abstract class AppLocalizations {
   /// **'No cached content is available. Connect to the internet and try again.'**
   String get cacheMissMessage;
 
-  /// No description provided for @importIncoming.
+  /// No description provided for @importReceivedOne.
   ///
   /// In en, this message translates to:
-  /// **'A file is ready to import'**
-  String get importIncoming;
+  /// **'Received “{title}”'**
+  String importReceivedOne(String title);
+
+  /// No description provided for @importReceivedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Received {count} files'**
+  String importReceivedCount(int count);
+
+  /// No description provided for @importReceivedTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'{added} new · {total} files pending'**
+  String importReceivedTotal(int added, int total);
+
+  /// No description provided for @importDeliveryBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Review the pending file first.} other{Review the {count} pending files first.}}'**
+  String importDeliveryBusy(int count);
+
+  /// No description provided for @importReceiveUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t read the file. Share or open it again.'**
+  String get importReceiveUnreadable;
+
+  /// No description provided for @importReceiveUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Only TXT and EPUB files are supported.'**
+  String get importReceiveUnsupported;
+
+  /// No description provided for @importReceiveUncertain.
+  ///
+  /// In en, this message translates to:
+  /// **'Files may have arrived. Check pending imports first.'**
+  String get importReceiveUncertain;
+
+  /// No description provided for @importReceiveFull.
+  ///
+  /// In en, this message translates to:
+  /// **'The inbox is full. Review pending files first.'**
+  String get importReceiveFull;
 
   /// No description provided for @importReview.
   ///

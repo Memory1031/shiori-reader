@@ -50,6 +50,24 @@ void main() {
   Matcher problem(ImportProblem value) =>
       isA<ImportSourceException>().having((e) => e.problem, 'problem', value);
 
+  test(
+    'delivery hints map to the specific receipts and legacy files stay silent',
+    () async {
+      response = [
+        for (final id in ['open', 'share', 'extension', 'legacy'])
+          {...await receipt(id, id), if (id != 'legacy') 'origin': id},
+      ];
+      final pending = await source.pending();
+      expect(pending.map((item) => item.delivery), [
+        ImportDelivery.open,
+        ImportDelivery.share,
+        ImportDelivery.shareExtension,
+        null,
+      ]);
+      expect(await read(pending[1]), 'share');
+    },
+  );
+
   test('one resume scan retries transient native lock contention', () async {
     final item = await receipt('new', 'new payload');
     var attempts = 0;

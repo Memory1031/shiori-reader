@@ -17,6 +17,7 @@ import '../../shared/widgets/shiori_panel.dart';
 import '../../shared/widgets/shiori_task_progress_bar.dart';
 import '../bookshelf/book_batch_views.dart' show bookPanelContentWidth;
 import '../bookshelf/book_confirmation.dart';
+import '../reader/reader_feedback.dart';
 import 'import_controller.dart';
 import 'txt_preview_choices.dart';
 
@@ -95,6 +96,144 @@ class _ImportOverlayState extends State<ImportOverlay>
   _ImportRoute? _route;
   bool _scheduled = false;
 
+  final _readers = <ReaderFeedbackState>{};
+  ShioriFeedbackObserver? _observer;
+  FeedbackTicket? _notice;
+  int _recent = 0;
+  Timer? _copyDelay;
+  bool _showCopy = false;
+  bool _showingCopy = false;
+
+  void _clearNotice() {
+    _notice?.dismiss();
+    _notice = null;
+    _recent = 0;
+    _showingCopy = false;
+  }
+
+  void _deliver(NavigatorState navigator, ImportController c) {
+    final observer = ShioriFeedbackHost.observerOf(navigator.context);
+    if (_observer != observer) {
+      _observer?.removeListener(_changed);
+      _observer = observer;
+      observer?.addListener(_changed);
+    }
+    if (!c.receivingExternal || c.panelOpen) {
+      _copyDelay?.cancel();
+      _copyDelay = null;
+      _showCopy = false;
+      if (_showingCopy) _clearNotice();
+    }
+    if (c.panelOpen) {
+      _clearNotice();
+      return;
+    }
+    if (c.maintenanceBlocked ||
+        _observer?.blocked == true ||
+        (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) !=
+            AppLifecycleState.resumed) {
+      return;
+    }
+    final reader = _readers.where((r) => r.foreground).firstOrNull;
+    if (c.receivingExternal) {
+      // Most shares publish immediately. Keep Stop available for larger files
+      // without flashing a progress message for every small file.
+      _copyDelay ??= Timer(const Duration(milliseconds: 450), () {
+        _showCopy = true;
+        _changed();
+      });
+      if (!_showCopy || _showingCopy) return;
+      _showingCopy = true;
+    } else if (c.busy || !c.hasDelivery) {
+      if (!c.busy && c.pendingCount == 0 && _recent > 0) _clearNotice();
+      return;
+    }
+    final strings = AppLocalizations.of(context);
+    final (arrivals, problem) = c.receivingExternal
+        ? (const <ImportCandidate>[], null)
+        : c.takeDelivery();
+    final direct = arrivals.any(
+      (file) => file.delivery != ImportDelivery.shareExtension,
+    );
+    if (reader == null && direct && problem == null) {
+      _clearNotice();
+      c.open();
+      return;
+    }
+    if (_notice?.active != true) _recent = 0;
+    _notice?.dismiss();
+    final ticket = _notice = FeedbackTicket(
+      untilDismissed: c.receivingExternal,
+    );
+    final total = c.pendingCount;
+    _recent += arrivals.length;
+    final String message;
+    String? action;
+    VoidCallback? onAction;
+    if (c.receivingExternal) {
+      message = strings.importReceiving;
+      action = strings.importStopReceiving;
+      onAction = () {
+        if (c.receivingExternal) unawaited(c.cancel());
+      };
+    } else {
+      if (problem != null) {
+        message = switch (problem) {
+          ImportProblem.busy when total > 0 => strings.importDeliveryBusy(
+            total,
+          ),
+          ImportProblem.unreadable => strings.importReceiveUnreadable,
+          ImportProblem.unsupported => strings.importReceiveUnsupported,
+          ImportProblem.publicationUncertain => strings.importReceiveUncertain,
+          ImportProblem.inboxFull => strings.importReceiveFull,
+          _ => _problemText(strings, problem),
+        };
+      } else if (_recent < total) {
+        message = strings.importReceivedTotal(_recent, total);
+      } else if (_recent == 1) {
+        final name = arrivals.single.name.replaceFirst(_bookExtension, '');
+        final letters = name.characters;
+        message = strings.importReceivedOne(
+          letters.length > 24 ? '${letters.take(23)}…' : name,
+        );
+      } else {
+        message = strings.importReceivedCount(_recent);
+      }
+      if (total > 0 || problem == ImportProblem.publicationUncertain) {
+        action = strings.importReview;
+        onAction = () {
+          if (mounted &&
+              !c.busy &&
+              (c.pendingCount > 0 ||
+                  problem == ImportProblem.publicationUncertain)) {
+            c.open();
+          }
+        };
+      }
+    }
+    final kind = problem == null || problem == ImportProblem.busy
+        ? ShioriFeedbackKind.info
+        : ShioriFeedbackKind.error;
+    if (reader != null) {
+      reader.show(
+        message: message,
+        kind: kind,
+        actionLabel: action,
+        onAction: onAction,
+        ticket: ticket,
+      );
+    } else {
+      ShioriFeedback.show(
+        navigator.context,
+        message: message,
+        kind: kind,
+        actionLabel: action,
+        onAction: onAction,
+        ticket: ticket,
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -106,6 +245,10 @@ class _ImportOverlayState extends State<ImportOverlay>
   void didUpdateWidget(ImportOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
+      _copyDelay?.cancel();
+      _copyDelay = null;
+      _showCopy = false;
+      _clearNotice();
       oldWidget.controller.removeListener(_changed);
       widget.controller.addListener(_changed);
     }
@@ -119,6 +262,7 @@ class _ImportOverlayState extends State<ImportOverlay>
       if (!mounted) return;
       final navigator = widget.navigatorKey.currentState;
       final c = widget.controller;
+      if (navigator != null) _deliver(navigator, c);
       if (_route != null &&
           (!c.interactionOpen ||
               c.maintenanceBlocked ||
@@ -160,12 +304,15 @@ class _ImportOverlayState extends State<ImportOverlay>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _changed();
       unawaited(widget.controller.refresh());
     }
   }
 
   @override
   void dispose() {
+    _observer?.removeListener(_changed);
+    _copyDelay?.cancel();
     widget.controller.removeListener(_changed);
     WidgetsBinding.instance.removeObserver(this);
     final route = _route;
@@ -181,7 +328,7 @@ class _ImportOverlayState extends State<ImportOverlay>
   @override
   Widget build(BuildContext context) {
     _changed();
-    return widget.child;
+    return ReaderFeedbackScope(readers: _readers, child: widget.child);
   }
 }
 
@@ -424,6 +571,8 @@ class _ImportPanelState extends State<_ImportPanel>
   Widget _errorText(ImportProblem problem, {ImportCandidate? file}) => Text(
     c.removalFailed
         ? l.importRemovalFailed
+        : problem == ImportProblem.busy && c.pendingCount > 0
+        ? l.importDeliveryBusy(c.pendingCount)
         : file == null
         ? _problemText(l, problem)
         : _fileProblem(l, problem, file),
@@ -547,24 +696,6 @@ class _ImportPanelState extends State<_ImportPanel>
       );
     }
     if (_discardIds != null) return _discardConfirmation();
-    if (!c.panelOpen) {
-      return _panel(
-        c.items.isEmpty
-            ? l.importIncoming
-            : l.importPendingCount(c.items.length - c.succeededCount),
-        c.batchProblem == null
-            ? const SizedBox.shrink()
-            : _errorText(c.batchProblem!),
-        [
-          if (c.busy)
-            _stopAction
-          else
-            ShioriPanelAction(l.importLater, c.dismiss),
-          ShioriPanelAction(l.importReview, c.open, primary: true),
-        ],
-        canDiscard: c.items.isNotEmpty,
-      );
-    }
     if (c.choosingEncoding) {
       return _panel(
         l.localTextPreview,

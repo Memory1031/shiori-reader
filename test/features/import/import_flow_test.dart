@@ -18,6 +18,7 @@ import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/features/import/import_controller.dart';
 import 'package:shiori/features/import/import_overlay.dart';
+import 'package:shiori/features/reader/reader_feedback.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
@@ -105,6 +106,7 @@ class MemorySource implements ImportSource {
     int? size,
     List<int>? content,
     ImportProblem? error,
+    ImportDelivery? delivery,
   }) {
     final data = content ?? files[id] ?? bytes;
     files[id] = data;
@@ -113,6 +115,7 @@ class MemorySource implements ImportSource {
         id: id,
         name: name,
         size: size ?? data.length,
+        delivery: delivery,
         error: error,
       ),
     );
@@ -1298,14 +1301,15 @@ void main() {
   );
 
   testWidgets(
-    'incoming banner confirmed discard releases receipts and preserves route at large Chinese text',
+    'direct open confirmed discard releases receipts and preserves route at large Chinese text',
     (tester) async {
       await controller.start();
       await pumpImportPanel(tester, scale: 1.6);
-      source.receive();
+      source.receive(delivery: ImportDelivery.open);
       await tester.pumpAndSettle();
       expect(find.text('Reader position unchanged'), findsOneWidget);
-      expect(find.text('1 个文件待导入'), findsOneWidget);
+      expect(find.text('导入'), findsOneWidget);
+      expect(find.text('1 个文件待导入'), findsNothing);
       await openDiscard(tester);
       await tester.pumpAndSettle();
       expect(source.acked, isEmpty);
@@ -1438,6 +1442,8 @@ void main() {
         'import modal isolates reader focus with expanded=$expanded',
         (tester) async {
           await controller.start();
+          final chrome = ValueNotifier(false);
+          addTearDown(chrome.dispose);
           final pages = PagedReaderController();
           final content = ChapterContent(
             key: fixtureChapterKey(FixtureScenario.longChapter),
@@ -1456,11 +1462,14 @@ void main() {
                 child: child,
               ),
               routes: AppRoutes(
-                home: (_) => ReaderContentView(
-                  content: content,
-                  viewportController: pages,
-                  settings: Store()
-                    ..value = ReaderSettings(controlsHintSeen: true),
+                home: (_) => ReaderFeedback(
+                  chrome: chrome,
+                  child: ReaderContentView(
+                    content: content,
+                    viewportController: pages,
+                    settings: Store()
+                      ..value = ReaderSettings(controlsHintSeen: true),
+                  ),
                 ),
               ),
             ),
@@ -1471,12 +1480,18 @@ void main() {
           final position = pages.capture()!;
           expect(position.chapterFraction, greaterThan(0));
           final readerFocus = FocusManager.instance.primaryFocus;
-          source.receive();
+          source.receive(delivery: expanded ? null : ImportDelivery.desktop);
           await tester.pumpAndSettle();
+          expect(controller.panelOpen, isFalse);
+          expect(FocusManager.instance.primaryFocus, same(readerFocus));
+          expect(pages.capture(), position);
+          expect(chrome.value, isFalse);
           if (expanded) {
             controller.open();
-            await tester.pumpAndSettle();
+          } else {
+            await tester.tap(find.byType(SnackBarAction));
           }
+          await tester.pumpAndSettle();
           expect(
             find.byKey(const ValueKey('import-dismiss-barrier')),
             findsOneWidget,
@@ -1648,7 +1663,7 @@ void main() {
             expect(
               find.text(
                 rejection == ImportProblem.busy
-                    ? l.importBusy
+                    ? l.importDeliveryBusy(2)
                     : l.importBatchLimit,
               ),
               findsOneWidget,

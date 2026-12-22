@@ -541,7 +541,16 @@ void main() {
             drops.add(selection);
             await ready.future.timeout(const Duration(seconds: 5));
             expect(controller.panelOpen, isFalse);
-            expect(controller.snoozed, isFalse);
+            expect(controller.takeDelivery().$1.map((file) => file.delivery), [
+              ImportDelivery.desktop,
+              ImportDelivery.desktop,
+            ]);
+            final reopened = source();
+            expect(
+              (await reopened.pending()).every((file) => file.delivery == null),
+              isTrue,
+            );
+            await reopened.close();
             expect(controller.busy, isFalse);
             expect(controller.succeededCount, 0);
             expect(

@@ -70,7 +70,7 @@ class ImportController extends ChangeNotifier {
   TxtEncodingPreview? encodingPreview;
   int copiedBytes = 0;
   ImportWorkStage? workStage;
-  bool panelOpen = false, snoozed = false, _closed = false, _refreshing = false;
+  bool panelOpen = false, _closed = false, _refreshing = false;
   ImportProblem? _problem;
   ImportProblem? _deferredSourceProblem;
   StreamSubscription<ImportSourceEvent>? _subscription;
@@ -149,12 +149,32 @@ class ImportController extends ChangeNotifier {
   }
 
   ImportProblem? get batchProblem => _problem;
-  bool get interactionOpen =>
-      panelOpen ||
-      !snoozed &&
-          (busy ||
-              batchProblem != null ||
-              items.any((item) => item.phase != ImportItemPhase.succeeded));
+  bool get interactionOpen => panelOpen;
+  bool get receivingExternal => _externalCopy;
+
+  // Delivery is consumed by the overlay, not by a scan or a route rebuild.
+  // A successful item whose ack failed must not announce itself a second time.
+  final _seen = <String>{};
+  final _arrivals = <ImportCandidate>[];
+  ImportProblem? _intakeError;
+  // Wait for an in-flight inbox scan before reporting a rejection: the
+  // recovery action and pending count depend on its result.
+  bool get hasDelivery =>
+      _intakeError != null ? !_refreshing : _arrivals.isNotEmpty;
+  (List<ImportCandidate>, ImportProblem?) takeDelivery() {
+    final result = (List<ImportCandidate>.of(_arrivals), _intakeError);
+    _arrivals.clear();
+    _intakeError = null;
+    return result;
+  }
+
+  void _receiveProblem(ImportProblem issue) {
+    if (issue == ImportProblem.cancelled) return;
+    _problem = issue;
+    if (!panelOpen) _intakeError = issue;
+    if (!busy && pendingCount == 0) phase = ImportPhase.failed;
+    if (!_refreshing || panelOpen) _emit();
+  }
 
   bool get choosingEncoding => encodingPreview != null;
 
@@ -164,8 +184,16 @@ class ImportController extends ChangeNotifier {
 
   void open() {
     if (_closed || _maintenanceBlocked) return;
+    // A rejected delivery does not describe the files already in the inbox.
+    if (!panelOpen &&
+        pendingCount > 0 &&
+        _problem != null &&
+        !_isFatal(_problem!)) {
+      _problem = null;
+    }
+    _arrivals.clear();
+    _intakeError = null;
     panelOpen = true;
-    snoozed = false;
     _emit();
     unawaited(refresh());
   }
@@ -174,7 +202,6 @@ class ImportController extends ChangeNotifier {
   void dismiss() {
     if (_closed || busy) return;
     panelOpen = false;
-    snoozed = true;
     _emit();
   }
 
@@ -255,7 +282,6 @@ class ImportController extends ChangeNotifier {
       _problem = ImportProblem.storage;
       phase = ImportPhase.failed;
       panelOpen = true;
-      snoozed = false;
       return false;
     } finally {
       _removed.clear();
@@ -271,7 +297,6 @@ class ImportController extends ChangeNotifier {
         copiedBytes = 0;
         encodingPreview = null;
         panelOpen = false;
-        snoozed = false;
       }
       _syncPhase();
     }
@@ -313,15 +338,11 @@ class ImportController extends ChangeNotifier {
           return;
         }
         if (event.problem case final issue?) {
-          _problem = issue;
-          snoozed = false;
-          if (!busy) phase = ImportPhase.failed;
-          _emit();
+          _receiveProblem(issue);
         } else if (event.copiedBytes case final bytes?) {
           if (!busy) {
             _externalCopy = true;
             phase = ImportPhase.receiving;
-            snoozed = false;
           }
           // A picker has no visible panel until a real copy starts.
           if (!_externalCopy) panelOpen = true;
@@ -341,8 +362,7 @@ class ImportController extends ChangeNotifier {
           _needsRefresh = true;
           _deferredSourceProblem = ImportProblem.unreadable;
         } else if (!busy) {
-          _problem = ImportProblem.unreadable;
-          _emit();
+          _receiveProblem(ImportProblem.unreadable);
         }
       },
     );
@@ -369,21 +389,21 @@ class ImportController extends ChangeNotifier {
       if (_mergePending(pending)) _emit();
     } catch (error) {
       if (!_closed && epoch == _refreshEpoch) {
-        _problem = error is ImportSourceException
+        final issue = error is ImportSourceException
             ? error.problem
             : ImportProblem.unreadable;
-        _emit();
+        if (_problem != issue) _receiveProblem(issue);
       }
     } finally {
       _refreshing = false;
+      if (_intakeError != null) _emit();
       if (!busy &&
           !_closed &&
           !_maintenanceBlocked &&
           _deferredSourceProblem != null) {
-        _problem ??= _deferredSourceProblem;
+        final issue = _deferredSourceProblem!;
         _deferredSourceProblem = null;
-        snoozed = false;
-        _emit();
+        if (_problem == null) _receiveProblem(issue);
       }
       if (_needsRefresh && !busy && !_closed && !_maintenanceBlocked) {
         unawaited(refresh());
@@ -394,8 +414,16 @@ class ImportController extends ChangeNotifier {
   bool _mergePending(List<ImportCandidate> pending) {
     var added = false;
     final known = {for (final item in _items) item.candidate.id};
+    final pendingIds = pending.map((value) => value.id).toSet();
+    _seen.retainAll(pendingIds);
     for (final value in pending) {
       if (known.contains(value.id)) continue;
+      if (value.delivery != null &&
+          _seen.add(value.id) &&
+          !panelOpen &&
+          !busy) {
+        _arrivals.add(value);
+      }
       _items.add(
         ImportItemState(
           candidate: value,
@@ -410,14 +438,12 @@ class ImportController extends ChangeNotifier {
     if (added) {
       // Keep only the current interaction, not an unbounded success history.
       // A committed item with a failed ack remains distinct until finish.
-      final pendingIds = pending.map((value) => value.id).toSet();
       _items.removeWhere(
         (item) =>
             item.phase == ImportItemPhase.succeeded &&
             !pendingIds.contains(item.candidate.id),
       );
       if (!removalFailed) _problem = null;
-      snoozed = false;
       _syncPhase();
     }
     return added;
@@ -448,7 +474,7 @@ class ImportController extends ChangeNotifier {
     if (busy || pendingCount > 0 || _closed || _maintenanceBlocked) return;
     _refreshEpoch++;
     _items.clear();
-    snoozed = true;
+    _intakeError = null;
     phase = ImportPhase.receiving;
     _problem = null;
     copiedBytes = 0;
@@ -485,7 +511,6 @@ class ImportController extends ChangeNotifier {
       _syncPhase();
     }
     panelOpen = pendingCount > 0 || _problem != null;
-    snoozed = !panelOpen;
     _emit();
     if (_needsRefresh) await refresh();
   }
@@ -790,7 +815,6 @@ class ImportController extends ChangeNotifier {
     phase = ImportPhase.idle;
     _problem = null;
     panelOpen = false;
-    snoozed = true;
     _emit();
   }
 

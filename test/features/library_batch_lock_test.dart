@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
+import 'package:shiori/domain/contracts/import_source.dart';
 import 'package:shiori/features/bookshelf/library_controller.dart';
 import '../widgets/bookshelf_test.dart' show RemovalCache;
 import '../widgets/local_books/harness.dart' show LocalStore;
@@ -23,7 +24,7 @@ void main() {
       )..onStart();
       final lease = library.acquireBatch(CancellationSource())!;
       expect(importer.maintenanceBlocked, isTrue);
-      source.receive();
+      source.receive(delivery: ImportDelivery.share);
       await Future<void>.delayed(Duration.zero);
       importer.open();
       await importer.refresh();
@@ -41,6 +42,8 @@ void main() {
       expect(importer.items, hasLength(1));
       expect(importer.busy, isFalse);
       expect(source.acked, isEmpty);
+      expect(importer.takeDelivery().$1.single.delivery, ImportDelivery.share);
+      importer.open();
       expect(library.acquireBatch(CancellationSource()), isNull);
       importer.dismiss();
       final next = library.acquireBatch(CancellationSource());

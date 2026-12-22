@@ -5,6 +5,20 @@ import '../../app/theme/shiori_theme.dart';
 import '../../shared/widgets/shiori_feedback.dart';
 import 'reader_chrome.dart';
 
+/// A window's foreground reader can present external notices on its own
+/// paper, without a popup route or a dependency on the import controller.
+class ReaderFeedbackScope extends InheritedWidget {
+  const ReaderFeedbackScope({
+    super.key,
+    required this.readers,
+    required super.child,
+  });
+  final Set<ReaderFeedbackState> readers;
+  @override
+  bool updateShouldNotify(ReaderFeedbackScope oldWidget) =>
+      readers != oldWidget.readers;
+}
+
 /// A route-local messenger keeps notices on this book's paper, below any
 /// open panel and clear of the controls. Only the inset follows the chrome.
 class ReaderFeedback extends StatefulWidget {
@@ -20,13 +34,56 @@ class ReaderFeedback extends StatefulWidget {
 class ReaderFeedbackState extends State<ReaderFeedback> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
 
+  Set<ReaderFeedbackState>? _readers;
+  ModalRoute<dynamic>? _route;
+  Future<SnackBarClosedReason>? _tail;
+  bool get foreground => mounted && _route?.isCurrent == true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    final readers = context
+        .dependOnInheritedWidgetOfExactType<ReaderFeedbackScope>()
+        ?.readers;
+    if (readers != _readers) {
+      _readers?.remove(this);
+      _readers = readers;
+      readers?.add(this);
+    }
+  }
+
+  @override
+  void dispose() {
+    _readers?.remove(this);
+    super.dispose();
+  }
+
   void show({
     required String message,
     ShioriFeedbackKind kind = ShioriFeedbackKind.info,
     String? actionLabel,
     VoidCallback? onAction,
+    FeedbackTicket? ticket,
   }) {
+    // An external arrival must not evict the reader's own feedback. Only
+    // enqueue the latest delivery when the preceding message has gone.
+    final previous = _tail;
+    if (ticket != null && previous != null) {
+      previous.then((_) {
+        if (!mounted || !ticket.active) return;
+        show(
+          message: message,
+          kind: kind,
+          actionLabel: actionLabel,
+          onAction: onAction,
+          ticket: ticket,
+        );
+      });
+      return;
+    }
     final bar = SnackBar(
+      key: ticket?.key,
       behavior: SnackBarBehavior.floating,
       hitTestBehavior: HitTestBehavior.deferToChild,
       padding: EdgeInsets.zero,
@@ -34,7 +91,9 @@ class ReaderFeedbackState extends State<ReaderFeedback> {
       elevation: 0,
       shape: const RoundedRectangleBorder(),
       clipBehavior: Clip.none,
-      persist: onAction != null && MediaQuery.accessibleNavigationOf(context),
+      persist:
+          ticket?.untilDismissed == true ||
+          (onAction != null && MediaQuery.accessibleNavigationOf(context)),
       duration: Duration(
         seconds: onAction != null
             ? 10
@@ -50,13 +109,18 @@ class ReaderFeedbackState extends State<ReaderFeedback> {
       ),
     );
     final duration = ShioriMotion.of(context, ShioriMotion.feedback);
-    _messenger.currentState!.showSnackBar(
+    final shown = _messenger.currentState!.showSnackBar(
       bar,
       snackBarAnimationStyle: AnimationStyle(
         duration: duration,
         reverseDuration: duration,
       ),
     );
+    _tail = shown.closed;
+    shown.closed.then((_) {
+      if (identical(_tail, shown.closed)) _tail = null;
+      ticket?.active = false;
+    });
   }
 
   @override

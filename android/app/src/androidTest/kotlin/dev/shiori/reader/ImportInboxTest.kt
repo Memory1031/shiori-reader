@@ -60,7 +60,8 @@ class ImportInboxTest : AndroidTestCase() {
     fun testContinuousBatchesReopenAndPartialAcknowledgement() {
         inbox.stage(listOf(input("A.txt"), input("B.txt")), { false })
         val old = inbox.pending()
-        inbox.stage(listOf(input("C.txt")), { false })
+        val fresh = inbox.stage(listOf(input("C.txt")), { false })
+        assertEquals(listOf(inbox.pending().last()["id"]), fresh)
         inbox = newInbox()
         assertEquals(listOf("A.txt", "B.txt", "C.txt"), inbox.pending().map { it["name"] })
         assertEquals(old, inbox.pending().take(2))

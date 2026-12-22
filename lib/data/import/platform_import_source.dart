@@ -99,6 +99,12 @@ class PlatformImportSource implements ImportSource {
           name: name,
           size: size,
           error: error == null ? null : _problem(error as String),
+          delivery: switch (value['origin']) {
+            'open' => ImportDelivery.open,
+            'share' => ImportDelivery.share,
+            'extension' => ImportDelivery.shareExtension,
+            _ => null,
+          },
         ),
       );
     }

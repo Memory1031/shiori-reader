@@ -122,7 +122,8 @@ final class ImportProviderBatch: ImportBatchReceiving {
           do {
             try self.cancellation.check()
             guard error == nil, let url = url else { throw ImportIssue.unreadable }
-            try session.append(url: url, displayName: selection.displayName(for: url, index: index))
+            try session.append(url: url, displayName: selection.displayName(for: url, index: index),
+                               fromExtension: true)
             // Only the next index crosses the async boundary, never this URL.
             self.worker.async { self.receive(at: index + 1) }
           } catch { self.finish(.failure((error as? ImportIssue) ?? .unreadable)) }

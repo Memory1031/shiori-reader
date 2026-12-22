@@ -30,6 +30,26 @@ final class AppImportInboxesTests: XCTestCase {
   }
   private func inbox(_ url: URL) throws -> ImportInbox { try ImportInbox(directory: url) }
 
+  func testOpenAndExtensionDeliveryHintsSurviveRescansButNotRelaunch() throws {
+    let suite = "ImportTests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let runner = receiver()
+    try runner.receive([input("old.txt")], cancellation: ImportCancellation()) { _ in }
+    try runner.receive([input("open.epub")], opened: true, cancellation: ImportCancellation()) { _ in }
+    let batch = try inbox(shared).beginBatch(expectedCount: 1, cancellation: ImportCancellation())
+    try batch.append(url: input("share.txt"), fromExtension: true)
+    try batch.commit()
+    _ = try runner.pending()  // Picker preflight cannot consume the hint.
+    for _ in 0..<2 {
+      let rows = try runner.pendingForApp(defaults: defaults)
+      XCTAssertEqual(rows.compactMap { $0["origin"] as? String }, ["open", "extension"])
+    }
+    let reopened = try receiver().pendingForApp(defaults: defaults)
+    XCTAssertEqual(reopened.count, 3)
+    XCTAssertTrue(reopened.allSatisfy { $0["origin"] == nil })
+  }
+
   func testAltStoreUsesAuthorizedRemappedImportGroup() throws {
     let group = "group.dev.shiori.reader.import"
     let remapped = group + ".EXAMPLETEAM"

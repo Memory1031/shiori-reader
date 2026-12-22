@@ -39,6 +39,7 @@ final class ImportCancellation {
 }
 
 struct ImportReceiptSummary {
+  let ids: [String]
   let names: [String]
   let pendingCount: Int
 }
@@ -96,9 +97,12 @@ final class ImportInbox {
     let name: String
     let size: Int64
     let order: Int
+    let fromExtension: Bool
     var channelValue: [String: Any] {
-      ["id": id, "name": name, "size": size,
-       "path": directory.appendingPathComponent("payload").path]
+      var value: [String: Any] = ["id": id, "name": name, "size": size,
+        "path": directory.appendingPathComponent("payload").path]
+      if fromExtension { value["fromExtension"] = true }
+      return value
     }
   }
 
@@ -179,7 +183,8 @@ final class ImportInbox {
     }
   }
 
-  func stage(_ urls: [URL], cancellation: ImportCancellation, progress: (Int64) -> Void) throws {
+  @discardableResult
+  func stage(_ urls: [URL], cancellation: ImportCancellation, progress: (Int64) -> Void) throws -> ImportReceiptSummary {
     try limits.checkCount(urls.count)
     // Validate every picker URL before working or any InputStream is created.
     var declaredTotal: Int64 = 0
@@ -198,7 +203,7 @@ final class ImportInbox {
     defer { try? session.abort() }
     try session.checkDeclaredBytes(declaredTotal)
     for url in urls { try session.append(url: url, progress: progress) }
-    try session.commit()
+    return try session.commit()
   }
   func stage(_ url: URL, displayName: String? = nil, cancellation: ImportCancellation,
              progress: (Int64) -> Void) throws {
@@ -245,7 +250,7 @@ final class ImportInbox {
       guard bytes <= inbox.limits.maxBatchBytes else { throw ImportIssue.batchLimit }
       guard bytes <= inbox.limits.maxBatchBytes - existingBytes else { throw ImportIssue.inboxFull }
     }
-    func append(url: URL, displayName: String? = nil, progress: (Int64) -> Void = { _ in }) throws {
+    func append(url: URL, displayName: String? = nil, fromExtension: Bool = false, progress: (Int64) -> Void = { _ in }) throws {
       guard !finished else { throw ImportIssue.storage }
       do {
         guard nextOrder < expectedCount else { throw ImportIssue.batchLimit }
@@ -259,7 +264,7 @@ final class ImportInbox {
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) {
           readable in
           do {
-            try copy(readable, name: name, progress: progress)
+            try copy(readable, name: name, fromExtension: fromExtension, progress: progress)
             copied = true
           } catch { copyError = error }
         }
@@ -272,7 +277,7 @@ final class ImportInbox {
         throw (error as? ImportIssue) ?? ImportIssue.storage
       }
     }
-    private func copy(_ url: URL, name: String, progress: (Int64) -> Void) throws {
+    private func copy(_ url: URL, name: String, fromExtension: Bool, progress: (Int64) -> Void) throws {
       try cancellation.check()
       if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
         guard Int64(size) <= inbox.limits.maxFileBytes else { throw ImportIssue.tooLarge }
@@ -315,7 +320,8 @@ final class ImportInbox {
       }
       // Streams are closed before fsync, metadata, or append returning.
       try inbox.sync(payload)
-      let receipt: [String: Any] = ["id": id, "name": name, "size": size, "order": nextOrder]
+      var receipt: [String: Any] = ["id": id, "name": name, "size": size, "order": nextOrder]
+      if fromExtension { receipt["fromExtension"] = true }
       let data = try JSONSerialization.data(withJSONObject: receipt)
       guard Int64(data.count) <= ImportInbox.receiptBytes else { throw ImportIssue.unreadable }
       let metadata = dir.appendingPathComponent("receipt.json")
@@ -347,7 +353,7 @@ final class ImportInbox {
           try inbox.sync(destination.deletingLastPathComponent(), directory: true)
           try inbox.sync(inbox.root, directory: true)
         } catch { throw ImportIssue.publicationUncertain }
-        return ImportReceiptSummary(names: receipts.map { $0.name },
+        return ImportReceiptSummary(ids: receipts.map { $0.id }, names: receipts.map { $0.name },
                                     pendingCount: existingCount + expectedCount)
       } catch {
         try abort()
@@ -450,7 +456,8 @@ final class ImportInbox {
     let order = legacy ? Int64(0) : (try integer(json["order"]))
     guard (1...limits.maxFileBytes).contains(size), (0..<Int64(limits.maxFiles)).contains(order),
       try regularSize(payload) == size else { throw ImportIssue.storage }
-    return Receipt(directory: directory, id: id, name: name, size: size, order: Int(order))
+    return Receipt(directory: directory, id: id, name: name, size: size, order: Int(order),
+                   fromExtension: json["fromExtension"] as? Bool == true)
   }
   private func integer(_ value: Any?) throws -> Int64 {
     guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),

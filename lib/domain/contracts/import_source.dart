@@ -1,5 +1,9 @@
 import 'dart:async';
 
+/// An explicit delivery during this launch, not a property of the book.
+/// Untagged receipts are recovered silently, never treated as an open request.
+enum ImportDelivery { open, share, desktop, shareExtension }
+
 /// Staged OS input. IDs are opaque; paths and temporary URI grants stay in data.
 final class ImportCandidate {
   const ImportCandidate({
@@ -7,11 +11,13 @@ final class ImportCandidate {
     required this.name,
     required this.size,
     this.error,
+    this.delivery,
   });
   final String id;
   final String name;
   final int size;
   final ImportProblem? error;
+  final ImportDelivery? delivery;
 }
 
 enum ImportProblem {

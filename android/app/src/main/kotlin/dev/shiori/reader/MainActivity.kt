@@ -20,6 +20,9 @@ class MainActivity : FlutterActivity() {
     private var cancelled = AtomicBoolean(false)
     private var copying = false
     private var deferredError: String? = null
+    // Worker-owned; an intent can finish before Flutter starts listening.
+    // Never replay an old "open with" on the next process launch.
+    private val deliveries = mutableMapOf<String, String>()
     private val inbox by lazy { ImportInbox(File(noBackupFilesDir, "import-inbox")) }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -105,8 +108,15 @@ class MainActivity : FlutterActivity() {
                     }
                     "pending", "ack" -> worker.execute {
                         try {
-                            val value = if (call.method == "pending") inbox.pending() else {
-                                inbox.acknowledge(call.argument<String>("id") ?: throw ImportInbox.Issue("storage"))
+                            val value = if (call.method == "pending") {
+                                inbox.pending().map { receipt ->
+                                    val origin = deliveries[receipt["id"] as String]
+                                    if (origin == null) receipt else receipt + ("origin" to origin)
+                                }
+                            } else {
+                                val id = call.argument<String>("id") ?: throw ImportInbox.Issue("storage")
+                                inbox.acknowledge(id)
+                                deliveries.remove(id)
                                 null
                             }
                             runOnUiThread { result.success(value) }
@@ -164,7 +174,7 @@ class MainActivity : FlutterActivity() {
     }
     private fun accept(input: Intent?) {
         if (input == null || input.action !in listOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
-        try { receive(incomingUris(input), false) }
+        try { receive(incomingUris(input), if (input.action == Intent.ACTION_VIEW) "open" else "share") }
         catch (e: Exception) { problem(issueCode(e)) }
         finally { input.action = null } // Do not consume this delivery twice.
     }
@@ -179,7 +189,7 @@ class MainActivity : FlutterActivity() {
             selection = null
             return
         }
-        try { receive(pickerUris(data), true) }
+        try { receive(pickerUris(data), null) }
         catch (e: Exception) {
             selection?.error(issueCode(e), null, null)
             selection = null
@@ -217,7 +227,8 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun receive(uris: List<Uri>, picked: Boolean) {
+    private fun receive(uris: List<Uri>, origin: String?) {
+        val picked = origin == null
         if (copying || (!picked && selection != null)) {
             if (picked) {
                 selection?.error("busy", null, null)
@@ -231,9 +242,10 @@ class MainActivity : FlutterActivity() {
         events?.success(mapOf("bytes" to 0L))
         worker.execute {
             val error = try {
-                inbox.stage(uris.map { uri -> { prepare(uri) } }, token::get) { bytes ->
+                val ids = inbox.stage(uris.map { uri -> { prepare(uri) } }, token::get) { bytes ->
                     runOnUiThread { events?.success(mapOf("bytes" to bytes)) }
                 }
+                if (origin != null) ids.forEach { deliveries[it] = origin }
                 null
             } catch (e: Exception) { issueCode(e) }
             runOnUiThread {

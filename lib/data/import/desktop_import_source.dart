@@ -50,6 +50,8 @@ class DesktopImportSource implements ImportSource {
   Future<void>? _picking, _closing;
   Completer<void>? _cancellation;
   bool _closed = false;
+  // Only this instance's successfully published drop is an open request.
+  Set<String> _droppedIds = {};
 
   static const _uuid =
       r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -94,7 +96,7 @@ class DesktopImportSource implements ImportSource {
     }
     _events.add(const ImportSourceEvent(copiedBytes: 0));
     try {
-      await _receive(() async => files);
+      await _receive(() async => files, dropped: true);
     } catch (error) {
       if (error is! ImportSourceException ||
           error.problem != ImportProblem.cancelled) {
@@ -104,21 +106,27 @@ class DesktopImportSource implements ImportSource {
     }
   }
 
-  Future<void> _receive(Future<List<XFile>> Function() selectFiles) {
+  Future<void> _receive(
+    Future<List<XFile>> Function() selectFiles, {
+    bool dropped = false,
+  }) {
     _checkOpen();
     if (_picking != null) {
       return Future.error(const ImportSourceException(ImportProblem.busy));
     }
     final cancellation = _cancellation = Completer<void>();
-    return _picking = _pick(cancellation, selectFiles).whenComplete(() {
-      _picking = null;
-      _cancellation = null;
-    });
+    return _picking = _pick(cancellation, selectFiles, dropped).whenComplete(
+      () {
+        _picking = null;
+        _cancellation = null;
+      },
+    );
   }
 
   Future<void> _pick(
     Completer<void> cancellation,
     Future<List<XFile>> Function() selectFiles,
+    bool dropped,
   ) async {
     void checkCancelled() {
       if (cancellation.isCompleted) {
@@ -183,6 +191,7 @@ class DesktopImportSource implements ImportSource {
       if (declared > maxBatchBytes) {
         throw const ImportSourceException(ImportProblem.batchLimit);
       }
+      final ids = <String>{};
       await _working.create();
       try {
         var total = 0;
@@ -191,6 +200,7 @@ class DesktopImportSource implements ImportSource {
           checkCancelled();
           final file = files[order];
           final id = _newId();
+          if (dropped) ids.add(id);
           final item = Directory(
             p.join(
               _working.path,
@@ -265,6 +275,7 @@ class DesktopImportSource implements ImportSource {
         }
         checkCancelled();
         await _working.rename(_pending.path);
+        _droppedIds = ids;
         // After publication pending belongs to the consumer, even if cancelled.
         _events.add(const ImportSourceEvent(completed: true));
       } finally {
@@ -456,7 +467,12 @@ class DesktopImportSource implements ImportSource {
       receipts.add(
         _Receipt(
           Directory(entry.path),
-          ImportCandidate(id: id, name: displayName, size: size),
+          ImportCandidate(
+            id: id,
+            name: displayName,
+            size: size,
+            delivery: _droppedIds.contains(id) ? ImportDelivery.desktop : null,
+          ),
           order,
         ),
       );

@@ -1055,7 +1055,46 @@ class AppLocalizationsEn extends AppLocalizations {
       'No cached content is available. Connect to the internet and try again.';
 
   @override
-  String get importIncoming => 'A file is ready to import';
+  String importReceivedOne(String title) {
+    return 'Received “$title”';
+  }
+
+  @override
+  String importReceivedCount(int count) {
+    return 'Received $count files';
+  }
+
+  @override
+  String importReceivedTotal(int added, int total) {
+    return '$added new · $total files pending';
+  }
+
+  @override
+  String importDeliveryBusy(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Review the $count pending files first.',
+      one: 'Review the pending file first.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get importReceiveUnreadable =>
+      'Couldn’t read the file. Share or open it again.';
+
+  @override
+  String get importReceiveUnsupported =>
+      'Only TXT and EPUB files are supported.';
+
+  @override
+  String get importReceiveUncertain =>
+      'Files may have arrived. Check pending imports first.';
+
+  @override
+  String get importReceiveFull =>
+      'The inbox is full. Review pending files first.';
 
   @override
   String get importReview => 'Review';

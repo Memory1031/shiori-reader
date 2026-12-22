@@ -76,7 +76,7 @@ internal class ImportInbox internal constructor(
         inputs: List<() -> Input>,
         cancelled: () -> Boolean,
         progress: (Long) -> Unit = {},
-    ) = locked {
+    ): List<String> = locked {
         recover()
         val existing = inspect()
         if (inputs.isEmpty()) throw Issue("unreadable")
@@ -108,7 +108,7 @@ internal class ImportInbox internal constructor(
             var total = 0L
             var reported = 0L
             val buffer = ByteArray(BUFFER_BYTES)
-            prepared.forEachIndexed { order, source ->
+            val ids = prepared.mapIndexed { order, source ->
                 checkCancellation()
                 val id = UUID.randomUUID().toString()
                 val item = File(working, "item-${order.toString().padStart(4, '0')}-$id")
@@ -145,6 +145,7 @@ internal class ImportInbox internal constructor(
                     output.fd.sync()
                 }
                 syncDirectory(item)
+                id
             }
             syncDirectory(working)
             val destination = reserveBatch()
@@ -157,6 +158,7 @@ internal class ImportInbox internal constructor(
                 // Already published: never roll back or invite automatic replay.
                 throw Issue("publicationUncertain", e)
             }
+            ids
         } finally {
             // After publication working no longer exists. Never roll back pending.
             deleteTree(working)

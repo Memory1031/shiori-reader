@@ -9,6 +9,23 @@ import '../../app/theme/shiori_theme.dart';
 
 enum ShioriFeedbackKind { info, success, error }
 
+/// One replaceable notice. Superseding it never dismisses another feature's
+/// message. The host also skips invalidated entries waiting behind a modal.
+class FeedbackTicket {
+  FeedbackTicket({this.untilDismissed = false});
+  final bool untilDismissed;
+  final key = GlobalKey();
+  bool active = true;
+  void dismiss() {
+    if (!active) return;
+    active = false;
+    final context = key.currentContext;
+    if (context != null) {
+      ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
+    }
+  }
+}
+
 abstract final class ShioriFeedback {
   /// Actions expire with their source route; plain acknowledgements survive it.
   static void show(
@@ -17,6 +34,7 @@ abstract final class ShioriFeedback {
     ShioriFeedbackKind kind = ShioriFeedbackKind.info,
     String? actionLabel,
     VoidCallback? onAction,
+    FeedbackTicket? ticket,
   }) {
     assert((actionLabel == null) == (onAction == null));
     if (!context.mounted) return;
@@ -30,9 +48,14 @@ abstract final class ShioriFeedback {
             if (context.mounted && route?.isActive != false) onAction();
           };
     if (host != null) {
-      host.show(context, message, kind, actionLabel, action, route);
+      host.show(context, message, kind, actionLabel, action, route, ticket);
     } else {
-      _present(context, messenger, _bar(message, kind, actionLabel, action));
+      final shown = _present(
+        context,
+        messenger,
+        _bar(context, message, kind, actionLabel, action, ticket),
+      );
+      shown.closed.then((_) => ticket?.active = false);
     }
   }
 
@@ -49,12 +72,35 @@ abstract final class ShioriFeedback {
   );
 
   static SnackBar _bar(
+    BuildContext context,
     String message,
     ShioriFeedbackKind kind,
     String? actionLabel,
     VoidCallback? onAction,
+    FeedbackTicket? ticket,
   ) {
+    // The root messenger sits outside the compact shell. Keep a delivery's
+    // Review action clear of the bottom tabs, even on the first frame.
+    final aboveTabs =
+        ticket != null &&
+        !DesktopLayoutScope.useDesktopPage(context) &&
+        MediaQuery.viewInsetsOf(context).bottom == 0;
     return SnackBar(
+      key: ticket?.key,
+      behavior: aboveTabs ? SnackBarBehavior.floating : null,
+      margin: aboveTabs
+          ? const EdgeInsets.fromLTRB(
+              ShioriSpace.item,
+              0,
+              ShioriSpace.item,
+              2 * ShioriSpace.section + ShioriSpace.item,
+            )
+          : null,
+      persist: ticket == null
+          ? null
+          : ticket.untilDismissed ||
+                (onAction != null &&
+                    MediaQuery.accessibleNavigationOf(context)),
       hitTestBehavior: HitTestBehavior.deferToChild,
       content: _FeedbackBody(message: message, kind: kind),
       duration: Duration(
@@ -104,14 +150,13 @@ class _FeedbackBody extends StatelessWidget {
 }
 
 /// Modal routes own interaction while the root Scaffold sits above Navigator.
-class ShioriFeedbackObserver extends NavigatorObserver {
+class ShioriFeedbackObserver extends NavigatorObserver with ChangeNotifier {
   final _modals = <Route<dynamic>>{};
-  VoidCallback? changed;
   bool get blocked => _modals.isNotEmpty;
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is PopupRoute) _modals.add(route);
-    changed?.call();
+    notifyListeners();
   }
 
   @override
@@ -128,7 +173,7 @@ class ShioriFeedbackObserver extends NavigatorObserver {
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     if (newRoute is PopupRoute) _modals.add(newRoute);
     if (oldRoute != null) _remove(oldRoute);
-    changed?.call();
+    notifyListeners();
   }
 
   void _remove(Route<dynamic> route) {
@@ -136,11 +181,11 @@ class ShioriFeedbackObserver extends NavigatorObserver {
     if (route is TransitionRoute && _modals.contains(route)) {
       route.completed.then((_) {
         _modals.remove(route);
-        changed?.call();
+        notifyListeners();
       });
     } else {
       _modals.remove(route);
-      changed?.call();
+      notifyListeners();
     }
   }
 }
@@ -153,6 +198,9 @@ class ShioriFeedbackHost extends StatefulWidget {
     required this.child,
   });
   final Widget child;
+  static ShioriFeedbackObserver? observerOf(BuildContext context) =>
+      context.findAncestorWidgetOfExactType<ShioriFeedbackHost>()?.observer;
+
   final ShioriFeedbackObserver observer;
 
   @override
@@ -164,7 +212,12 @@ class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
   // Retain delivery across modals; Material still owns timers and animations.
   final _pending =
       Queue<
-        ({SnackBar bar, bool Function() valid, (BuildContext, String)? notice})
+        ({
+          SnackBar bar,
+          bool Function() valid,
+          (BuildContext, String)? notice,
+          FeedbackTicket? ticket,
+        })
       >();
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _ticket;
   bool _suspended = false, _consumed = false, _scheduled = false;
@@ -172,7 +225,7 @@ class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
   @override
   void initState() {
     super.initState();
-    widget.observer.changed = _changed;
+    widget.observer.addListener(_changed);
   }
 
   void _changed() {
@@ -218,6 +271,7 @@ class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
       if (!mounted) return;
       _ticket = null;
       if (!_suspended || reason != SnackBarClosedReason.remove) {
+        _pending.first.ticket?.active = false;
         _notices.remove(_pending.removeFirst().notice);
       }
       _suspended = false;
@@ -232,12 +286,15 @@ class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
     String? actionLabel,
     VoidCallback? onAction,
     ModalRoute<dynamic>? route,
+    FeedbackTicket? ticket,
   ) {
-    final transient = kind != ShioriFeedbackKind.error && onAction == null;
+    final transient =
+        ticket == null && kind != ShioriFeedbackKind.error && onAction == null;
     final key = (source, message);
     if (transient && !_notices.add(key)) return;
     _pending.add((
       bar: ShioriFeedback._bar(
+        context,
         message,
         kind,
         actionLabel,
@@ -247,10 +304,12 @@ class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
                 _consumed = true;
                 onAction();
               },
+        ticket,
       ),
-      valid: onAction == null
-          ? () => true
-          : () => source.mounted && route?.isActive != false,
+      ticket: ticket,
+      valid: () =>
+          ticket?.active != false &&
+          (onAction == null || (source.mounted && route?.isActive != false)),
       notice: transient ? key : null,
     ));
     if (onAction != null) route?.popped.then((_) => _changed());
@@ -259,7 +318,7 @@ class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
 
   @override
   void dispose() {
-    widget.observer.changed = null;
+    widget.observer.removeListener(_changed);
     _pending.clear();
     _notices.clear();
     super.dispose();
