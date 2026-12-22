@@ -1690,6 +1690,56 @@ class AppLocalizationsZh extends AppLocalizations {
   String get imageExportUnavailable => '当前无法保存图片，请重试。';
 
   @override
+  String importRemoveFile(String name) {
+    return '从待导入列表移除「$name」';
+  }
+
+  @override
+  String importRemovedFile(String name) {
+    return '已移除「$name」';
+  }
+
+  @override
+  String importRemovedFiles(int count) {
+    return '已移除 $count 个文件';
+  }
+
+  @override
+  String get importRemovalFailed => '部分文件未能移除，已放回列表。请检查后再试。';
+
+  @override
+  String importFailedCount(int count) {
+    return '$count 个文件导入失败';
+  }
+
+  @override
+  String importPendingMixed(int count, int failed) {
+    return '$count 个文件待处理，其中 $failed 个导入失败';
+  }
+
+  @override
+  String get importReceiveStopped => '已停止接收文件';
+
+  @override
+  String get importStoppedSaved => '已停止导入，待导入文件已保留';
+
+  @override
+  String importStopAdded(int count) {
+    return '已导入 $count 本';
+  }
+
+  @override
+  String importStopRemaining(int count) {
+    return '剩余 $count 个文件待处理';
+  }
+
+  @override
+  String get importTxtTooLarge => 'TXT 文件不能超过 16 MiB，请分卷后重新选择。';
+
+  @override
+  String get importEpubTooLarge => 'EPUB 文件不能超过 64 MiB，请选择较小的文件。';
+
+  @override
   String importPendingCount(int count) {
     return '$count 个文件待导入';
   }

@@ -1876,6 +1876,77 @@ class AppLocalizationsEn extends AppLocalizations {
       'Image saving is currently unavailable. Please try again.';
 
   @override
+  String importRemoveFile(String name) {
+    return 'Remove $name from import';
+  }
+
+  @override
+  String importRemovedFile(String name) {
+    return 'Removed “$name”';
+  }
+
+  @override
+  String importRemovedFiles(int count) {
+    return 'Removed $count files';
+  }
+
+  @override
+  String get importRemovalFailed =>
+      'Some files could not be removed. Review the restored files and try again.';
+
+  @override
+  String importFailedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files failed to import',
+      one: '1 file failed to import',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importPendingMixed(int count, int failed) {
+    return '$count pending · $failed failed';
+  }
+
+  @override
+  String get importReceiveStopped => 'Stopped receiving files';
+
+  @override
+  String get importStoppedSaved => 'Import stopped. Pending files were kept.';
+
+  @override
+  String importStopAdded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count books imported',
+      one: '1 book imported',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importStopRemaining(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files pending',
+      one: '1 file pending',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get importTxtTooLarge =>
+      'TXT files must be 16 MiB or smaller. Split the book and select the files again.';
+
+  @override
+  String get importEpubTooLarge =>
+      'EPUB files must be 64 MiB or smaller. Choose a smaller file.';
+
+  @override
   String importPendingCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

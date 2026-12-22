@@ -219,7 +219,7 @@ void main() {
         await shot(tester, capture, '$prefix-ready');
         await h.controller.submit();
         await tester.pump();
-        expect(find.text(l.importParseLimit), findsOneWidget);
+        expect(find.text(l.importTxtTooLarge), findsOneWidget);
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(h.store.gates, isEmpty);
         expect(h.source.acked, isEmpty);

@@ -375,9 +375,22 @@ void main() {
       expect(h.store.deletes, 1);
       expect(find.text('Book'), findsNothing);
       expect(find.text(h.l.localCleanupPending), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('local-books-import')));
+      final button = find.byKey(const ValueKey('local-books-import'));
+      await tester.tap(button);
       await tester.pumpAndSettle();
       expect(h.imports, 1);
+      expect(h.source.pickCalls, 1);
+      expect(h.importer.interactionOpen, isFalse); // Picker cancelled.
+      h.source.picking = Completer<void>();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(h.importer.interactionOpen, isFalse); // No intermediate dialog.
+      await tester.tap(button);
+      expect(h.source.pickCalls, 2);
+      h.source.receive(name: 'New book.epub');
+      h.source.picking!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('New book'), findsOneWidget);
       expect(h.importer.panelOpen, isTrue);
       expect(
         tester.element(find.byType(LocalBooksScreen, skipOffstage: false)),
@@ -390,6 +403,14 @@ void main() {
       h.importer.dismiss();
       await tester.pumpAndSettle();
       expect(tester.element(h.page), same(page));
+      expect(find.text(h.l.importPendingCount(1)), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('local-pending-imports')));
+      await tester.pumpAndSettle();
+      expect(find.text('New book'), findsOneWidget);
+      expect(h.source.pickCalls, 2);
+      await h.importer.discard();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('local-pending-imports')), findsNothing);
       await h.close();
     },
     variant: windows,

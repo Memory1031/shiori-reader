@@ -6,10 +6,13 @@ import 'package:flutter/services.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/contracts/import_source.dart';
+import '../../domain/contracts/local_book_decoder.dart'
+    show LocalBookInputLimits;
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/shiori_action_panel.dart';
 import '../../shared/widgets/shiori_menu.dart';
+import '../../shared/widgets/shiori_feedback.dart';
 import '../../shared/widgets/shiori_panel.dart';
 import '../../shared/widgets/shiori_task_progress_bar.dart';
 import '../bookshelf/book_batch_views.dart' show bookPanelContentWidth;
@@ -38,14 +41,32 @@ String _problemText(AppLocalizations l, ImportProblem p) => switch (p) {
   ImportProblem.unreadable => l.importUnreadable,
 };
 
-String _formatSize(int bytes) {
+String _fileProblem(
+  AppLocalizations l,
+  ImportProblem issue,
+  ImportCandidate file,
+) {
+  if (issue == ImportProblem.parseLimit) {
+    final name = file.name.toLowerCase();
+    if (name.endsWith('.txt') && file.size > LocalBookInputLimits.maxTxtBytes) {
+      return l.importTxtTooLarge;
+    }
+    if (name.endsWith('.epub') &&
+        file.size > LocalBookInputLimits.maxEpubBytes) {
+      return l.importEpubTooLarge;
+    }
+  }
+  return _problemText(l, issue);
+}
+
+String _formatSize(int bytes, {bool total = false}) {
   if (bytes < 1024) return '$bytes B';
   final kb = bytes / 1024;
   if (kb < 1024) {
     return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
   }
   final mb = kb / 1024;
-  return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
+  return '${mb.toStringAsFixed(total || mb < 10 ? 1 : 0)} MB';
 }
 
 /// Root overlay preserves the Navigator and the currently open reading route.
@@ -268,9 +289,38 @@ class _ImportPanelState extends State<_ImportPanel>
 
   Future<void> _stop() async {
     if (_stopping) return;
+    final imports = c;
+    final navigator = Navigator.of(context);
+    final receiving = c.phase == ImportPhase.receiving;
     setState(() => _stopping = true);
     try {
-      await c.cancel();
+      await imports.cancel();
+      // The import route closes on stop. Deliver feedback on the surviving
+      // navigator, not the dismissed sheet. A late success keeps its result.
+      if (!navigator.mounted || imports.phase != ImportPhase.idle) return;
+      final strings = AppLocalizations.of(navigator.context);
+      final remaining = imports.pendingCount;
+      final message = receiving
+          ? strings.importReceiveStopped
+          : imports.succeededCount == 0
+          ? strings.importStoppedSaved
+          : [
+              if (imports.createdCount > 0)
+                strings.importStopAdded(imports.createdCount),
+              if (imports.existingCount > 0)
+                strings.importBatchExisting(imports.existingCount),
+              if (remaining > 0) strings.importStopRemaining(remaining),
+            ].join(' · ');
+      ShioriFeedback.show(
+        navigator.context,
+        message: message,
+        actionLabel: remaining > 0 ? strings.importReview : null,
+        onAction: remaining > 0
+            ? () {
+                if (imports.pendingCount > 0 && !imports.busy) imports.open();
+              }
+            : null,
+      );
     } finally {
       if (mounted) setState(() => _stopping = false);
     }
@@ -371,8 +421,12 @@ class _ImportPanelState extends State<_ImportPanel>
     );
   }
 
-  Widget _errorText(ImportProblem problem) => Text(
-    _problemText(l, problem),
+  Widget _errorText(ImportProblem problem, {ImportCandidate? file}) => Text(
+    c.removalFailed
+        ? l.importRemovalFailed
+        : file == null
+        ? _problemText(l, problem)
+        : _fileProblem(l, problem, file),
     key: const ValueKey('import-error'),
     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
       color: Theme.of(context).colorScheme.error,
@@ -478,6 +532,9 @@ class _ImportPanelState extends State<_ImportPanel>
         ? ShioriPanelScroll.selfScrolling
         : ShioriPanelScroll.body,
     content: SizedBox(width: bookPanelContentWidth, child: body),
+    actionNotice: canDiscard && !c.busy && c.removedCount > 0
+        ? SizedBox(width: bookPanelContentWidth, child: _undoRow())
+        : null,
     actions: actions,
   );
 
@@ -587,7 +644,7 @@ class _ImportPanelState extends State<_ImportPanel>
           _progress(item),
         ] else if (c.problem case final problem?) ...[
           const SizedBox(height: ShioriSpace.item),
-          _errorText(problem),
+          _errorText(problem, file: item.candidate),
         ] else if (!done && c.addToShelf) ...[
           const SizedBox(height: ShioriSpace.item),
           Text(l.importShelfHint),
@@ -632,6 +689,38 @@ class _ImportPanelState extends State<_ImportPanel>
         ),
       ],
     ], canDiscard: true);
+  }
+
+  Widget _undoRow() {
+    final theme = Theme.of(context);
+    final label = c.removedName == null
+        ? l.importRemovedFiles(c.removedCount)
+        : l.importRemovedFile(c.removedName!);
+    return Padding(
+      padding: const EdgeInsets.only(top: ShioriSpace.small),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                label,
+                maxLines: _short ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('import-undo'),
+            onPressed: c.undoRemoval,
+            child: Text(l.readerUndo),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _progress(ImportItemState? current) {
@@ -694,6 +783,7 @@ class _ImportPanelState extends State<_ImportPanel>
             if (c.items.every((e) => e.candidate.size > 0))
               _formatSize(
                 c.items.fold<int>(0, (sum, e) => sum + e.candidate.size),
+                total: true,
               ),
           ].join(' · ')
         : c.existingCount == total
@@ -709,6 +799,12 @@ class _ImportPanelState extends State<_ImportPanel>
       item: item,
       images: widget.images,
       showWaiting: showResults,
+      onRemove:
+          !c.busy &&
+              c.pendingCount > 1 &&
+              item.phase != ImportItemPhase.succeeded
+          ? () => c.removePending(item)
+          : null,
     );
     final children = <Widget>[
       if (!importing)
@@ -832,7 +928,9 @@ class _ImportItemTile extends StatelessWidget {
     required this.item,
     required this.images,
     required this.showWaiting,
+    required this.onRemove,
   });
+  final VoidCallback? onRemove;
   final ImportItemState item;
   final ImageRepository? images;
   final bool showWaiting;
@@ -848,9 +946,10 @@ class _ImportItemTile extends StatelessWidget {
             ? l.importItemExisting
             : l.importItemImported,
       ImportItemPhase.importing => l.importItemImporting,
-      ImportItemPhase.failed => _problemText(
+      ImportItemPhase.failed => _fileProblem(
         l,
         item.problem ?? ImportProblem.unreadable,
+        item.candidate,
       ),
       ImportItemPhase.ready => showWaiting ? l.importWaiting : _metadata(item),
     };
@@ -867,7 +966,15 @@ class _ImportItemTile extends StatelessWidget {
               subtitle: status,
             ),
           ),
-          if (item.phase != ImportItemPhase.ready) ...[
+          if (onRemove != null)
+            IconButton(
+              key: ValueKey(('import-remove', item.candidate.id)),
+              tooltip: l.importRemoveFile(item.candidate.name),
+              icon: const Icon(Icons.close, size: 18),
+              color: colors.onSurfaceVariant,
+              onPressed: onRemove,
+            )
+          else if (item.phase != ImportItemPhase.ready) ...[
             const SizedBox(width: ShioriSpace.small),
             Icon(
               switch (item.phase) {

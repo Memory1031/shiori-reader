@@ -29,10 +29,14 @@ class ShioriActionPanel extends StatelessWidget {
     required this.actions,
     this.onBack,
     this.trailing,
+    this.actionNotice,
     this.scroll = ShioriPanelScroll.body,
   });
   final VoidCallback? onBack;
   final Widget? trailing;
+
+  /// Short-lived feedback (such as Undo) stays with the pinned actions.
+  final Widget? actionNotice;
 
   final ShioriPanelScroll scroll;
   final String title;
@@ -55,26 +59,41 @@ class ShioriActionPanel extends StatelessWidget {
             ],
           );
     if (!ShioriPanelScope.isSheet(context)) {
+      final buttons = <Widget>[
+        for (final action in actions)
+          action.primary
+              ? FilledButton(
+                  autofocus: action.autofocus,
+                  style: action.destructive ? destructive : null,
+                  onPressed: action.onPressed,
+                  child: Text(action.label),
+                )
+              : TextButton(
+                  autofocus: action.autofocus,
+                  onPressed: action.onPressed,
+                  child: Text(action.label),
+                ),
+      ];
       return AlertDialog(
         constraints: const BoxConstraints(maxWidth: ShioriLayout.panel),
         title: heading(Text(title)),
         scrollable: scroll != ShioriPanelScroll.selfScrolling,
         content: content,
-        actions: [
-          for (final action in actions)
-            action.primary
-                ? FilledButton(
-                    autofocus: action.autofocus,
-                    style: action.destructive ? destructive : null,
-                    onPressed: action.onPressed,
-                    child: Text(action.label),
-                  )
-                : TextButton(
-                    autofocus: action.autofocus,
-                    onPressed: action.onPressed,
-                    child: Text(action.label),
-                  ),
-        ],
+        actions: actionNotice == null
+            ? buttons
+            : [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    actionNotice!,
+                    OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      spacing: ShioriSpace.small,
+                      children: buttons,
+                    ),
+                  ],
+                ),
+              ],
       );
     }
     final header = Semantics(
@@ -118,7 +137,10 @@ class ShioriActionPanel extends StatelessWidget {
               ),
             },
           ),
-          const SizedBox(height: ShioriSpace.page),
+          ?actionNotice,
+          SizedBox(
+            height: actionNotice == null ? ShioriSpace.page : ShioriSpace.small,
+          ),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,

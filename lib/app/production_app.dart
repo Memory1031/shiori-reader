@@ -451,7 +451,7 @@ class _ProductionAppState extends State<ProductionApp>
                     controller: _updates!,
                     openPage: openUpdatePage,
                   ),
-            onImport: _imports!.open,
+            onImport: _imports!.beginImport,
             importController: _imports,
             localBooks: _databases!.localBooks,
             localManagement: _databases!.localBooks,

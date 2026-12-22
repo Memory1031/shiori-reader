@@ -204,7 +204,7 @@ class LocalHarness {
                     onDetails: (_) => details++,
                     onImport: () {
                       imports++;
-                      importer.open();
+                      importer.beginImport();
                     },
                   ),
                 ),
@@ -227,7 +227,7 @@ class LocalHarness {
               importController: importer,
               onImport: () {
                 imports++;
-                importer.open();
+                importer.beginImport();
               },
             );
             return bounded == null

@@ -3,11 +3,156 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/domain/contracts/import_source.dart';
+import 'package:shiori/features/import/import_controller.dart';
 import 'import_flow_test.dart' show openDiscard;
 import 'import_progress_test.dart'
     show Harness, cleanup, mount, shot, strings, tick, readFile, commit;
 
 void main() {
+  Finder remove(String id) => find.byKey(ValueKey(('import-remove', id)));
+
+  testWidgets(
+    'undo restores order across refresh and single-book layout; expiry releases only removed files',
+    (tester) async {
+      final h = Harness();
+      cleanup(tester, h);
+      for (final id in ['A', 'B', 'C']) {
+        h.source.stage(id);
+      }
+      final c = h.controller;
+      await c.start();
+      await c.beginImport();
+      await mount(tester, h, GlobalKey());
+      await tester.tap(remove('B'));
+      await tick(tester);
+      await tester.tap(remove('A'));
+      await tick(tester);
+      expect(c.items.single.candidate.id, 'C');
+      expect(find.text(strings(tester).importStart), findsOneWidget);
+      expect(remove('C'), findsNothing);
+      h.source.stage('D');
+      await c.refresh();
+      await tick(tester);
+      expect(c.items.map((e) => e.candidate.id), ['C', 'D']);
+      expect(h.source.acked, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('import-undo')));
+      await tick(tester);
+      expect(c.items.map((e) => e.candidate.id), ['A', 'B', 'C', 'D']);
+      await tester.tap(remove('C'));
+      await tick(tester);
+      c.dismiss();
+      await tester.pump(ImportController.undoWindow);
+      await tick(tester);
+      expect(h.source.acked, ['C']);
+      expect(c.interactionOpen, isFalse);
+      await c.beginImport();
+      expect(c.items.map((e) => e.candidate.id), ['A', 'B', 'D']);
+      expect(h.source.pickCalls, 0);
+    },
+  );
+
+  testWidgets('undo stays reachable above actions on a short window', (
+    tester,
+  ) async {
+    final h = Harness();
+    cleanup(tester, h);
+    for (var i = 0; i < 12; i++) {
+      h.source.stage('A long book name $i');
+    }
+    await h.controller.start();
+    await h.controller.beginImport();
+    await mount(tester, h, GlobalKey(), width: 320, scale: 1.6);
+    tester.view.physicalSize = const Size(320, 320);
+    await tester.pumpAndSettle();
+    final file = remove('A long book name 6');
+    await tester.ensureVisible(file);
+    await tester.pumpAndSettle();
+    await tester.tap(file);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('import-undo')).hitTestable());
+    await tester.pumpAndSettle();
+    expect(h.controller.pendingCount, 12);
+    expect(h.source.acked, isEmpty);
+  });
+
+  testWidgets(
+    'confirmation freezes remaining books while removal settles; failures restore unacknowledged files',
+    (tester) async {
+      final h = Harness();
+      cleanup(tester, h);
+      final first = h.source.stage('A');
+      h.source.stage('B');
+      h.source.stage('C');
+      final c = h.controller;
+      await c.start();
+      await c.beginImport();
+      await mount(tester, h, GlobalKey());
+      c.removePending(c.items.last);
+      c.removePending(c.items.last);
+      h.source.failAckIds.add('B');
+      h.source.ackGate = Completer<void>();
+      final failing = c.submit();
+      final stopping = c.cancel();
+      h.source.ackGate!.complete();
+      await Future.wait([failing, stopping]);
+      await tick(tester);
+      expect(c.panelOpen, isTrue);
+      expect(h.store.gates, isEmpty);
+      expect(h.source.acked, ['C']);
+      expect(c.items.map((e) => e.candidate.id), ['A', 'B']);
+      expect(find.text(strings(tester).importRemovalFailed), findsOneWidget);
+      c.removePending(c.items.last);
+      h.source.ackGate = Completer<void>();
+      final run = c.submit();
+      await tick(tester);
+      h.source.stage('D');
+      c.undoRemoval();
+      expect(h.store.gates, isEmpty);
+      h.source.ackGate!.complete();
+      await tick(tester);
+      expect(h.source.acked, ['C', 'B']);
+      expect(c.importingItem?.candidate.id, 'A');
+      await readFile(tester, first);
+      await commit(tester, h.store.gates.single);
+      await run;
+      expect(h.source.inbox.single.id, 'D');
+      expect(c.items.single.candidate.id, 'D');
+    },
+  );
+
+  testWidgets(
+    'stop reports actual commits and opens remaining receipts without picking',
+    (tester) async {
+      final h = Harness();
+      cleanup(tester, h);
+      final first = h.source.stage('A');
+      h.source.stage('B');
+      h.source.stage('C');
+      final c = h.controller;
+      await c.start();
+      await c.beginImport();
+      await mount(tester, h, GlobalKey());
+      final l = strings(tester);
+      final run = c.submit();
+      await tick(tester);
+      expect(remove('C'), findsNothing);
+      await readFile(tester, first);
+      await commit(tester, h.store.gates.first);
+      await tester.tap(find.text(l.importStop));
+      unawaited(h.source.streams['B']!.close());
+      await tick(tester);
+      await run;
+      await tester.pumpAndSettle();
+      expect(h.source.acked, ['A']);
+      expect(find.textContaining(l.importStopAdded(1)), findsOneWidget);
+      expect(find.textContaining(l.importStopRemaining(2)), findsOneWidget);
+      await tester.tap(find.text(l.importReview));
+      await tester.pumpAndSettle();
+      expect(find.text(l.importResume), findsOneWidget);
+      expect(h.source.pickCalls, 0);
+    },
+  );
+
   for (final count in [1, 3]) {
     testWidgets(
       'Later preserves $count files without starting or acknowledging',

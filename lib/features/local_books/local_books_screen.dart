@@ -36,6 +36,8 @@ class LocalBooksScreen extends StatefulWidget {
     required this.library,
     required this.onRead,
     required this.onImport,
+    this.pendingImports = 0,
+    this.failedImports = 0,
     this.covers,
     this.progressOf,
     this.onDetails,
@@ -58,6 +60,7 @@ class LocalBooksScreen extends StatefulWidget {
   final ValueChanged<NovelKey> onRead;
   final ValueChanged<NovelKey>? onDetails;
   final VoidCallback onImport;
+  final int pendingImports, failedImports;
   @override
   State<LocalBooksScreen> createState() => _LocalBooksScreenState();
 }
@@ -356,6 +359,16 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
             );
             return SliverMainAxisGroup(
               slivers: [
+                if (!_selecting && widget.pendingImports > 0)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      inset,
+                      ShioriSpace.small,
+                      inset,
+                      ShioriSpace.small,
+                    ),
+                    sliver: SliverToBoxAdapter(child: _pendingImports(context)),
+                  ),
                 if (!snapshot.hasData)
                   fill(const LoadingView())
                 else if (snapshot.data case Failure(
@@ -483,6 +496,66 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
             if (_selecting && !desktop)
               BookSelectionBottomBar(actions: _batch, localOnly: true),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pendingImports(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final count = widget.pendingImports, failed = widget.failedImports;
+    final label = failed == 0
+        ? l.importPendingCount(count)
+        : failed == count
+        ? l.importFailedCount(count)
+        : l.importPendingMixed(count, failed);
+    final radius = BorderRadius.circular(ShioriShape.control);
+    return Material(
+      color: summarySurfaceColor(colors),
+      borderRadius: radius,
+      child: InkWell(
+        key: const ValueKey('local-pending-imports'),
+        borderRadius: radius,
+        onTap: _busy ? null : widget.onImport,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ShioriSpace.medium,
+              vertical: ShioriSpace.small,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  failed > 0
+                      ? Icons.error_outline
+                      : Icons.move_to_inbox_outlined,
+                  color: colors.primary,
+                  size: 20,
+                ),
+                const SizedBox(width: ShioriSpace.medium),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+                const SizedBox(width: ShioriSpace.small),
+                if (MediaQuery.sizeOf(context).width >=
+                    MediaQuery.textScalerOf(context).scale(250))
+                  Text(
+                    l.importReview,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelLarge?.copyWith(color: colors.primary),
+                  ),
+                Icon(Icons.chevron_right, size: 18, color: colors.primary),
+              ],
+            ),
+          ),
         ),
       ),
     );

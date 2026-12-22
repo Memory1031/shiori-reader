@@ -51,7 +51,21 @@ class ImportController extends ChangeNotifier {
   final Map<LocalBookFormat, int> inputLimits;
   final bool addToShelf;
 
-  final items = <ImportItemState>[];
+  // Keep receipts in inbox order until cleanup succeeds. A refresh must
+  // neither resurrect a removed row nor append it again after undo.
+  final _items = <ImportItemState>[];
+  final _removed = <ImportItemState>{};
+  Timer? _undoTimer;
+  static const undoWindow = Duration(seconds: 5);
+  List<ImportItemState> get items => _removed.isEmpty
+      ? _items
+      : _items.where((item) => !_removed.contains(item)).toList();
+  int get pendingCount => items.length - succeededCount;
+  int get removedCount => _removed.length;
+  String? get removedName =>
+      _removed.length == 1 ? _removed.single.candidate.name : null;
+  bool _removalFailed = false;
+  bool get removalFailed => _removalFailed;
   ImportPhase phase = ImportPhase.idle;
   TxtEncodingPreview? encodingPreview;
   int copiedBytes = 0;
@@ -164,47 +178,106 @@ class ImportController extends ChangeNotifier {
     _emit();
   }
 
+  void removePending(ImportItemState item) {
+    if (_closed ||
+        busy ||
+        _maintenanceBlocked ||
+        !panelOpen ||
+        pendingCount < 2 ||
+        item.phase == ImportItemPhase.succeeded ||
+        !items.contains(item)) {
+      return;
+    }
+    _removed.add(item);
+    if (removalFailed) _problem = null;
+    _removalFailed = false;
+    _undoTimer?.cancel();
+    _undoTimer = Timer(undoWindow, _expireRemovals);
+    _syncPhase();
+    _emit();
+  }
+
+  void undoRemoval() {
+    if (_closed || busy || _maintenanceBlocked || _removed.isEmpty) return;
+    _undoTimer?.cancel();
+    _removed.clear();
+    _syncPhase();
+    _emit();
+  }
+
+  void _expireRemovals() {
+    if (_closed || _removed.isEmpty) return;
+    // An independent receive or local maintenance owns the current operation.
+    // Its next refresh will finish the deferred cleanup.
+    if (busy || _maintenanceBlocked) return;
+    unawaited(_release(_removed.toList(), keepPanel: true));
+  }
+
   /// Explicitly releases this batch's remaining inbox copies, never stored books.
   Future<void> discard({Set<String>? receiptIds}) async {
     if (_closed || busy || _maintenanceBlocked) return;
-    final snapshot = items
+    final snapshot = _items
         .where(
           (item) =>
-              receiptIds == null || receiptIds.contains(item.candidate.id),
+              _removed.contains(item) ||
+              receiptIds == null ||
+              receiptIds.contains(item.candidate.id),
         )
         .toList();
+    await _release(snapshot, keepPanel: false);
+  }
+
+  Future<void> _release(
+    List<ImportItemState> snapshot, {
+    required bool keepPanel,
+  }) async {
+    _undoTimer?.cancel();
     _discarding = true;
     _refreshEpoch++;
-    _problem = null;
+    if (!keepPanel) _problem = null;
     _emit();
-    final operation = _operation = _discard(snapshot);
+    final operation = _operation = _discard(snapshot, keepPanel: keepPanel);
     await operation;
     if (identical(_operation, operation)) _operation = null;
   }
 
-  Future<void> _discard(List<ImportItemState> snapshot) async {
+  Future<bool> _acknowledge(List<ImportItemState> snapshot) async {
     try {
       for (final item in snapshot) {
         await source.acknowledge(item.candidate.id);
-        items.remove(item);
+        _items.remove(item);
       }
-      copiedBytes = 0;
-      encodingPreview = null;
-      panelOpen = false;
-      snoozed = false;
-      _problem = null;
-      _syncPhase();
+      _removalFailed = false;
+      return true;
     } catch (_) {
-      // Keep every unconfirmed receipt visible so cancellation can be retried.
+      // Only the unacknowledged rows return, in their original order.
+      _removalFailed = _removed.isNotEmpty;
       _problem = ImportProblem.storage;
       phase = ImportPhase.failed;
       panelOpen = true;
       snoozed = false;
+      return false;
     } finally {
-      _discarding = false;
-      _emit();
-      await refresh();
+      _removed.clear();
     }
+  }
+
+  Future<void> _discard(
+    List<ImportItemState> snapshot, {
+    required bool keepPanel,
+  }) async {
+    if (await _acknowledge(snapshot)) {
+      if (!keepPanel) {
+        copiedBytes = 0;
+        encodingPreview = null;
+        panelOpen = false;
+        snoozed = false;
+      }
+      _syncPhase();
+    }
+    _discarding = false;
+    _emit();
+    await refresh();
   }
 
   void confirmEncoding(TxtEncoding value) {
@@ -250,6 +323,8 @@ class ImportController extends ChangeNotifier {
             phase = ImportPhase.receiving;
             snoozed = false;
           }
+          // A picker has no visible panel until a real copy starts.
+          if (!_externalCopy) panelOpen = true;
           copiedBytes = bytes;
           _emit();
         } else {
@@ -278,6 +353,10 @@ class ImportController extends ChangeNotifier {
     if (_closed) return;
     _needsRefresh = true;
     if (busy || _refreshing || _maintenanceBlocked) return;
+    if (_removed.isNotEmpty && _undoTimer?.isActive == false) {
+      _expireRemovals();
+      return;
+    }
     _needsRefresh = false;
     _refreshing = true;
     final epoch = _refreshEpoch;
@@ -287,35 +366,7 @@ class ImportController extends ChangeNotifier {
         _needsRefresh = true;
         return;
       }
-      var added = false;
-      final known = {for (final item in items) item.candidate.id};
-      for (final value in pending) {
-        if (known.contains(value.id)) continue;
-        items.add(
-          ImportItemState(
-            candidate: value,
-            phase: value.error == null
-                ? ImportItemPhase.ready
-                : ImportItemPhase.failed,
-            problem: value.error,
-          ),
-        );
-        added = true;
-      }
-      if (added) {
-        // Keep only the current interaction, not an unbounded success history.
-        // A committed item with a failed ack remains distinct until finish.
-        final pendingIds = pending.map((value) => value.id).toSet();
-        items.removeWhere(
-          (item) =>
-              item.phase == ImportItemPhase.succeeded &&
-              !pendingIds.contains(item.candidate.id),
-        );
-        _problem = null;
-        snoozed = false;
-        _syncPhase();
-        _emit();
-      }
+      if (_mergePending(pending)) _emit();
     } catch (error) {
       if (!_closed && epoch == _refreshEpoch) {
         _problem = error is ImportSourceException
@@ -340,6 +391,38 @@ class ImportController extends ChangeNotifier {
     }
   }
 
+  bool _mergePending(List<ImportCandidate> pending) {
+    var added = false;
+    final known = {for (final item in _items) item.candidate.id};
+    for (final value in pending) {
+      if (known.contains(value.id)) continue;
+      _items.add(
+        ImportItemState(
+          candidate: value,
+          phase: value.error == null
+              ? ImportItemPhase.ready
+              : ImportItemPhase.failed,
+          problem: value.error,
+        ),
+      );
+      added = true;
+    }
+    if (added) {
+      // Keep only the current interaction, not an unbounded success history.
+      // A committed item with a failed ack remains distinct until finish.
+      final pendingIds = pending.map((value) => value.id).toSet();
+      _items.removeWhere(
+        (item) =>
+            item.phase == ImportItemPhase.succeeded &&
+            !pendingIds.contains(item.candidate.id),
+      );
+      if (!removalFailed) _problem = null;
+      snoozed = false;
+      _syncPhase();
+    }
+    return added;
+  }
+
   /// Derives the batch phase from the focus item. Callers never run this in
   /// [ImportPhase.receiving]; the batch run calls it to leave importing.
   void _syncPhase() {
@@ -351,19 +434,29 @@ class ImportController extends ChangeNotifier {
     };
   }
 
+  /// App entry points resume staged work before asking for new files.
+  Future<void> beginImport() async {
+    if (_closed || busy || _maintenanceBlocked) return;
+    if (pendingCount > 0) {
+      open();
+    } else {
+      await pick();
+    }
+  }
+
   Future<void> pick() async {
-    if (busy || _awaiting() || _closed || _maintenanceBlocked) return;
-    open();
+    if (busy || pendingCount > 0 || _closed || _maintenanceBlocked) return;
+    _refreshEpoch++;
+    _items.clear();
+    snoozed = true;
     phase = ImportPhase.receiving;
     _problem = null;
     copiedBytes = 0;
     _emit();
-    _operation = _pick();
-    await _operation;
+    final operation = _operation = _pick();
+    await operation;
+    if (identical(_operation, operation)) _operation = null;
   }
-
-  bool _awaiting() =>
-      items.any((item) => item.phase != ImportItemPhase.succeeded);
 
   Future<void> _pick() async {
     try {
@@ -374,9 +467,27 @@ class ImportController extends ChangeNotifier {
       _problem = ImportProblem.unreadable;
     }
     if (_closed) return;
-    phase = _problem == null ? ImportPhase.idle : ImportPhase.failed;
+    // All platforms can return normally for a cancelled selection. Inspect
+    // durable receipts before showing a panel, including after a busy picker.
+    try {
+      final pending = await source.pending();
+      if (_closed) return;
+      _mergePending(pending);
+    } catch (error) {
+      _problem ??= error is ImportSourceException
+          ? error.problem
+          : ImportProblem.unreadable;
+    }
+    if (_closed) return;
+    if (_problem != null) {
+      phase = ImportPhase.failed;
+    } else {
+      _syncPhase();
+    }
+    panelOpen = pendingCount > 0 || _problem != null;
+    snoozed = !panelOpen;
     _emit();
-    await refresh();
+    if (_needsRefresh) await refresh();
   }
 
   Future<void> submit() async {
@@ -384,6 +495,8 @@ class ImportController extends ChangeNotifier {
     if (busy || _closed || view == null || _maintenanceBlocked) return;
     if (view.phase == ImportItemPhase.succeeded) return;
     _problem = null;
+    _removalFailed = false;
+    _undoTimer?.cancel();
     final confirmed = List<ImportItemState>.unmodifiable(items);
     final cancellation = _cancellation = CancellationSource();
     _running = true;
@@ -406,6 +519,9 @@ class ImportController extends ChangeNotifier {
     List<ImportItemState> confirmed,
     CancellationSource cancellation,
   ) async {
+    // The confirmation snapshot excludes removed files. Do not import a
+    // different selection if committing those removals fails.
+    if (_removed.isNotEmpty && !await _acknowledge(_removed.toList())) return;
     for (final item in confirmed) {
       if (item.phase == ImportItemPhase.succeeded) continue;
       if (cancellation.token.isCancelled) break;
@@ -666,7 +782,9 @@ class ImportController extends ChangeNotifier {
       } catch (_) {}
     }
     await _operation;
-    if (phase == ImportPhase.succeeded) return;
+    // A late stop must not hide a committed result or a removal failure
+    // that restored files outside the user's confirmed selection.
+    if (phase == ImportPhase.succeeded || removalFailed) return;
     // Stopping keeps committed successes and leaves every unacknowledged
     // receipt durable; discarding pending files is a separate explicit action.
     phase = ImportPhase.idle;
@@ -679,7 +797,7 @@ class ImportController extends ChangeNotifier {
   Future<void> finish() async {
     if (busy) return;
     _refreshEpoch++;
-    items.clear();
+    _items.clear();
     copiedBytes = 0;
     _problem = null;
     _syncPhase();
@@ -688,7 +806,14 @@ class ImportController extends ChangeNotifier {
     await refresh();
   }
 
+  @override
+  void dispose() {
+    _undoTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> shutdown() async {
+    _undoTimer?.cancel();
     _closed = true;
     _cancellation?.cancel();
     _encodingChoice?.completeError(

@@ -3236,6 +3236,78 @@ abstract class AppLocalizations {
   /// **'Image saving is currently unavailable. Please try again.'**
   String get imageExportUnavailable;
 
+  /// No description provided for @importRemoveFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} from import'**
+  String importRemoveFile(String name);
+
+  /// No description provided for @importRemovedFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed “{name}”'**
+  String importRemovedFile(String name);
+
+  /// No description provided for @importRemovedFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed {count} files'**
+  String importRemovedFiles(int count);
+
+  /// No description provided for @importRemovalFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Some files could not be removed. Review the restored files and try again.'**
+  String get importRemovalFailed;
+
+  /// No description provided for @importFailedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file failed to import} other{{count} files failed to import}}'**
+  String importFailedCount(int count);
+
+  /// No description provided for @importPendingMixed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} pending · {failed} failed'**
+  String importPendingMixed(int count, int failed);
+
+  /// No description provided for @importReceiveStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped receiving files'**
+  String get importReceiveStopped;
+
+  /// No description provided for @importStoppedSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Import stopped. Pending files were kept.'**
+  String get importStoppedSaved;
+
+  /// No description provided for @importStopAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 book imported} other{{count} books imported}}'**
+  String importStopAdded(int count);
+
+  /// No description provided for @importStopRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file pending} other{{count} files pending}}'**
+  String importStopRemaining(int count);
+
+  /// No description provided for @importTxtTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'TXT files must be 16 MiB or smaller. Split the book and select the files again.'**
+  String get importTxtTooLarge;
+
+  /// No description provided for @importEpubTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'EPUB files must be 64 MiB or smaller. Choose a smaller file.'**
+  String get importEpubTooLarge;
+
   /// No description provided for @importPendingCount.
   ///
   /// In en, this message translates to:

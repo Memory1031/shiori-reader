@@ -286,6 +286,8 @@ class _ReadingHomeState extends State<ReadingHome> {
               selectionResetSignal: _navigation,
               onRead: _continue,
               onImport: widget.onImport!,
+              pendingImports: widget.importController?.pendingCount ?? 0,
+              failedImports: widget.importController?.failedCount ?? 0,
               covers: _localCovers,
               progressOf: library.progressFor,
               onDetails: (key) => _routes.open(context, NovelDestination(key)),
