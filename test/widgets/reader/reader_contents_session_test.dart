@@ -25,6 +25,7 @@ import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/shared/widgets/book_list_tile.dart';
 import 'package:shiori/shared/widgets/catalog_browsing.dart';
+import 'package:shiori/shared/widgets/shiori_segmented_control.dart';
 
 import 'link_return_test.dart' as local;
 import 'logical_progress_test.dart' as logical;
@@ -199,8 +200,8 @@ Future<void> layer(WidgetTester tester, ReaderContentsKind kind) async {
   );
   final index = panel.layers.indexWhere((l) => l.kind == kind);
   tester
-      .widget<SegmentedButton<int>>(find.byType(SegmentedButton<int>))
-      .onSelectionChanged!({index});
+      .widget<ShioriSegmentedControl>(find.byType(ShioriSegmentedControl))
+      .onChanged!(index);
   await tester.pumpAndSettle();
 }
 
@@ -559,9 +560,13 @@ void main() {
       expect(session.selected, isNull);
 
       // Switching between layers with/without refresh action never shifts layout.
-      final segmentedBefore = tester.getRect(find.byType(SegmentedButton<int>));
+      final segmentedBefore = tester.getRect(
+        find.byType(ShioriSegmentedControl),
+      );
       await layer(tester, ReaderContentsKind.article);
-      final segmentedAfter = tester.getRect(find.byType(SegmentedButton<int>));
+      final segmentedAfter = tester.getRect(
+        find.byType(ShioriSegmentedControl),
+      );
       expect(segmentedAfter.top, closeTo(segmentedBefore.top, .01));
       expect(segmentedAfter.height, closeTo(segmentedBefore.height, .01));
 
@@ -685,6 +690,55 @@ void main() {
       );
     }
   }
+
+  final locate = find.byKey(const ValueKey('reader-contents-locate'));
+  testWidgets(
+    'locating the current section only moves the active contents list and unfolds its volume',
+    (tester) async {
+      final reader = OnlineReader();
+      await reader.mount(tester, size: const Size(390, 844));
+      final source = view(tester);
+      final original = source.viewportController!.capture();
+      await open(tester);
+      expect(locate, findsNothing);
+      await browse(tester, 1700);
+      expect(locate.hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Volumes'));
+      await tester.pumpAndSettle();
+      expect(locate, findsNothing);
+      await browse(tester, -100);
+      await tester.tap(find.byKey(const ValueKey(('volume', '2'))));
+      await tester.pumpAndSettle();
+      final session = source.contentsSession!;
+      expect(session.online.collapsed, contains('2'));
+      await tester.tap(locate);
+      await tester.pumpAndSettle();
+      expect(session.online.collapsed, isEmpty);
+      expect(find.byKey(ValueKey(key(1000))).hitTestable(), findsOneWidget);
+      expect(locate, findsNothing);
+      await tester.tap(find.text('In-volume contents'));
+      await tester.pumpAndSettle();
+      expect(locate.hitTestable(), findsOneWidget);
+      await tester.tap(locate);
+      await tester.pumpAndSettle();
+      expect(locate, findsNothing);
+      expect(
+        find
+            .descendant(
+              of: list(),
+              matching: find.text('Section 0 合成标题 Long heading'),
+            )
+            .hitTestable(),
+        findsOneWidget,
+      );
+      expect(source.viewportController!.capture(), original);
+      expect(view(tester).content.key, key(1000));
+      await close(tester);
+      await open(tester);
+      expect(locate, findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets(
     'volume folds survive reopening and reset for a new reading chapter',
@@ -944,6 +998,12 @@ void main() {
       await close(tester);
       await open(tester);
       expect(position(tester).pixels, closeTo(offset, .01));
+      final original = view(tester).viewportController!.capture();
+      await tester.tap(locate);
+      await tester.pumpAndSettle();
+      expect(locate, findsNothing);
+      expect(position(tester).pixels, 0);
+      expect(view(tester).viewportController!.capture(), original);
       await close(tester);
       view(tester).actions.nextChapter!();
       await tester.pumpAndSettle();

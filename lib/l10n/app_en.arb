@@ -19,6 +19,7 @@
   "localNavigationContents": "Contents",
   "localNavigationPreface": "Preface",
   "localNavigationDedication": "Dedication",
+  "readerLocateChapter": "Locate current chapter",
   "articleContents": "In-volume contents",
   "articleContentsEmpty": "No in-volume contents. Use the volume list instead.",
   "volumesTitle": "Volumes",

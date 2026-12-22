@@ -466,7 +466,10 @@ void main() {
               .toList();
           expect(selected, hasLength(title == null ? 0 : 1));
           expect(
-            find.byIcon(Icons.bookmark),
+            find.descendant(
+              of: find.byType(LocalNavigationView),
+              matching: find.byIcon(Icons.menu_book_rounded),
+            ),
             title == null ? findsNothing : findsOneWidget,
           );
           if (title != null) {

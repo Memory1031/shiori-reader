@@ -314,7 +314,7 @@ void main() {
         LocalNavigationEntry(title: 'A', chapterKey: chapter(30)),
       ]);
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.bookmark), findsNothing);
+      expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
       order.value = [chapter(30), chapter(20), chapter(10)];
       await tester.pumpAndSettle();
       expect(find.text('A').hitTestable(), findsOneWidget);
@@ -329,7 +329,7 @@ void main() {
             .selected,
         isTrue,
       );
-      expect(find.byIcon(Icons.bookmark), findsOneWidget);
+      expect(find.byIcon(Icons.menu_book_rounded), findsOneWidget);
     },
   );
 

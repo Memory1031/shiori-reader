@@ -50,6 +50,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localNavigationDedication => 'Dedication';
 
   @override
+  String get readerLocateChapter => 'Locate current chapter';
+
+  @override
   String get articleContents => 'In-volume contents';
 
   @override

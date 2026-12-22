@@ -10,8 +10,10 @@ class ShioriSegmentedControl extends StatelessWidget {
     required this.labels,
     required this.selectedIndex,
     required this.onChanged,
+    this.textStyle,
   });
 
+  final TextStyle? textStyle;
   final List<String> labels;
   final int selectedIndex;
   final ValueChanged<int>? onChanged;
@@ -86,11 +88,12 @@ class ShioriSegmentedControl extends StatelessWidget {
                           foregroundColor: i == selectedIndex
                               ? colors.onSurface
                               : colors.onSurfaceVariant,
-                          textStyle: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: i == selectedIndex
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                          ),
+                          textStyle: (textStyle ?? theme.textTheme.labelMedium)
+                              ?.copyWith(
+                                fontWeight: i == selectedIndex
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
                           shape: RoundedRectangleBorder(borderRadius: radius),
                         ),
                         child: Text(labels[i], textAlign: TextAlign.center),

@@ -100,6 +100,13 @@ Object catalogBrowsingLayout(BuildContext context, Size size) => (
         );
 }
 
+/// Sent to the reader header only when the current row leaves or re-enters
+/// the viewport. A hidden (folded) chapter can also offer a locate action.
+class CatalogLocationNotification extends Notification {
+  const CatalogLocationNotification(this.locate);
+  final VoidCallback? locate;
+}
+
 /// View-owned viewport. Each catalog chooses its own initial target, while
 /// attachment, lazy rows and post-layout browsing capture follow one lifecycle.
 mixin CatalogViewport<T extends StatefulWidget> on State<T> {
@@ -112,6 +119,48 @@ mixin CatalogViewport<T extends StatefulWidget> on State<T> {
   int _center = 0;
   bool _endAnchor = false;
   bool positioning = false;
+  final _trackedRow = GlobalKey();
+  VoidCallback? _locate;
+  bool _checkingVisibility = false;
+  bool _offscreen = false;
+
+  void _checkLocation() {
+    if (_checkingVisibility || (_locate == null && !_offscreen)) return;
+    _checkingVisibility = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkingVisibility = false;
+      if (!mounted || positioning || _scroll?.hasClients != true) return;
+      final row = _trackedRow.currentContext?.findRenderObject();
+      var visible = false;
+      if (row is RenderBox && row.attached && row.hasSize) {
+        final viewport = RenderAbstractViewport.of(row);
+        final top = row.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        visible =
+            top < _scroll!.position.viewportDimension &&
+            top + row.size.height > 0;
+      }
+      final offscreen = _locate != null && !visible;
+      if (offscreen == _offscreen) return;
+      _offscreen = offscreen;
+      CatalogLocationNotification(
+        offscreen ? _locateCurrent : null,
+      ).dispatch(context);
+    });
+  }
+
+  void _locateCurrent() {
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        _locate == null) {
+      return;
+    }
+    // Reuse the lazy initial positioning path; never scroll through the prefix.
+    setState(() {
+      ownedBrowsing?.position = null;
+      _locate!();
+      clearCatalogScroll();
+    });
+  }
 
   CatalogBrowsingState? get ownedBrowsing =>
       _session?.owns(_attachment) == true ? _session : null;
@@ -157,6 +206,7 @@ mixin CatalogViewport<T extends StatefulWidget> on State<T> {
     resetRows();
     scroll.addListener(() {
       if (positioning) return;
+      _checkLocation();
       onBrowse?.call();
       rememberCatalog();
     });
@@ -194,13 +244,24 @@ mixin CatalogViewport<T extends StatefulWidget> on State<T> {
     required int count,
     required IndexedWidgetBuilder row,
     EdgeInsets? padding,
+    int? currentIndex,
+    VoidCallback? onLocate,
   }) {
+    _locate = onLocate;
+    _checkLocation();
+    Widget item(BuildContext context, int index) {
+      final child = row(context, index);
+      return index == currentIndex
+          ? KeyedSubtree(key: _trackedRow, child: child)
+          : child;
+    }
+
     _center = center;
     _endAnchor = endAnchor;
     final after = SliverList(
       key: padding == null ? _after : null,
       delegate: SliverChildBuilderDelegate(
-        (context, i) => row(context, center + i),
+        (context, i) => item(context, center + i),
         childCount: count - center,
         semanticIndexOffset: center,
       ),
@@ -216,7 +277,7 @@ mixin CatalogViewport<T extends StatefulWidget> on State<T> {
           SliverList(
             key: _before,
             delegate: SliverChildBuilderDelegate(
-              (context, i) => row(context, center - i - 1),
+              (context, i) => item(context, center - i - 1),
               childCount: center,
               semanticIndexCallback: (_, i) => center - i - 1,
             ),

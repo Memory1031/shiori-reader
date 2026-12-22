@@ -6,7 +6,8 @@ import '../../domain/contracts/contracts.dart';
 import '../../domain/contracts/local_book_decoder.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
-import '../../shared/widgets/book_list_tile.dart';
+import '../../shared/widgets/reading_catalog_row.dart';
+import '../../shared/widgets/shiori_segmented_control.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/catalog_browsing.dart';
 import '../local_books/local_catalog.dart';
@@ -58,6 +59,14 @@ class ReaderContentsPanel extends StatefulWidget {
 }
 
 class _ReaderContentsPanelState extends State<ReaderContentsPanel> {
+  final _locator = ValueNotifier<VoidCallback?>(null);
+
+  @override
+  void dispose() {
+    _locator.dispose();
+    super.dispose();
+  }
+
   late int _layer =
       (widget.initialLayer ??
               (widget.session?.selected == null
@@ -89,8 +98,21 @@ class _ReaderContentsPanelState extends State<ReaderContentsPanel> {
                 Expanded(
                   child: Text(
                     widget.layers.length == 1 ? layer.label : l.catalogTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
+                ),
+                ValueListenableBuilder(
+                  valueListenable: _locator,
+                  builder: (context, locate, _) => locate == null
+                      ? const SizedBox.shrink()
+                      : IconButton(
+                          key: const ValueKey('reader-contents-locate'),
+                          tooltip: l.readerLocateChapter,
+                          onPressed: locate,
+                          icon: const Icon(Icons.my_location_rounded, size: 20),
+                        ),
                 ),
                 ?layer.action,
                 if (widget.closeButton)
@@ -113,23 +135,17 @@ class _ReaderContentsPanelState extends State<ReaderContentsPanel> {
               ShioriSpace.page,
               ShioriSpace.medium,
             ),
-            child: SegmentedButton<int>(
-              showSelectedIcon: false,
-              segments: [
-                for (final (index, item) in widget.layers.indexed)
-                  ButtonSegment(
-                    value: index,
-                    label: Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              selected: {_layer},
-              onSelectionChanged: (value) {
-                if (ModalRoute.of(context)?.isCurrent == false) return;
-                setState(() => _layer = value.single);
+            child: ShioriSegmentedControl(
+              labels: [for (final item in widget.layers) item.label],
+              textStyle: Theme.of(context).textTheme.bodyMedium,
+              selectedIndex: _layer,
+              onChanged: (index) {
+                if (_layer == index ||
+                    ModalRoute.of(context)?.isCurrent == false) {
+                  return;
+                }
+                _locator.value = null;
+                setState(() => _layer = index);
                 if (widget.session?.active == true) {
                   widget.session!.selected = widget.layers[_layer].kind;
                 }
@@ -142,8 +158,12 @@ class _ReaderContentsPanelState extends State<ReaderContentsPanel> {
           child: ClipRect(
             child: Material(
               type: MaterialType.transparency,
-              child: KeyedSubtree(
+              child: NotificationListener<CatalogLocationNotification>(
                 key: ValueKey(_layer),
+                onNotification: (event) {
+                  _locator.value = event.locate;
+                  return true;
+                },
                 child: layer.build(context, widget.onDone),
               ),
             ),
@@ -283,101 +303,17 @@ class _ArticleContentsListState extends State<_ArticleContentsList>
         Widget row(BuildContext context, int i) {
           final isSelected = i == selected;
           final entry = widget.entries[i];
-          final ordinalLabel = '${i + 1}'.padLeft(2, '0');
-          return BookListItem(
+          return readingCatalogRow(
             key: ValueKey(entry.position.blockKey),
-            minHeight: 0,
-            selected: isSelected,
+            title: entry.title,
+            ordinal: i + 1,
             showDivider: i < widget.entries.length - 1 && i + 1 != selected,
-            backgroundColor: Colors.transparent,
+            selected: isSelected,
             onTap: () {
               if (mounted && route?.isCurrent != false) {
                 widget.onSelect(entry.position);
               }
             },
-            child: Builder(
-              builder: (context) {
-                final theme = Theme.of(context);
-                final colors = theme.colorScheme;
-                final highlighted =
-                    BookListItem.activeOf(context) && !isSelected;
-                return Row(
-                  children: [
-                    ExcludeSemantics(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 28,
-                        ),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? colors.primary.withValues(alpha: .12)
-                                : colors.onSurface.withValues(alpha: .06),
-                            borderRadius: BorderRadius.circular(
-                              ShioriShape.cover,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: ShioriSpace.small - 2,
-                              vertical: ShioriSpace.tight,
-                            ),
-                            child: Center(
-                              widthFactor: 1,
-                              heightFactor: 1,
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  Opacity(
-                                    opacity: isSelected ? 0 : 1,
-                                    child: Text(
-                                      ordinalLabel,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                  ),
-                                  if (isSelected)
-                                    Icon(
-                                      Icons.bookmark,
-                                      size: 16,
-                                      color: colors.primary,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: ShioriSpace.medium),
-                    Expanded(
-                      child: Text(
-                        entry.title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          height: 1.5,
-                          color: highlighted ? colors.primary : null,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: ShioriSpace.small),
-                    ExcludeSemantics(
-                      child: Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
           );
         }
 
@@ -396,6 +332,8 @@ class _ArticleContentsListState extends State<_ArticleContentsList>
             center: _center,
             endAnchor: _center > 0,
             count: widget.entries.length,
+            currentIndex: selected,
+            onLocate: selected == null ? null : () => _located = false,
             row: row,
           ),
         );
@@ -486,6 +424,7 @@ ReaderContentsLayer volumeContentsLayer(
                   horizontal: ShioriSpace.medium,
                 ),
                 child: CatalogView(
+                  inReader: true,
                   catalog: loaded.value,
                   current: current,
                   browsing: browsing,
@@ -522,6 +461,7 @@ ReaderContentsLayer localContentsLayer(
         onRetry: onRetry,
       ),
       Success(:final value) => LocalNavigationView(
+        inReader: true,
         entries: value,
         current: current,
         selectedEntry: selectedEntry,

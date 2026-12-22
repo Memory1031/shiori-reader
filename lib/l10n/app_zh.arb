@@ -19,6 +19,7 @@
   "localNavigationContents": "目录",
   "localNavigationPreface": "前言",
   "localNavigationDedication": "献辞",
+  "readerLocateChapter": "定位当前章节",
   "articleContents": "卷内目录",
   "articleContentsEmpty": "暂无卷内目录，可切换至分卷目录。",
   "volumesTitle": "分卷目录",

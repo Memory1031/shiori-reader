@@ -176,6 +176,12 @@ abstract class AppLocalizations {
   /// **'Dedication'**
   String get localNavigationDedication;
 
+  /// No description provided for @readerLocateChapter.
+  ///
+  /// In en, this message translates to:
+  /// **'Locate current chapter'**
+  String get readerLocateChapter;
+
   /// No description provided for @articleContents.
   ///
   /// In en, this message translates to:

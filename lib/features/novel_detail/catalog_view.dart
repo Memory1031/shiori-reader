@@ -6,6 +6,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import '../../shared/widgets/book_list_tile.dart';
+import '../../shared/widgets/reading_catalog_row.dart';
 import '../../shared/widgets/controller_scope.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/catalog_browsing.dart';
@@ -95,9 +96,11 @@ class CatalogView extends StatefulWidget {
     required this.onSelect,
     this.current,
     this.browsing,
+    this.inReader = false,
   });
   final Catalog catalog;
   final CatalogBrowsingState? browsing;
+  final bool inReader;
   final ChapterKey? current;
   final ValueChanged<ChapterKey> onSelect;
   @override
@@ -109,6 +112,7 @@ class _CatalogViewState extends State<CatalogView>
   final _collapsed = <String>{};
   ChapterKey? _selected;
   bool _endAnchor = false;
+  bool _locating = false;
   Object? _origin;
   Object _identity(Object row) =>
       row is Volume ? row.groupId : (row as Chapter).key;
@@ -148,10 +152,15 @@ class _CatalogViewState extends State<CatalogView>
       return EmptyView(message: strings.catalogEmpty);
     }
     final rows = <Object>[];
+    Volume? foldedCurrent;
     for (final volume in widget.catalog.volumes) {
       if (!volume.isSynthetic) rows.add(volume);
       if (volume.isSynthetic || !_collapsed.contains(volume.groupId)) {
         rows.addAll(volume.chapters);
+      } else if (widget.inReader &&
+          widget.current != null &&
+          volume.chapters.any((chapter) => chapter.key == widget.current)) {
+        foldedCurrent = volume;
       }
     }
     Widget buildRow(BuildContext context, int index) {
@@ -178,8 +187,8 @@ class _CatalogViewState extends State<CatalogView>
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: ShioriSpace.medium,
               ),
-              minTileHeight: 44,
-              dense: true,
+              minTileHeight: widget.inReader ? kMinInteractiveDimension : 44,
+              dense: !widget.inReader,
               leading: Container(
                 width: 3,
                 height: 18,
@@ -221,6 +230,21 @@ class _CatalogViewState extends State<CatalogView>
       final activeKey = _selected ?? widget.current;
       final selected = chapter.key == activeKey;
       final nextRow = index + 1 < rows.length ? rows[index + 1] : null;
+      void select() {
+        setState(() => _selected = chapter.key);
+        widget.onSelect(chapter.key);
+      }
+
+      if (widget.inReader) {
+        return readingCatalogRow(
+          key: ValueKey(chapter.key),
+          title: chapter.title,
+          ordinal: chapter.ordinal + 1,
+          showDivider: nextRow is Chapter && nextRow.key != activeKey,
+          selected: selected,
+          onTap: select,
+        );
+      }
       final isVolumeEnd = nextRow == null || nextRow is Volume;
       final nextSelected = nextRow is Chapter && nextRow.key == activeKey;
       final ordinalLabel = '${chapter.ordinal + 1}'.padLeft(2, '0');
@@ -232,10 +256,7 @@ class _CatalogViewState extends State<CatalogView>
           selected: selected,
           showDivider: !isVolumeEnd && !nextSelected,
           backgroundColor: Colors.transparent,
-          onTap: () {
-            setState(() => _selected = chapter.key);
-            widget.onSelect(chapter.key);
-          },
+          onTap: select,
           child: Builder(
             builder: (context) {
               final theme = Theme.of(context);
@@ -317,7 +338,10 @@ class _CatalogViewState extends State<CatalogView>
     final match = widget.current == null
         ? -1
         : rows.indexWhere((row) => row is Chapter && row.key == widget.current);
-    var anchor = match < 0 ? 0 : match;
+    final folded = foldedCurrent;
+    var anchor = folded == null
+        ? (match < 0 ? 0 : match)
+        : rows.indexOf(folded);
     var reset = changed || catalogScroll == null;
     if (!reset && browsing != null) {
       final old = rows.indexWhere((row) => _identity(row) == _origin);
@@ -339,10 +363,14 @@ class _CatalogViewState extends State<CatalogView>
       _endAnchor = restored != null && anchor > 0;
       useCatalogScroll(
         ScrollController(
-          initialScrollOffset: restored?.offset ?? 0,
+          // A manual locate leaves context above the active chapter.
+          initialScrollOffset:
+              restored?.offset ??
+              (_locating && anchor > 0 ? -bounds.maxHeight / 3 : 0),
           keepScrollOffset: browsing == null,
         ),
       );
+      _locating = false;
     }
     return catalogViewport(
       key: ValueKey((
@@ -351,7 +379,18 @@ class _CatalogViewState extends State<CatalogView>
         browsing,
         browsing?.revision,
         browsing == null ? null : _origin,
+        widget.inReader ? catalogScroll : null,
       )),
+      currentIndex: widget.inReader ? match : null,
+      onLocate: !widget.inReader || (match < 0 && folded == null)
+          ? null
+          : () {
+              _locating = true;
+              if (folded != null) {
+                _collapsed.remove(folded.groupId);
+                ownedBrowsing?.collapsed.remove(folded.groupId);
+              }
+            },
       center: anchor,
       endAnchor: _endAnchor,
       count: rows.length,

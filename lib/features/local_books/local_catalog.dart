@@ -10,6 +10,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/local_navigation_title.dart';
 import '../../shared/widgets/book_list_tile.dart';
+import '../../shared/widgets/reading_catalog_row.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/catalog_browsing.dart';
 
@@ -90,6 +91,7 @@ class LocalNavigationView extends StatefulWidget {
     this.readingOrder = const [],
     this.selectedEntry,
     this.browsing,
+    this.inReader = false,
   });
   final List<LocalNavigationEntry> entries;
   final ValueChanged<LocalNavigationEntry> onSelect;
@@ -97,6 +99,7 @@ class LocalNavigationView extends StatefulWidget {
   final List<ChapterKey> readingOrder;
   final LocalNavigationEntry? selectedEntry;
   final CatalogBrowsingState? browsing;
+  final bool inReader;
   @override
   State<LocalNavigationView> createState() => _LocalNavigationViewState();
 }
@@ -164,7 +167,7 @@ class _LocalNavigationViewState extends State<LocalNavigationView>
           index < rows.length - 1 && !nextIsTopParent && !nextIsSelected;
       final title = localNavigationTitle(entry, AppLocalizations.of(context));
 
-      final item = BookListItem(
+      BookListItem standardItem() => BookListItem(
         key: ValueKey(('local-toc', index)),
         minHeight: 0,
         selected: isSelected,
@@ -316,6 +319,18 @@ class _LocalNavigationViewState extends State<LocalNavigationView>
           },
         ),
       );
+      final item = widget.inReader
+          ? readingCatalogRow(
+              key: ValueKey(('local-toc', index)),
+              title: title,
+              depth: depth,
+              parent: isParent,
+              showDivider: showDivider && !isParent,
+              ordinal: hasHierarchy ? null : index + 1,
+              selected: index == match,
+              onTap: () => widget.onSelect(entry),
+            )
+          : standardItem();
       final tile = index > 0 && depth == 0 && isParent
           ? Padding(
               padding: const EdgeInsets.only(top: ShioriSpace.small),
@@ -407,7 +422,16 @@ class _LocalNavigationViewState extends State<LocalNavigationView>
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
           child: catalogViewport(
-            key: ValueKey((target, anchor, browsing?.revision)),
+            currentIndex: widget.inReader ? match : null,
+            onLocate: widget.inReader && match >= 0
+                ? () => _positionTarget = null
+                : null,
+            key: ValueKey((
+              target,
+              anchor,
+              browsing?.revision,
+              widget.inReader ? catalogScroll : null,
+            )),
             // A positive end offset keeps scrollbar dragging near the last row.
             center: anchor,
             endAnchor: anchor > 0,

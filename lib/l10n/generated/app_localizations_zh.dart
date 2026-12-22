@@ -50,6 +50,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localNavigationDedication => '献辞';
 
   @override
+  String get readerLocateChapter => '定位当前章节';
+
+  @override
   String get articleContents => '卷内目录';
 
   @override
