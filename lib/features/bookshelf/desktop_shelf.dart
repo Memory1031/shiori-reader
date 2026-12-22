@@ -8,6 +8,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import 'book_selection_widgets.dart';
+import 'shelf_progress.dart';
 
 /// Columns and card width for the desktop shelf grid in [width].
 ///
@@ -36,6 +37,35 @@ import 'book_selection_widgets.dart';
 
 const minCard = 132.0, maxCard = 168.0, gap = 20.0, rowGap = 24.0;
 const maxDensityScale = 1.3;
+
+/// Use the inset list frame, not the window (which includes the rail/sidebar).
+/// Let larger titles claim more width before allowing the second column.
+int desktopShelfListColumns(double width, TextScaler scaler) =>
+    width >= 960 * math.max(1.0, scaler.scale(15) / 15) ? 2 : 1;
+
+/// Only the two visible neighbours share a height. This lets a wrapped title
+/// grow the pair without fixing the height of every other row in the shelf.
+class DesktopBookPair extends StatelessWidget {
+  const DesktopBookPair({super.key, required this.first, this.second});
+
+  final Widget first;
+  final Widget? second;
+
+  @override
+  Widget build(BuildContext context) => Table(
+    columnWidths: const {1: FixedColumnWidth(ShioriSpace.section)},
+    defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
+    children: [
+      TableRow(
+        children: [
+          first,
+          const SizedBox.shrink(),
+          second ?? const SizedBox.shrink(),
+        ],
+      ),
+    ],
+  );
+}
 
 /// The shelf frame's inset from the workspace edge for a window [width].
 double desktopShelfGutter(double width) => ShioriLayout.gutter(width);
@@ -136,9 +166,7 @@ class DesktopShelfToolbar extends StatelessWidget {
   }
 }
 
-/// A desktop shelf list row: title and author, then source and progress
-/// columns while they fit, moving below the text once space or text size
-/// runs out. Rows grow rather than clip.
+/// Keep the book's details together beside its cover, even on wide screens.
 class DesktopBookRow extends StatefulWidget {
   const DesktopBookRow({
     super.key,
@@ -159,7 +187,7 @@ class DesktopBookRow extends StatefulWidget {
   final String title;
   final String? subtitle, sourceLabel, progressLabel;
 
-  /// Fraction read, drawn as a bar under [progressLabel] when known.
+  /// Fraction read, drawn as a bar beside [progressLabel] when known.
   final double? progress;
   final VoidCallback onTap;
 
@@ -171,14 +199,8 @@ class DesktopBookRow extends StatefulWidget {
   final bool? selected;
   final bool showDivider;
 
-  static const minHeight = 88.0;
-  static const coverWidth = 40.0;
-  static const minTitle = 240.0;
-  static const sourceColumn = 72.0;
-  static const progressColumn = 180.0, narrowProgressColumn = 120.0;
-
-  /// Content narrower than this uses [narrowProgressColumn].
-  static const wideContent = 900.0;
+  static const minHeight = 100.0;
+  static const coverWidth = 48.0;
   static const maxProgressBar = 160.0;
 
   @override
@@ -209,21 +231,8 @@ class _DesktopBookRowState extends State<DesktopBookRow> {
     _open(box.localToGlobal(Offset.zero) & box.size, keyboard: keyboard);
   }
 
-  Widget? _bar(double? width) => widget.progress == null
-      ? null
-      : SizedBox(
-          width: width,
-          child: ShelfProgressBar(value: widget.progress!),
-        );
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final secondary = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    final largeText =
-        MediaQuery.textScalerOf(context).scale(14) > 14 * maxDensityScale;
     final more = widget.selected != null
         ? BookSelectionCheck(selected: widget.selected!)
         : SizedBox(
@@ -235,21 +244,6 @@ class _DesktopBookRowState extends State<DesktopBookRow> {
               icon: Icon(Icons.more_horiz, size: 20, key: _more),
             ),
           );
-    final tag = widget.sourceLabel == null
-        ? null
-        : ShelfFormatTag(label: widget.sourceLabel!);
-    final label = widget.progressLabel;
-    final cover = SizedBox(
-      width: DesktopBookRow.coverWidth,
-      height: DesktopBookRow.coverWidth / ShioriShape.coverRatio,
-      child: widget.cover,
-    );
-    final text = _RowText(
-      title: widget.title,
-      subtitle: widget.subtitle,
-      secondary: secondary,
-    );
-
     return DesktopMenuShortcuts(
       onMenu: () => _openAtMore(keyboard: true),
       child: BookListItem(
@@ -265,116 +259,38 @@ class _DesktopBookRowState extends State<DesktopBookRow> {
         onSecondaryTapUp: widget.selected != null
             ? null
             : (details) => _open(details.globalPosition & Size.zero),
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            final progressWidth = bounds.maxWidth < DesktopBookRow.wideContent
-                ? DesktopBookRow.narrowProgressColumn
-                : DesktopBookRow.progressColumn;
-            final fixed =
-                DesktopBookRow.coverWidth +
-                ShioriSpace.item * 3 +
-                DesktopBookRow.sourceColumn +
-                progressWidth +
-                ShioriSpace.small +
-                40;
-            if (!largeText &&
-                bounds.maxWidth - fixed >= DesktopBookRow.minTitle) {
-              return Row(
-                children: [
-                  cover,
-                  const SizedBox(width: ShioriSpace.item),
-                  Expanded(child: text),
-                  const SizedBox(width: ShioriSpace.item),
-                  SizedBox(
-                    width: DesktopBookRow.sourceColumn,
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      heightFactor: 1,
-                      child: tag,
-                    ),
-                  ),
-                  const SizedBox(width: ShioriSpace.item),
-                  SizedBox(
-                    width: progressWidth,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (label != null)
-                          Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: secondary,
-                          ),
-                        if (_bar(progressWidth) case final bar?) ...[
-                          const SizedBox(height: 6),
-                          bar,
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: ShioriSpace.small),
-                  more,
-                ],
-              );
-            }
-            final meta = <Widget>[
-              ?tag,
-              if (label != null) Text(label, style: secondary),
-            ];
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cover,
-                const SizedBox(width: ShioriSpace.item),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      text,
-                      if (meta.isNotEmpty) ...[
-                        const SizedBox(height: ShioriSpace.small),
-                        Wrap(
-                          spacing: ShioriSpace.small,
-                          runSpacing: ShioriSpace.tight,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: meta,
-                        ),
-                      ],
-                      if (_bar(null) case final bar?) ...[
-                        const SizedBox(height: 6),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: DesktopBookRow.maxProgressBar,
-                          ),
-                          child: bar,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: ShioriSpace.small),
-                more,
-              ],
-            );
-          },
+        child: Row(
+          children: [
+            SizedBox(
+              width: DesktopBookRow.coverWidth,
+              height: DesktopBookRow.coverWidth / ShioriShape.coverRatio,
+              child: widget.cover,
+            ),
+            const SizedBox(width: ShioriSpace.item),
+            Expanded(child: Builder(builder: _details)),
+            const SizedBox(width: ShioriSpace.small),
+            more,
+          ],
         ),
       ),
     );
   }
-}
 
-class _RowText extends StatelessWidget {
-  const _RowText({required this.title, this.subtitle, this.secondary});
-  final String title;
-  final String? subtitle;
-  final TextStyle? secondary;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _details(BuildContext context) {
     final theme = Theme.of(context);
+    final metadata = [
+      if (widget.sourceLabel case final label?) ShelfFormatTag(label: label),
+      if (widget.progressLabel != null || widget.progress != null)
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: DesktopBookRow.maxProgressBar,
+          ),
+          child: ShelfProgress(
+            label: widget.progressLabel,
+            value: widget.progress,
+          ),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -387,39 +303,31 @@ class _RowText extends StatelessWidget {
                 ? theme.colorScheme.primary
                 : theme.colorScheme.onSurface,
           ),
-          child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+          child: Text(
+            widget.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-        if (subtitle case final subtitle?) ...[
+        if (widget.subtitle case final subtitle?) ...[
           const SizedBox(height: ShioriSpace.tight),
           Text(
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: secondary,
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+        if (metadata.isNotEmpty) ...[
+          const SizedBox(height: ShioriSpace.small),
+          Wrap(
+            spacing: ShioriSpace.medium,
+            runSpacing: ShioriSpace.tight,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: metadata,
           ),
         ],
       ],
-    );
-  }
-}
-
-/// Hairline book reading progress bar shared by mobile and desktop shelf lists.
-class ShelfProgressBar extends StatelessWidget {
-  const ShelfProgressBar({super.key, required this.value});
-  final double value;
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return ExcludeSemantics(
-      child: LinearProgressIndicator(
-        value: value,
-        minHeight: 3,
-        borderRadius: BorderRadius.circular(ShioriShape.indicator),
-        color: primary.withValues(alpha: .75),
-        backgroundColor: primary.withValues(alpha: .10),
-        stopIndicatorRadius: 0,
-      ),
     );
   }
 }

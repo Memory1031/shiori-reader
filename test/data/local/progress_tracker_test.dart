@@ -66,6 +66,7 @@ void main() {
                   as Success<ReadingProgress?>)
               .value!;
       expect(saved.position.blockFraction, .8);
+      expect(saved.chapterTitleSnapshot?.title, content.title);
       expect(saved.completed, isTrue);
       await db.close();
       await dir.delete(recursive: true);

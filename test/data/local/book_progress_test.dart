@@ -49,7 +49,7 @@ void main() {
                 count,
                 (i) => Chapter(
                   key: ChapterKey(novelKey: key, chapterId: '$i'),
-                  title: '$i',
+                  title: 'Chapter $i of $count',
                   ordinal: i,
                   volumeGroupId: 'v',
                 ),
@@ -63,6 +63,9 @@ void main() {
           snapshot: NovelSummary(key: key, title: 'Book'),
           chapterKey: old.flatChapters.last.key,
           chapterOrdinalSnapshot: 1,
+          chapterTitleSnapshot: scenario == 'legacy'
+              ? null
+              : (title: 'Chapter 1 of 2', generatedLabel: null),
           catalogRevision: old.revision,
           position: ReaderPosition(
             contentRevision: 'content',
@@ -253,6 +256,10 @@ void main() {
             (await repo.getProgress(key, cancellation: token)
                     as Success<ReadingProgress?>)
                 .value!;
+        expect(
+          updated.chapterTitleSnapshot?.title,
+          scenario == 'legacy' ? null : 'Chapter 1 of 3',
+        );
         expect(updated.position, progress.position);
         expect(updated.lastReadAt, progress.lastReadAt);
         expect(updated.bookProgress!.fraction, 2 / 3);
@@ -273,6 +280,7 @@ void main() {
               (await repo.getProgress(key, cancellation: token)
                       as Success<ReadingProgress?>)
                   .value!;
+          expect(updated.chapterTitleSnapshot?.title, 'Chapter 1 of 3');
           expect(updated.bookProgress!.fraction, 2 / 3);
           expect(updated.bookProgress!.terminal, BookTerminalState.reading);
         }

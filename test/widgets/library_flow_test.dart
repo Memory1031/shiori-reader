@@ -138,17 +138,18 @@ void main() {
                 .book,
             expected.snapshot,
           );
-          expect(
-            tester
-                .widget<LinearProgressIndicator>(
-                  find.descendant(
-                    of: resume,
-                    matching: find.byType(LinearProgressIndicator),
-                  ),
-                )
-                .value,
-            expected.bookProgress!.fraction,
+          final bars = find.descendant(
+            of: resume,
+            matching: find.byType(LinearProgressIndicator),
           );
+          if (expected.bookProgress!.terminal == BookTerminalState.reading) {
+            expect(
+              tester.widget<LinearProgressIndicator>(bars).value,
+              expected.bookProgress!.fraction,
+            );
+          } else {
+            expect(bars, findsNothing);
+          }
         }
 
         shows(a);
@@ -222,9 +223,7 @@ void main() {
           tester.widget<BookshelfView>(find.byType(BookshelfView)).controller,
           same(controller),
         );
-        await tester.tap(
-          find.descendant(of: resume, matching: find.text('Resume')),
-        );
+        await tester.tap(resume);
         await tester.pumpAndSettle();
         final reader = tester.widget<ReaderContentView>(
           find.byType(ReaderContentView),
@@ -369,7 +368,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Resume'));
+    await tester.tap(find.byType(ContinueReadingCard));
     await tester.pumpAndSettle();
     for (var cycle = 0; cycle < 2; cycle++) {
       expect(find.byType(ReaderContentView), findsOneWidget);

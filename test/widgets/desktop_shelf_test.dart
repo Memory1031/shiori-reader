@@ -61,6 +61,7 @@ ReadingProgress _progress(BookProgressSnapshot? book, {String? title}) {
       key: chapter.novelKey,
       title: title ?? 'A book in progress',
     ),
+    chapterTitleSnapshot: (title: 'Chapter three', generatedLabel: null),
     chapterKey: chapter,
     chapterOrdinalSnapshot: 0,
     catalogRevision: 'r',
@@ -211,20 +212,19 @@ void main() {
             greaterThanOrEqualTo(ContinueReadingRow.minHeight),
           );
           // Unknown progress is not shown as 0%; terminal states keep text.
-          expect(
-            find.text(
-              bookProgressLabel(l, book, descriptive: true) ??
-                  l.readerReadingProgress,
-            ),
-            findsOneWidget,
-          );
-          final bar = find.byType(LinearProgressIndicator);
+          expect(find.text('Chapter three'), findsOneWidget);
           if (book == null) {
+            expect(find.text('0%'), findsNothing);
+          } else {
+            expect(find.text(bookProgressLabel(l, book)!), findsOneWidget);
+          }
+          final bar = find.byType(LinearProgressIndicator);
+          if (book?.terminal != BookTerminalState.reading) {
             expect(bar, findsNothing);
           } else {
             expect(
               tester.widget<LinearProgressIndicator>(bar).value,
-              book.fraction,
+              book!.fraction,
             );
             expect(
               tester.getSize(bar).width,
@@ -232,7 +232,8 @@ void main() {
             );
           }
           // The whole row and the button each resume exactly once.
-          await tester.tap(find.text(l.detailContinue));
+          expect(find.text(l.detailContinue), findsOneWidget);
+          await tester.tap(find.text('Chapter three'));
           await tester.pumpAndSettle();
           expect(resumed, 1);
           await tester.tap(find.byWidgetPredicate((w) => w is FilledButton));
@@ -243,12 +244,13 @@ void main() {
     }
 
     // Rows whose text column would fit beside a 112 button but not beside
-    // the button as laid out: English text at 1.3 and above widens it,
+    // the button as laid out: the full English action widens it,
     // while the shorter Chinese label keeps 112 even at 2.
     for (final (width, scale, stackedEn, stackedZh) in [
       (330.0, 1.0, true, true),
       (400.0, 1.0, true, true),
-      (500.0, 1.0, false, false),
+      (500.0, 1.0, true, false),
+      (640.0, 1.0, false, false),
       (330.0, 1.3, true, true),
       (400.0, 1.3, true, true),
       (500.0, 1.3, true, false),
@@ -389,38 +391,40 @@ void main() {
 
     Rect rectOf(WidgetTester tester, Finder finder) => tester.getRect(finder);
 
-    testWidgets('lays source and progress out in columns when wide', (
-      tester,
-    ) async {
-      await pumpRow(tester);
-      final row = rectOf(tester, find.byType(DesktopBookRow));
-      expect(row.height, DesktopBookRow.minHeight);
-      final title = rectOf(tester, find.text('A book'));
-      final tag = rectOf(tester, find.byType(ShelfFormatTag));
-      final label = rectOf(tester, find.text('36% read'));
-      final bar = rectOf(tester, find.byType(LinearProgressIndicator));
-      expect(tag.left, greaterThan(title.left));
-      expect(label.left, greaterThan(tag.right));
-      expect(bar.width, DesktopBookRow.progressColumn);
-      expect(bar.left, label.left);
-      expect((tag.center.dy - title.center.dy).abs(), lessThan(20));
-    });
-
-    testWidgets('narrows the progress column before stacking', (tester) async {
-      await pumpRow(tester, width: 600);
-      final bar = rectOf(tester, find.byType(LinearProgressIndicator));
-      expect(bar.width, DesktopBookRow.narrowProgressColumn);
-      expect(
-        rectOf(tester, find.text('36% read')).left,
-        greaterThan(rectOf(tester, find.text('A book')).right),
-      );
-    });
+    for (final width in [600.0, 1200.0]) {
+      testWidgets('groups format and progress below the author at $width', (
+        tester,
+      ) async {
+        await pumpRow(tester, width: width);
+        final row = rectOf(tester, find.byType(DesktopBookRow));
+        expect(row.height, DesktopBookRow.minHeight);
+        final title = rectOf(tester, find.text('A book'));
+        final author = rectOf(tester, find.text('An author'));
+        final tag = rectOf(tester, find.byType(ShelfFormatTag));
+        final label = rectOf(tester, find.text('36%'));
+        final bar = rectOf(tester, find.byType(LinearProgressIndicator));
+        expect(author.left, title.left);
+        expect(tag.left, title.left);
+        expect(tag.top, greaterThan(author.bottom));
+        expect(bar.left, greaterThan(tag.right));
+        expect(bar.center.dy, closeTo(tag.center.dy, 1));
+        expect(bar.right, lessThan(label.left));
+        expect(
+          label.right - bar.left,
+          closeTo(DesktopBookRow.maxProgressBar, .01),
+        );
+        expect(
+          rectOf(tester, find.byIcon(Icons.more_horiz)).left,
+          greaterThan(row.center.dx),
+        );
+      });
+    }
 
     for (final (width, scale) in [(500.0, 1.0), (1200.0, 1.6), (360.0, 2.0)]) {
       testWidgets('stacks below the text at $width x$scale', (tester) async {
         await pumpRow(tester, width: width, scale: scale, title: 'Long ' * 40);
         final title = rectOf(tester, find.textContaining('Long'));
-        final label = rectOf(tester, find.text('36% read'));
+        final label = rectOf(tester, find.text('36%'));
         final bar = rectOf(tester, find.byType(LinearProgressIndicator));
         expect(label.top, greaterThan(title.bottom - 1));
         expect(bar.width, lessThanOrEqualTo(DesktopBookRow.maxProgressBar));

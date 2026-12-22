@@ -151,6 +151,9 @@ void main() {
             env.library,
             env.source.data.summary(FixtureScenario.longTitle),
             snapshot,
+            title: snapshot == null
+                ? null
+                : (title: 'Chapter 3', generatedLabel: null),
           );
           Widget app(Widget child) => MaterialApp(
             locale: Locale(language),
@@ -189,12 +192,12 @@ void main() {
             of: card,
             matching: find.byType(LinearProgressIndicator),
           );
-          if (snapshot == null) {
+          if (snapshot?.terminal != BookTerminalState.reading) {
             expect(bars, findsNothing);
           } else {
             expect(
               tester.widget<LinearProgressIndicator>(bars).value,
-              snapshot.fraction,
+              snapshot!.fraction,
             );
           }
           final strings = AppLocalizations.of(tester.element(card));
@@ -215,12 +218,19 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          final button = find.widgetWithText(
-            TextButton,
-            strings.homeContinueAction,
-          );
-          expect(button, findsOneWidget);
-          await tester.tap(button);
+          if (snapshot != null) {
+            expect(find.text('Chapter 3'), findsOneWidget);
+          } else {
+            expect(
+              find.textContaining(
+                language == 'zh' ? RegExp(r' 阅读$') : 'Last read',
+              ),
+              findsOneWidget,
+            );
+            expect(find.text('0%'), findsNothing);
+          }
+          expect(find.byType(TextButton), findsNothing);
+          await tester.tap(find.byIcon(Icons.chevron_right_rounded));
           await tester.pumpAndSettle();
           await tester.tap(find.text(progress.snapshot.title));
           await tester.pumpAndSettle();

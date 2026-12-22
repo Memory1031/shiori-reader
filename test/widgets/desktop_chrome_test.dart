@@ -236,7 +236,11 @@ void main() {
       await tester.tap(find.byTooltip(h.l.shelfList));
       await tester.pumpAndSettle();
       fixed();
-      expect(tester.getSize(find.byType(DesktopBookRow).first).width, 1200);
+      final books = find.byType(DesktopBookRow);
+      final first = tester.getRect(books.first);
+      final second = tester.getRect(books.at(1));
+      expect(first.top, second.top);
+      expect(second.right - first.left, 1200);
       position().jumpTo(300);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(h.l.shelfGrid));

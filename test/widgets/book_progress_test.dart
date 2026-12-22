@@ -15,8 +15,9 @@ import 'package:shiori/shared/widgets/book_cover.dart';
 Future<void> seed(
   FixtureLibraryRepository repo,
   NovelSummary summary,
-  BookProgressSnapshot? snapshot,
-) async {
+  BookProgressSnapshot? snapshot, {
+  ChapterTitleSnapshot? title,
+}) async {
   final token = CancellationSource().token;
   await repo.putBookshelf(
     BookshelfEntry(snapshot: summary, addedAt: DateTime.utc(2026)),
@@ -31,6 +32,7 @@ Future<void> seed(
       snapshot: summary,
       chapterKey: ChapterKey(novelKey: summary.key, chapterId: 'chapter'),
       chapterOrdinalSnapshot: 75,
+      chapterTitleSnapshot: title,
       catalogRevision: 'catalog',
       position: ReaderPosition(
         contentRevision: 'content',
@@ -323,7 +325,7 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.descendant(of: first, matching: find.text('阅读进度 63%')),
+            find.descendant(of: first, matching: find.text('63%')),
             findsOneWidget,
           );
           expect(
@@ -383,7 +385,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Reading progress 63%'), findsOneWidget);
+      expect(find.text('63%'), findsOneWidget);
       expect(find.textContaining('42%'), findsNothing);
       expect(env.source.controls.calls, isEmpty);
       final controller = LibraryController(env.library)..onStart();

@@ -356,11 +356,17 @@ abstract class AppLocalizations {
   /// **'Continue reading'**
   String get detailContinue;
 
-  /// No description provided for @homeContinueAction.
+  /// No description provided for @homeLastRead.
   ///
   /// In en, this message translates to:
-  /// **'Resume'**
-  String get homeContinueAction;
+  /// **'Last read {time}'**
+  String homeLastRead(String time);
+
+  /// No description provided for @homeYesterdayAt.
+  ///
+  /// In en, this message translates to:
+  /// **'yesterday at {time}'**
+  String homeYesterdayAt(String time);
 
   /// No description provided for @detailAddShelf.
   ///

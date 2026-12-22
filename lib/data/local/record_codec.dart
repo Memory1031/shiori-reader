@@ -27,8 +27,26 @@ class RecordCodec {
         ? null
         : MediaRef.fromJson(map['cover'] as Map<String, dynamic>),
   );
-  static String summary(NovelSummary value) =>
-      encode('summary', summaryJson(value));
+  // Only reading_progress adds chapter metadata to its offline summary.
+  static String summary(NovelSummary value, {ChapterTitleSnapshot? chapter}) =>
+      encode('summary', {
+        ...summaryJson(value),
+        if (chapter != null) 'chapterTitle': chapter.title,
+        if (chapter?.generatedLabel != null)
+          'chapterLabel': chapter!.generatedLabel!.name,
+      });
+
+  static ChapterTitleSnapshot? chapterTitleFrom(Map<String, dynamic> map) {
+    final title = map['chapterTitle'];
+    if (title is! String || title.trim().isEmpty) return null;
+    return (
+      title: title,
+      generatedLabel: LocalNavigationLabel.values
+          .where((label) => label.name == map['chapterLabel'])
+          .firstOrNull,
+    );
+  }
+
   static NovelSummary readSummary(String value) =>
       summaryFrom(decode('summary', value));
   static String detail(NovelDetail value) => encode('detail', {

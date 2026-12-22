@@ -24,6 +24,7 @@ class ReaderController extends ScopedController {
     this.cache,
     this.readMode = ReadMode.cacheFirst,
     this.onPosition,
+    this.resolveTitle,
     Set<ChapterKey>? attemptedUpgrades,
     this.initialBlockKey,
     this.initialBlockOffset,
@@ -76,6 +77,7 @@ class ReaderController extends ScopedController {
   final void Function(int)? onPosition;
   void Function()? _unpin;
   ProgressTracker? progress;
+  final ProgressTitleResolver? resolveTitle;
   BookProgressMetrics? bookMetrics;
   NovelStatus novelStatus = NovelStatus.unknown;
   ReadingProgress? _savedProgress;
@@ -305,6 +307,7 @@ class ReaderController extends ScopedController {
               bookMetrics?.revision ?? catalog.value.value.revision,
           metrics: bookMetrics,
           catalog: _catalogObservation,
+          resolveTitle: resolveTitle,
           previous: startAtBeginning || initialBlockKey != null
               ? null
               : _savedProgress,
@@ -336,6 +339,7 @@ class ReaderController extends ScopedController {
         catalogRevision: bookMetrics?.revision ?? previous.catalogRevision,
         metrics: bookMetrics,
         catalog: _catalogObservation,
+        resolveTitle: resolveTitle,
         previous: startAtBeginning || initialBlockKey != null ? null : previous,
         onStatus: _progressChanged,
       );

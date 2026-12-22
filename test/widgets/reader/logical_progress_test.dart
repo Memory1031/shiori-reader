@@ -539,6 +539,7 @@ void main() {
       }
       expect(find.byType(RawImage), findsOneWidget);
       final savedImage = await reader.saved(tester);
+      expect(savedImage.chapterTitleSnapshot?.title, 'First logical');
       expect(savedImage.chapterKey, reader.book.chapters[1].key);
       expect(
         savedImage.position.blockKey,
@@ -574,6 +575,7 @@ void main() {
         0,
       );
       final savedC = await reader.saved(tester);
+      expect(savedC.chapterTitleSnapshot?.title, 'Second logical');
       expect(savedC.chapterKey, reader.book.chapters[3].key);
       expect(
         savedC.bookProgress!.fraction,
@@ -688,6 +690,8 @@ void main() {
             .enabled,
         isFalse,
       );
+      final pending = await reader.saved(tester);
+      expect(pending.chapterTitleSnapshot, isNull);
       reader.repo.metadata!.complete();
       await decodeImages(tester);
       await tester.pumpAndSettle();
@@ -703,6 +707,10 @@ void main() {
         find.byType(ReaderProgressPanel),
       );
       expect(panel.enabled, isTrue);
+      final resolved = await reader.saved(tester);
+      expect(resolved.chapterTitleSnapshot?.title, 'First logical');
+      expect(resolved.position, pending.position);
+      expect(resolved.lastReadAt, pending.lastReadAt);
       expect(panel.chapterTitle, 'First logical');
       expect(panel.scopeLabel, isNull);
       expect(panel.chapterFraction, closeTo(4 / 13, 1e-12));
@@ -907,6 +915,9 @@ void main() {
       tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(0);
       await tester.pumpAndSettle();
       visibleSource(tester, a.blocks[2] as ParagraphBlock, 0);
+      final saved = await reader.saved(tester);
+      expect(saved.chapterKey, a.key);
+      expect(saved.chapterTitleSnapshot?.title, 'Within A');
       await closeOverlay(tester);
       if (find.byIcon(Icons.list).evaluate().isEmpty) {
         await tester.sendKeyEvent(LogicalKeyboardKey.f2);
@@ -959,6 +970,10 @@ void main() {
       expect(after.blockKey, before.blockKey);
       expect(ix.coordinate(a.key, after.chapterFraction), coordinate);
       visibleSource(tester, a.blocks[2] as ParagraphBlock, 0);
+      expect(
+        (await reader.saved(tester)).chapterTitleSnapshot,
+        saved.chapterTitleSnapshot,
+      );
     },
   );
 }

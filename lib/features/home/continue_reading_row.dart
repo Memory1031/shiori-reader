@@ -9,7 +9,7 @@ import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/widgets/book_cover.dart';
 import '../local_books/local_book_plate.dart';
-import '../reader/book_progress_label.dart';
+import 'continue_reading_info.dart';
 
 /// The desktop shelf's compact resume entry: one row as wide as the shelf
 /// frame, with its heading folded in. The whole row resumes on click; the
@@ -40,61 +40,18 @@ class ContinueReadingRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final strings = AppLocalizations.of(context);
-    final bookProgress = progress.bookProgress;
     final radius = BorderRadius.circular(ShioriShape.control);
-    final largeText = MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3;
-
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          strings.detailContinue,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: ShioriSpace.tight),
-        Text(
-          progress.snapshot.title,
-          maxLines: largeText ? 2 : 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleMedium,
-        ),
-        const SizedBox(height: ShioriSpace.small),
-        Text(
-          bookProgressLabel(strings, bookProgress, descriptive: true) ??
-              strings.readerReadingProgress,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
-        if (bookProgress != null) ...[
-          const SizedBox(height: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: progressWidth),
-            child: ExcludeSemantics(
-              child: LinearProgressIndicator(
-                value: bookProgress.fraction,
-                minHeight: 3,
-                borderRadius: BorderRadius.circular(ShioriShape.indicator),
-                color: colors.primary.withValues(alpha: .75),
-                backgroundColor: colors.primary.withValues(alpha: .10),
-                stopIndicatorRadius: 0,
-              ),
-            ),
-          ),
-        ],
-      ],
+    final text = ContinueReadingInfo(
+      progress: progress,
+      sideWidth: progressWidth,
     );
-    final button = FilledButton.tonalIcon(
+    final button = FilledButton.tonal(
       onPressed: onContinue,
       style: FilledButton.styleFrom(
         minimumSize: const Size(112, 40),
         padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.item),
       ),
-      icon: const Icon(Icons.play_arrow_rounded, size: 20),
-      label: Text(strings.homeContinueAction),
+      child: Text(strings.detailContinue, textAlign: TextAlign.center),
     );
 
     return Material(

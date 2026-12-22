@@ -57,12 +57,18 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
     }
     final metrics = BookProgressMetrics.online(catalog);
     final ordinal = metrics.ordinal(progress.chapterKey);
+    final chapter = catalog.flatChapters
+        .where((c) => c.key == progress.chapterKey)
+        .firstOrNull;
     return progress.withBookProgress(
       ordinal == null
           ? null
           : metrics.at(progress.chapterKey, progress.position.chapterFraction),
       ordinal: ordinal,
       revision: metrics.revision,
+      chapterTitle: chapter == null
+          ? null
+          : (title: chapter.title, generatedLabel: null),
     );
   }
 
@@ -235,16 +241,20 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
     sourceId: SourceId(row.read<String>('source_id')),
     novelId: row.read<String>('novel_id'),
   );
-  NovelSummary _summary(QueryRow row) {
-    final value = RecordCodec.readSummary(row.read<String>('summary_json'));
+  (NovelSummary, ChapterTitleSnapshot?) _summary(QueryRow row) {
+    final json = RecordCodec.decode(
+      'summary',
+      row.read<String>('summary_json'),
+    );
+    final value = RecordCodec.summaryFrom(json);
     if (value.key != _rowKey(row)) {
       throw const FormatException('Record identity mismatch');
     }
-    return value;
+    return (value, RecordCodec.chapterTitleFrom(json));
   }
 
   BookshelfEntry _book(QueryRow row) => BookshelfEntry(
-    snapshot: _summary(row),
+    snapshot: _summary(row).$1,
     addedAt: DateTime.fromMillisecondsSinceEpoch(
       row.read<int>('added_at'),
       isUtc: true,
@@ -254,8 +264,10 @@ class LocalLibraryRepository implements LibraryRepository, LibraryBookRemoval {
     if (row.read<int>('position_version') != 1) {
       throw const FormatException('Unsupported position');
     }
+    final (summary, title) = _summary(row);
     return ReadingProgress(
-      snapshot: _summary(row),
+      snapshot: summary,
+      chapterTitleSnapshot: title,
       chapterKey: ChapterKey(
         novelKey: _rowKey(row),
         chapterId: row.read<String>('chapter_id'),

@@ -315,6 +315,8 @@ void main() {
             'titles.epub',
           ).parse().content;
           expect(book.catalog.flatChapters.first.title, '无头悬案');
+          final library = FixtureLibraryRepository();
+          addTearDown(library.close);
           final repository = LocalReadingRepository(
             local: MemoryBooks(
               LocalBookRecord(
@@ -332,6 +334,7 @@ void main() {
                 home: (_) => BookReaderScreen(
                   chapter: book.chapters.first.key,
                   repository: repository,
+                  library: library,
                 ),
               ),
             ),
@@ -339,8 +342,24 @@ void main() {
           await tester.pumpAndSettle();
           ReaderContentView view() =>
               tester.widget<ReaderContentView>(find.byType(ReaderContentView));
-          expect(view().chapterTitle, toc ? '第二十二章　无头悬案' : '无头悬案');
-          expect(find.text(toc ? '第二十二章　无头悬案' : '无头悬案'), findsWidgets);
+          final title = toc ? '第二十二章　无头悬案' : '无头悬案';
+          expect(view().chapterTitle, title);
+          // The published chapter title is in the toolbar, not the running header.
+          await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+          await tester.pumpAndSettle();
+          final heading = tester.widget<Text>(
+            find.byKey(const ValueKey('reader-chapter-title')),
+          );
+          expect(heading.data, title);
+          await view().session!.flushProgress();
+          final saved =
+              (await library.getProgress(
+                        book.detail.summary.key,
+                        cancellation: CancellationSource().token,
+                      )
+                      as Success<ReadingProgress?>)
+                  .value!;
+          expect(saved.chapterTitleSnapshot?.title, heading.data);
           view().actions.nextChapter!();
           await tester.pumpAndSettle();
           expect(view().chapterTitle, toc ? '第二十三章　后续故事' : '后续故事');

@@ -49,7 +49,14 @@
   "detailStale": "Saved details may be out of date.",
   "detailStart": "Start reading",
   "detailContinue": "Continue reading",
-  "homeContinueAction": "Resume",
+  "homeLastRead": "Last read {time}",
+  "@homeLastRead": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "homeYesterdayAt": "yesterday at {time}",
+  "@homeYesterdayAt": { "placeholders": { "time": { "type": "String" } } },
   "detailAddShelf": "Add to bookshelf",
   "detailRemoveShelf": "Remove from bookshelf",
   "shelfDelete": "Delete",

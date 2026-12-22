@@ -17,6 +17,7 @@ import 'package:shiori/features/bookshelf/book_batch_views.dart';
 import 'package:shiori/features/bookshelf/book_selection_controller.dart';
 import 'package:shiori/features/bookshelf/book_selection_widgets.dart';
 import 'package:shiori/features/bookshelf/bookshelf_view.dart';
+import 'package:shiori/features/bookshelf/desktop_shelf.dart';
 import 'package:shiori/features/bookshelf/library_controller.dart';
 import 'package:shiori/features/bookshelf/remove_shelf_book.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
@@ -686,6 +687,49 @@ void main() {
   }
 
   testWidgets(
+    'list reflows at 960 content pixels and keeps right-column selection',
+    (tester) async {
+      final h = ShelfBatchHarness(tester);
+      h.layout.value = false;
+      await h.pump(desktop: true, width: 1008);
+      final books = h.library.sorted;
+      expect(books, hasLength(5));
+      Finder book(int index) => find.byKey(ValueKey(books[index].snapshot.key));
+      Rect rect(int index) => tester.getRect(book(index));
+      expect(rect(1).left, greaterThan(rect(0).right));
+      expect(rect(1).top, rect(0).top);
+      expect(rect(2).top, rect(0).bottom);
+      expect(rect(3).left, rect(1).left);
+      expect(rect(4).left, rect(0).left);
+      expect(rect(4).width, rect(0).width);
+      expect(rect(4).top, rect(2).bottom);
+
+      await tester.tap(book(1), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(h.l.bookMultiSelect));
+      await tester.pumpAndSettle();
+      expect(h.actions.selection.selected, {books[1].snapshot.key});
+      await tester.tap(book(2));
+      await tester.pumpAndSettle();
+      expect(tester.widget<DesktopBookRow>(book(0)).showDivider, isFalse);
+      await tester.tap(book(2));
+      await tester.pumpAndSettle();
+      expect(tester.widget<DesktopBookRow>(book(0)).showDivider, isTrue);
+
+      tester.view.physicalSize = const Size(1007, 844);
+      await tester.pumpAndSettle();
+      expect(rect(1).top, rect(0).bottom);
+      expect(rect(1).width, 959);
+      expect(tester.widget<DesktopBookRow>(book(1)).selected, isTrue);
+      expect(tester.widget<DesktopBookRow>(book(0)).showDivider, isFalse);
+      expect(h.reads, 0);
+      expect(tester.takeException(), isNull);
+      await h.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'desktop keyboard, checkbox hit, right click and geometry across layout/resize',
     (tester) async {
       final h = ShelfBatchHarness(tester);
@@ -776,7 +820,7 @@ void main() {
           matching: find.byType(BookCover),
         ),
       );
-      expect(listCover.width, 40);
+      expect(listCover.width, DesktopBookRow.coverWidth);
       tester.view.physicalSize = const Size(560, 844);
       await tester.pumpAndSettle();
       expect(h.actions.selection.selected, hasLength(35));

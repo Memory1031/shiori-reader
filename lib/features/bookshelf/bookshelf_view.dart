@@ -10,6 +10,7 @@ import '../../shared/widgets/desktop_content_frame.dart';
 import '../../shared/widgets/shiori_menu.dart';
 import '../../shared/widgets/state_views.dart';
 import 'desktop_shelf.dart';
+import 'shelf_progress.dart';
 import '../../shared/widgets/desktop_menu.dart';
 import '../local_books/local_book_plate.dart';
 import '../local_books/local_reparse_flow.dart';
@@ -41,7 +42,7 @@ class BookshelfView extends StatefulWidget {
   final BookBatchActions? batchActions;
 
   /// The pointer-first shelf: a fixed toolbar over centered content,
-  /// a density-driven grid, column rows without swipe actions, and book
+  /// a density-driven grid, a one- or two-column list, and book
   /// menus on right click, the Menu key and Shift+F10. [showTitle] does not
   /// apply; the toolbar always titles the shelf.
   final bool desktop;
@@ -734,6 +735,7 @@ class _BookshelfViewState extends State<BookshelfView> {
           sliver: sliver,
         );
         final grid = desktopShelfGrid(frame, scaler);
+        final listColumns = desktopShelfListColumns(frame, scaler);
 
         Widget item(int index) {
           final book = books[index].snapshot;
@@ -754,11 +756,13 @@ class _BookshelfViewState extends State<BookshelfView> {
             );
           }
           final progress = controller.progressFor(book.key)?.bookProgress;
-          final isLast = index == books.length - 1;
-          final nextSelected =
-              _selecting &&
-              !isLast &&
-              _batch.selection.selected.contains(books[index + 1].snapshot.key);
+          final below = index + listColumns;
+          final showDivider =
+              below < books.length &&
+              (!_selecting ||
+                  !_batch.selection.selected.contains(
+                    books[below].snapshot.key,
+                  ));
           return DesktopBookRow(
             key: ValueKey(book.key),
             moreKey: ValueKey(('shelf-more', book.key)),
@@ -776,8 +780,20 @@ class _BookshelfViewState extends State<BookshelfView> {
             selected: _selecting
                 ? _batch.selection.selected.contains(book.key)
                 : null,
-            showDivider: !isLast && !nextSelected,
+            showDivider: showDivider,
             onMenu: (anchor) => _menu(book, anchor),
+          );
+        }
+
+        Widget listRow(BuildContext context, int row) {
+          if (listColumns == 1) return item(row);
+          final start = row * listColumns;
+          // A pair is one lazy layout unit, but still two books for screen readers.
+          return DesktopBookPair(
+            first: IndexedSemantics(index: start, child: item(start)),
+            second: start + 1 < books.length
+                ? IndexedSemantics(index: start + 1, child: item(start + 1))
+                : null,
           );
         }
 
@@ -875,8 +891,9 @@ class _BookshelfViewState extends State<BookshelfView> {
                           bottom: ShioriSpace.section,
                         ),
                         sliver: SliverList.builder(
-                          itemCount: books.length,
-                          itemBuilder: (_, i) => item(i),
+                          itemCount: (books.length / listColumns).ceil(),
+                          addSemanticIndexes: listColumns == 1,
+                          itemBuilder: listRow,
                         ),
                       ),
                     ),
@@ -1316,31 +1333,31 @@ class _ShelfListFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final secondary = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (sourceLabel != null || progressLabel != null)
-          Wrap(
-            spacing: ShioriSpace.small,
-            runSpacing: ShioriSpace.tight,
-            crossAxisAlignment: WrapCrossAlignment.center,
+    final tag = sourceLabel == null
+        ? null
+        : ShelfFormatTag(label: sourceLabel!);
+    if (progressLabel == null) return tag ?? const SizedBox.shrink();
+    final status = ShelfProgress(label: progressLabel, value: progress);
+    if (tag == null) return status;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        if (progress != null &&
+            bounds.maxWidth >= MediaQuery.textScalerOf(context).scale(150)) {
+          return Row(
             children: [
-              if (sourceLabel != null) ShelfFormatTag(label: sourceLabel!),
-              if (progressLabel != null) Text(progressLabel!, style: secondary),
+              tag,
+              const SizedBox(width: ShioriSpace.medium),
+              Expanded(child: status),
             ],
-          ),
-        if (progress case final value?) ...[
-          if (sourceLabel != null || progressLabel != null)
-            const SizedBox(height: 6),
-          ShelfProgressBar(value: value),
-        ],
-      ],
+          );
+        }
+        return Wrap(
+          spacing: ShioriSpace.small,
+          runSpacing: ShioriSpace.tight,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [tag, status],
+        );
+      },
     );
   }
 }

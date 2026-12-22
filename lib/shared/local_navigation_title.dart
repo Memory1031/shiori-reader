@@ -1,8 +1,12 @@
 import '../domain/contracts/local_book_decoder.dart';
+import '../domain/models/reader.dart';
 import '../l10n/generated/app_localizations.dart';
 
 String localNavigationTitle(LocalNavigationEntry entry, AppLocalizations l) =>
-    switch (entry.generatedLabel) {
+    displayChapterTitle(entry.titleSnapshot, l);
+
+String displayChapterTitle(ChapterTitleSnapshot snapshot, AppLocalizations l) =>
+    switch (snapshot.generatedLabel) {
       LocalNavigationLabel.cover => l.localNavigationCover,
       LocalNavigationLabel.titlePage => l.localNavigationTitlePage,
       LocalNavigationLabel.credits => l.localNavigationCredits,
@@ -13,5 +17,5 @@ String localNavigationTitle(LocalNavigationEntry entry, AppLocalizations l) =>
       LocalNavigationLabel.contents => l.localNavigationContents,
       LocalNavigationLabel.preface => l.localNavigationPreface,
       LocalNavigationLabel.dedication => l.localNavigationDedication,
-      null => entry.title,
+      null => snapshot.title,
     };

@@ -218,7 +218,7 @@ void main() {
   testWidgets('resume from the shelf reads over the shell', (tester) async {
     final h = ShellHarness(tester);
     await h.pump(onShelf: true, progress: true);
-    await tester.tap(find.text(h.l.homeContinueAction));
+    await tester.tap(find.text(h.l.detailContinue));
     await tester.pumpAndSettle();
     expect(find.byType(BookReaderScreen), findsOneWidget);
     expect(

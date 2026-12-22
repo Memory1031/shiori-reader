@@ -2,6 +2,8 @@ import '../models/models.dart';
 import 'cancellation.dart';
 import 'local_books.dart';
 
+export '../models/reader.dart' show LocalNavigationLabel;
+
 /// Production input budgets, independent from inbox and decoded-data budgets.
 abstract final class LocalBookInputLimits {
   static const maxTxtBytes = 16 * 1024 * 1024;
@@ -52,20 +54,6 @@ final class LocalParseException extends FormatException {
   final LocalParseProblem problem;
 }
 
-/// Language-neutral labels for reader-generated navigation titles only.
-enum LocalNavigationLabel {
-  cover,
-  titlePage,
-  credits,
-  synopsis,
-  author,
-  illustrator,
-  illustrations,
-  contents,
-  preface,
-  dedication,
-}
-
 /// EPUB TOC is independent of the unique, spine-ordered chapter catalog.
 /// A null blockKey explicitly falls back to the chapter start.
 final class LocalNavigationEntry {
@@ -83,6 +71,8 @@ final class LocalNavigationEntry {
   /// Authored titles remain verbatim; generated labels are localized by UI.
   /// [title] remains the fallback for readers that do not know the label.
   final LocalNavigationLabel? generatedLabel;
+  ChapterTitleSnapshot get titleSnapshot =>
+      (title: title, generatedLabel: generatedLabel);
   final List<LocalNavigationEntry> children;
 
   Map<String, Object?> toJson() => {

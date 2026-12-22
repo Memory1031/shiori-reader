@@ -1,5 +1,6 @@
 import 'contracts/local_books.dart';
 import 'models/models.dart';
+import 'local_chapter_progress.dart';
 
 /// No layout or storage state enters this deterministic migration.
 final class ReparsedPosition {
@@ -63,8 +64,16 @@ ReparsedPosition migrateLocalPosition(
         blockCount: c.blocks.length,
       ),
     );
+    final title = next.navigation.isEmpty
+        ? (title: c.title, generatedLabel: null)
+        : LocalChapterProgressIndex.build(
+            metrics: next.progressMetrics,
+            chapters: next.chapters,
+            navigation: next.navigation,
+          )?.sectionAt(c.key, position)?.entry.titleSnapshot;
     return ReparsedPosition(
       ReadingProgress(
+        chapterTitleSnapshot: title,
         snapshot: next.detail.summary,
         chapterKey: c.key,
         chapterOrdinalSnapshot: catalogOrder.indexWhere(

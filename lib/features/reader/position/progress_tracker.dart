@@ -3,6 +3,13 @@ import 'dart:async';
 import '../../../domain/contracts/contracts.dart';
 import '../../../domain/models/models.dart';
 
+typedef ProgressTitleResolver =
+    ChapterTitleSnapshot? Function(
+      ChapterContent content,
+      ReaderPosition position,
+      String catalogRevision,
+    );
+
 /// Pure Dart session coordinator. One in-flight write and one latest snapshot.
 /// Timers use the current Zone (fake_async in tests); wall time is display only.
 class ProgressTracker {
@@ -15,6 +22,7 @@ class ProgressTracker {
     this.onStatus,
     this.metrics,
     this.catalog,
+    this.resolveTitle,
     this.previous,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now;
@@ -27,6 +35,38 @@ class ProgressTracker {
   BookProgressMetrics? metrics;
   LoadResult<Catalog>? catalog;
   final ReadingProgress? previous;
+  final ProgressTitleResolver? resolveTitle;
+  late String _physicalTitle = _catalogTitle();
+
+  String _catalogTitle() =>
+      catalog?.value.flatChapters
+          .where((c) => c.key == content.key)
+          .firstOrNull
+          ?.title ??
+      content.title;
+
+  ChapterTitleSnapshot? _titleAt(ReaderPosition position) {
+    if (resolveTitle case final resolve?) {
+      return resolve(content, position, catalogRevision);
+    }
+    return (title: _physicalTitle, generatedLabel: null);
+  }
+
+  // An EPUB index may arrive after the first stable sample. Resolve that
+  // sample again, without marking it as a new read or moving its anchor.
+  void refreshChapterTitle() {
+    final latest = _latest;
+    if (latest == null || _closed || _obsolete) return;
+    final title = _titleAt(latest.position);
+    if (title == latest.chapterTitleSnapshot) return;
+    _latest = latest.withBookProgress(
+      latest.bookProgress,
+      chapterTitle: title,
+      revision: catalogRevision,
+    );
+    _scheduleWrite();
+  }
+
   BookTerminalState _terminal = BookTerminalState.reading;
   bool _sampled = false;
   BookProgressSnapshot? get bookProgress => _latest?.bookProgress;
@@ -126,7 +166,9 @@ class ProgressTracker {
       _terminal == BookTerminalState.reading ? normalized.chapterFraction : 1,
       terminal: _terminal,
     );
+    final title = _titleAt(normalized);
     if (_latest?.position == normalized &&
+        _latest?.chapterTitleSnapshot == title &&
         _latest?.completed == completed &&
         _latest?.bookProgress == book &&
         _latest?.catalogRevision == catalogRevision) {
@@ -140,6 +182,7 @@ class ProgressTracker {
         position: normalized,
         completed: completed,
         bookProgress: book,
+        chapterTitleSnapshot: title,
         lastReadAt: now(),
       );
     }
@@ -168,6 +211,7 @@ class ProgressTracker {
     if (catalog != null) this.catalog = catalog;
     if (value.revision == metrics?.revision) return;
     metrics = value;
+    _physicalTitle = _catalogTitle();
     if (catalogOrdinal != null && catalogOrdinal >= 0) ordinal = catalogOrdinal;
     if (catalogRevision != value.revision) {
       _terminal = BookTerminalState.reading;
@@ -183,6 +227,7 @@ class ProgressTracker {
         ),
         ordinal: ordinal,
         revision: catalogRevision,
+        chapterTitle: _titleAt(latest.position),
       );
       _scheduleWrite();
     }

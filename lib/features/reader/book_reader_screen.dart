@@ -663,10 +663,26 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       }
     });
     _readingOrderChanges.value++;
+    _reader.progress?.refreshChapterTitle();
     _syncContentsContext();
     if (_logicalIndex == null) {
       await Future.wait([_loadPhysicalNavigation(), _loadPhysicalOrder()]);
     }
+  }
+
+  ChapterTitleSnapshot? _localProgressTitle(
+    ChapterContent content,
+    ReaderPosition position,
+    String revision,
+  ) {
+    // TXT uses the physical chapter. For EPUB the spine title can name a
+    // different section, so wait for a reliable match at the saved anchor.
+    if (!_logicalApplicable) {
+      return (title: content.title, generatedLabel: null);
+    }
+    final index = _logicalIndex;
+    if (index == null || index.metrics.revision != revision) return null;
+    return index.sectionAt(content.key, position)?.entry.titleSnapshot;
   }
 
   Future<void> _loadPhysicalNavigation() async {
@@ -966,6 +982,10 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       ReaderController(
           repository: widget.repository,
           chapter: key,
+          resolveTitle:
+              _local && widget.repository is LocalLogicalChapterRepository
+              ? _localProgressTitle
+              : null,
           initialBlockKey: blockKey,
           initialBlockOffset: blockOffset,
           navigationPosition: navigationPosition,

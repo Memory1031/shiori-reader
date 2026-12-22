@@ -146,7 +146,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get detailContinue => 'Continue reading';
 
   @override
-  String get homeContinueAction => 'Resume';
+  String homeLastRead(String time) {
+    return 'Last read $time';
+  }
+
+  @override
+  String homeYesterdayAt(String time) {
+    return 'yesterday at $time';
+  }
 
   @override
   String get detailAddShelf => 'Add to bookshelf';

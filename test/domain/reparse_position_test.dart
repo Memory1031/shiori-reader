@@ -121,6 +121,7 @@ void main() {
     expect(r.approximate, isFalse);
     expect(r.progress!.position.pixelOffset, isNull);
     expect(r.progress!.lastReadAt, DateTime.utc(2025));
+    expect(r.progress!.chapterTitleSnapshot?.title, 'Chapter 0');
   });
   test('reparse records and falls back through catalog ordinals', () {
     final ordered = book([

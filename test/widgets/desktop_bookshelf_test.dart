@@ -163,7 +163,7 @@ void main() {
         );
         expect(s.grid, isTrue);
         expect(find.text(l.shelfBookCount(60)), findsOneWidget);
-        expect(find.text(l.homeContinueAction), findsOneWidget);
+        expect(find.text(l.detailContinue), findsOneWidget);
 
         // Chrome uses fixed gutters; continue row and covers share a centered frame.
         final title = find.descendant(
@@ -269,8 +269,17 @@ void main() {
         final firstBook = find.byType(DesktopBookRow).first;
         final tint = tester.getRect(firstBook);
         _near(tint.left, listRow.left, 'list surface matches header start');
-        _near(tint.right, listRow.right, 'list surface matches header end');
-        _near(tint.width, s.frame(false), 'list tint width');
+        final second = tester.getRect(find.byType(DesktopBookRow).at(1));
+        if (s.frame(false) >= 960) {
+          _near(second.top, tint.top, 'second book is on the right');
+          _near(second.bottom, tint.bottom, 'paired row height');
+          _near(second.left - tint.right, ShioriSpace.section, 'column gap');
+          _near(second.width, tint.width, 'equal columns');
+          _near(second.right, listRow.right, 'pair matches header end');
+        } else {
+          _near(tint.right, listRow.right, 'single row matches header end');
+          _near(second.top, tint.bottom, 'second book below first');
+        }
         final listViewport = tester.getRect(scrollView);
         _near(
           listViewport.right,
@@ -446,6 +455,10 @@ void main() {
 
     await tester.tap(find.byTooltip(s.l.shelfList));
     await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byType(DesktopBookRow).first).width,
+      s.frame(false),
+    );
     for (final element in find.byType(DesktopBookRow).evaluate()) {
       expect(
         tester.getSize(find.byWidget(element.widget)).height,

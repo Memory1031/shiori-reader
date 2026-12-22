@@ -210,6 +210,26 @@ final class BookshelfEntry extends ValueModel {
   List<Object?> get values => [snapshot, addedAt];
 }
 
+/// Language-neutral labels for reader-generated navigation titles only.
+enum LocalNavigationLabel {
+  cover,
+  titlePage,
+  credits,
+  synopsis,
+  author,
+  illustrator,
+  illustrations,
+  contents,
+  preface,
+  dedication,
+}
+
+/// Display metadata only. Restoration always uses the physical chapter and anchor.
+typedef ChapterTitleSnapshot = ({
+  String title,
+  LocalNavigationLabel? generatedLabel,
+});
+
 final class ReadingProgress extends ValueModel {
   ReadingProgress({
     required this.snapshot,
@@ -219,6 +239,7 @@ final class ReadingProgress extends ValueModel {
     required this.position,
     required this.completed,
     this.bookProgress,
+    this.chapterTitleSnapshot,
     required DateTime lastReadAt,
   }) : chapterOrdinalSnapshot = nonNegative(
          chapterOrdinalSnapshot,
@@ -237,6 +258,7 @@ final class ReadingProgress extends ValueModel {
     BookProgressSnapshot? book, {
     int? ordinal,
     String? revision,
+    ChapterTitleSnapshot? chapterTitle,
   }) => ReadingProgress(
     snapshot: snapshot,
     chapterKey: chapterKey,
@@ -246,6 +268,9 @@ final class ReadingProgress extends ValueModel {
     completed: completed,
     lastReadAt: lastReadAt,
     bookProgress: book,
+    chapterTitleSnapshot: revision == null
+        ? chapterTitle ?? chapterTitleSnapshot
+        : chapterTitle,
   );
   NovelKey get novelKey => snapshot.key;
   final NovelSummary snapshot;
@@ -257,6 +282,7 @@ final class ReadingProgress extends ValueModel {
   /// Whether the current chapter viewport has reached its end.
   final bool completed;
   final BookProgressSnapshot? bookProgress;
+  final ChapterTitleSnapshot? chapterTitleSnapshot;
   final DateTime lastReadAt;
   @override
   List<Object?> get values => [
@@ -267,6 +293,7 @@ final class ReadingProgress extends ValueModel {
     position,
     completed,
     bookProgress,
+    chapterTitleSnapshot,
     lastReadAt,
   ];
 }

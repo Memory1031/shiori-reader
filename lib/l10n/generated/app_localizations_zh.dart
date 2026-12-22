@@ -140,7 +140,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get detailContinue => '继续阅读';
 
   @override
-  String get homeContinueAction => '继续';
+  String homeLastRead(String time) {
+    return '$time 阅读';
+  }
+
+  @override
+  String homeYesterdayAt(String time) {
+    return '昨天 $time';
+  }
 
   @override
   String get detailAddShelf => '加入书架';

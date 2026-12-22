@@ -37,7 +37,12 @@ Future<void> writeProgressRow(
       Variable(progress.novelKey.sourceId.value),
       Variable(progress.novelKey.novelId),
       Variable(progress.chapterKey.chapterId),
-      Variable(RecordCodec.summary(progress.snapshot)),
+      Variable(
+        RecordCodec.summary(
+          progress.snapshot,
+          chapter: progress.chapterTitleSnapshot,
+        ),
+      ),
       Variable(progress.chapterOrdinalSnapshot),
       Variable(progress.catalogRevision),
       Variable(position.contentRevision),
