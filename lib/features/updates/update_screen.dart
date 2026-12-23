@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../domain/contracts/app_updates.dart';
 import '../../domain/models/release_identity.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/file_size.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/widgets/shiori_logo.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
@@ -485,7 +486,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
                   Text(target.release.tag, style: theme.textTheme.titleLarge),
                   if (c.capabilities.canDownload)
                     Text(
-                      '${(target.bytes / 1048576).toStringAsFixed(1)} MB',
+                      formatFileSize(target.bytes),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

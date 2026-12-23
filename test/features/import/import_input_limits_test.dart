@@ -205,8 +205,8 @@ void main() {
         expect(
           l.importHint,
           view.lang == 'zh'
-              ? '支持 TXT（≤16 MiB）和 EPUB（≤64 MiB）。'
-              : 'Supports TXT (≤16 MiB) and EPUB (≤64 MiB).',
+              ? '支持 TXT（≤16\u00a0MB）和 EPUB（≤64\u00a0MB）。'
+              : 'Supports TXT (≤16\u00a0MB) and EPUB (≤64\u00a0MB).',
         );
         expect(find.text(l.importHint), findsOneWidget);
         final prefix = 'input-limits-${view.lang}-${view.width.toInt()}';
@@ -215,7 +215,7 @@ void main() {
         await h.controller.refresh();
         await tester.pump();
         expect(find.text(l.importHint), findsNothing);
-        expect(find.text('TXT · 16 MB'), findsOneWidget);
+        expect(find.text('TXT · >16.0\u00a0MB'), findsOneWidget);
         await shot(tester, capture, '$prefix-ready');
         await h.controller.submit();
         await tester.pump();

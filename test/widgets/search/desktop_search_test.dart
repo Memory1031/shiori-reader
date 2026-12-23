@@ -95,6 +95,45 @@ class SearchHarness {
 }
 
 void main() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+    testWidgets(
+      'find focuses pinned input and a new query starts at the top',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        final h = SearchHarness(tester);
+        await h.mount();
+        await h.search(page(List.generate(48, (i) => 'Book $i')));
+        final top = tester.getTopLeft(input);
+        h.field.focusNode!.unfocus();
+        h.viewport.controller!.jumpTo(960);
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(input), top);
+        expect(input.hitTestable(), findsOneWidget);
+        final modifier = platform == TargetPlatform.macOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+        expect(h.field.focusNode!.hasFocus, isTrue);
+        expect(
+          h.field.controller!.selection.textInside(h.field.controller!.text),
+          'query',
+        );
+        expect(h.repository.calls, hasLength(1));
+        await tester.enterText(input, 'new');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        h.repository.calls.last.pending.complete(Success(page(['First'])));
+        await tester.pumpAndSettle();
+        expect(h.repository.calls, hasLength(2));
+        expect(h.viewport.controller!.offset, 0);
+        expect(find.text('First'), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+
   testWidgets(
     'Search scrollbar stays on the Workspace edge and outer margin scrolls',
     (tester) async {

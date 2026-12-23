@@ -10,6 +10,7 @@ import '../../shared/capabilities.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import '../../shared/widgets/controller_scope.dart';
+import '../../shared/widgets/empty_books.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/book_cover.dart';
 import '../../shared/widgets/book_list_tile.dart';
@@ -143,12 +144,21 @@ class _SearchBodyState extends State<_SearchBody> {
     final gutter = desktop
         ? ShioriLayout.gutter(DesktopLayoutScope.widthOf(context))
         : 0.0;
+    void toStart() {
+      final scroll = pointerFirst
+          ? _scroll
+          : PrimaryScrollController.maybeOf(context);
+      if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+    }
+
     void submit() {
+      if (!controller.state.loadingMore) toStart();
       if (!desktop) FocusScope.of(context).unfocus();
       controller.submit();
     }
 
     void clear() {
+      toStart();
       _text.clear();
       controller.clear();
       _inputFocus.requestFocus();
@@ -160,10 +170,6 @@ class _SearchBodyState extends State<_SearchBody> {
         selection: TextSelection.collapsed(offset: query.length),
       );
       controller.edit(query);
-      final scroll = pointerFirst
-          ? _scroll
-          : PrimaryScrollController.maybeOf(context);
-      if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
       submit();
     }
 
@@ -202,37 +208,58 @@ class _SearchBodyState extends State<_SearchBody> {
       );
     }
 
-    final slivers = <Widget>[
-      SliverPadding(
+    final header = ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Padding(
         padding: EdgeInsets.fromLTRB(
           desktop ? 0 : ShioriSpace.page,
           desktop ? ShioriSpace.tight : ShioriSpace.small,
           desktop ? 0 : ShioriSpace.page,
           ShioriSpace.small,
         ),
+        child: _SearchInput(
+          compact: compactInput,
+          text: _text,
+          focusNode: _inputFocus,
+          keepFocus: desktop,
+          onChanged: controller.edit,
+          onClear: clear,
+          onSubmit: submit,
+          enabled:
+              state.draftKeyword.trim().isNotEmpty &&
+              state.status != SearchStatus.loading &&
+              !state.loadingMore,
+        ),
+      ),
+    );
+    final motion = ShioriMotion.of(context, ShioriMotion.feedback);
+    final slivers = <Widget>[
+      // Keep the header type stable across window resizes so the editable
+      // field and its IME session survive a change in workspace layout.
+      if (pointerFirst)
+        PinnedHeaderSliver(child: header)
+      else
+        SliverFloatingHeader(
+          animationStyle: AnimationStyle(
+            duration: motion,
+            reverseDuration: motion,
+          ),
+          child: header,
+        ),
+      SliverPadding(
+        padding: EdgeInsets.symmetric(
+          horizontal: desktop ? 0 : ShioriSpace.page,
+        ),
         sliver: SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _SearchInput(
-                compact: compactInput,
-                text: _text,
-                focusNode: _inputFocus,
-                keepFocus: desktop,
-                onChanged: controller.edit,
-                onClear: clear,
-                onSubmit: submit,
-                enabled:
-                    state.draftKeyword.trim().isNotEmpty &&
-                    state.status != SearchStatus.loading &&
-                    !state.loadingMore,
-              ),
               if (showHistory) ...[
-                const SizedBox(height: ShioriSpace.item),
+                const SizedBox(height: ShioriSpace.small),
                 RecentSearchList(controller: controller, onSearch: searchAgain),
               ],
               if (state.items.isNotEmpty) ...[
-                const SizedBox(height: ShioriSpace.page),
+                const SizedBox(height: ShioriSpace.medium),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -335,7 +362,10 @@ class _SearchBodyState extends State<_SearchBody> {
                 SearchStatus.empty => EmptyView(
                   message: strings.searchNoResults,
                 ),
-                _ => EmptyView(message: strings.searchInitial),
+                _ => EmptyView(
+                  message: strings.searchInitial,
+                  illustration: const EmptyBooks(search: true),
+                ),
               },
             ),
           ),
@@ -369,7 +399,7 @@ class _SearchBodyState extends State<_SearchBody> {
           ),
       ],
     );
-    return Scaffold(
+    final page = Scaffold(
       appBar: desktop
           ? null
           : AppBar(
@@ -414,6 +444,26 @@ class _SearchBodyState extends State<_SearchBody> {
           ],
         ),
       ),
+    );
+    if (!pointerFirst) return page;
+    final mac = Theme.of(context).platform == TargetPlatform.macOS;
+    return CallbackShortcuts(
+      bindings: {
+        SingleActivator(
+          LogicalKeyboardKey.keyF,
+          control: !mac,
+          meta: mac,
+          includeRepeats: false,
+        ): () {
+          if (!_text.value.composing.isCollapsed) return;
+          _inputFocus.requestFocus();
+          _text.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _text.text.length,
+          );
+        },
+      },
+      child: FocusScope(autofocus: true, child: page),
     );
   }
 }

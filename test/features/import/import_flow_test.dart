@@ -1819,7 +1819,7 @@ void main() {
         expect(find.text('正在导入 2 / 3'), findsOneWidget);
         expect(find.text('已导入'), findsOneWidget); // a
         expect(find.text('正在导入'), findsOneWidget); // b row status
-        expect(find.text('TXT · 5 B'), findsOneWidget); // c
+        expect(find.text('TXT · 5\u00a0B'), findsOneWidget); // c
         expect(find.text('停止导入'), findsOneWidget);
         expect(tester.takeException(), null);
       } finally {

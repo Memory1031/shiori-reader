@@ -4,6 +4,7 @@ import 'dart:async';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/file_size.dart';
 import '../../shared/source_image.dart';
 import '../../shared/widgets/book_list_tile.dart';
 import '../local_books/local_book_plate.dart';
@@ -343,16 +344,6 @@ class _CacheScreenState extends State<CacheScreen> {
     );
   }
 
-  (String, String) _size(int bytes) => bytes < 1024
-      ? ('$bytes', 'B')
-      : bytes < 1048576
-      ? ((bytes / 1024).toStringAsFixed(1), 'KiB')
-      : ((bytes / 1048576).toStringAsFixed(1), 'MiB');
-  String _sizeLabel(int bytes) {
-    final (value, unit) = _size(bytes);
-    return '$value $unit';
-  }
-
   Widget _storagePreview(BuildContext context, CacheOverview overview) {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
@@ -363,7 +354,7 @@ class _CacheScreenState extends State<CacheScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          _sizeLabel(overview.textBytes + overview.imageBytes),
+          formatFileSize(overview.textBytes + overview.imageBytes),
           style: theme.textTheme.titleLarge,
         ),
         const SizedBox(height: ShioriSpace.tight),
@@ -383,7 +374,7 @@ class _CacheScreenState extends State<CacheScreen> {
     final textBytes = _overview?.textBytes ?? 0;
     final imageBytes = _overview?.imageBytes ?? 0;
     final total = textBytes + imageBytes;
-    final (value, unit) = _size(total);
+    final (value, unit) = fileSizeParts(total);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
@@ -420,22 +411,25 @@ class _CacheScreenState extends State<CacheScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(l.cacheStored, style: muted),
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: value,
-                              style: theme.textTheme.headlineMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: value,
+                                style: theme.textTheme.headlineMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                            TextSpan(
-                              text: ' $unit',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
+                              TextSpan(
+                                text: '\u00a0$unit',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -506,8 +500,11 @@ class _CacheScreenState extends State<CacheScreen> {
               spacing: ShioriSpace.item,
               runSpacing: ShioriSpace.tight,
               children: [
-                legend(textColor, l.cacheTextSize(_sizeLabel(textBytes))),
-                legend(imageColor, l.cacheImageSize(_sizeLabel(imageBytes))),
+                legend(textColor, l.cacheTextSize(formatFileSize(textBytes))),
+                legend(
+                  imageColor,
+                  l.cacheImageSize(formatFileSize(imageBytes)),
+                ),
               ],
             ),
           ],

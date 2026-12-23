@@ -455,7 +455,7 @@
   "importFailedTitle": "未能导入",
   "importStopping": "正在停止…",
   "importDiscarding": "正在清除待导入副本…",
-  "importHint": "支持 TXT（≤16 MiB）和 EPUB（≤64 MiB）。",
+  "importHint": "支持 TXT（≤16 MB）和 EPUB（≤64 MB）。",
   "importChoose": "选择文件",
   "importStart": "导入",
   "importRetry": "重试",
@@ -541,7 +541,7 @@
       }
     }
   },
-  "importTooLarge": "文件超过 128 MiB，请选择较小的文件。",
+  "importTooLarge": "文件超过 128 MB，请选择较小的文件。",
   "importBatchLimit": "选择的文件过多或总大小超过批量导入限制，请减少文件后重试。",
   "importMultiple": "每次仅支持一个文件，请重新选择。",
   "importBusy": "正在接收其他文件，请稍后重试，或先查看待导入文件。",
@@ -884,8 +884,8 @@
   "@importStopAdded": {"placeholders": {"count": {"type": "int"}}},
   "importStopRemaining": "剩余 {count} 个文件待处理",
   "@importStopRemaining": {"placeholders": {"count": {"type": "int"}}},
-  "importTxtTooLarge": "TXT 文件不能超过 16 MiB，请分卷后重新选择。",
-  "importEpubTooLarge": "EPUB 文件不能超过 64 MiB，请选择较小的文件。",
+  "importTxtTooLarge": "TXT 文件不能超过 16 MB，请分卷后重新选择。",
+  "importEpubTooLarge": "EPUB 文件不能超过 64 MB，请选择较小的文件。",
   "importPendingCount": "{count} 个文件待导入",
   "@importPendingCount": {
     "placeholders": {
@@ -894,7 +894,7 @@
       }
     }
   },
-  "importInboxFull": "收件箱已满（64 个文件 / 512 MiB）。请先在 Shiori 导入或放弃部分待处理文件，再重新分享。",
+  "importInboxFull": "收件箱已满（64 个文件 / 512 MB）。请先在 Shiori 导入或放弃部分待处理文件，再重新分享。",
   "importPublicationUncertain": "文件可能已收下。请先在 Shiori 检查待导入文件，再决定是否重新分享。",
   "importLater": "稍后导入",
   "readerChapterProgressLoading": "章节进度加载中",

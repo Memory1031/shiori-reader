@@ -1187,7 +1187,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importDiscarding => 'Removing temporary copies…';
 
   @override
-  String get importHint => 'Supports TXT (≤16 MiB) and EPUB (≤64 MiB).';
+  String get importHint => 'Supports TXT (≤16 MB) and EPUB (≤64 MB).';
 
   @override
   String get importChoose => 'Choose file';
@@ -1310,7 +1310,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importTooLarge =>
-      'The file exceeds 128 MiB. Choose a smaller file.';
+      'The file exceeds 128 MB. Choose a smaller file.';
 
   @override
   String get importBatchLimit =>
@@ -2029,11 +2029,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importTxtTooLarge =>
-      'TXT files must be 16 MiB or smaller. Split the book and select the files again.';
+      'TXT files must be 16 MB or smaller. Split the book and select the files again.';
 
   @override
   String get importEpubTooLarge =>
-      'EPUB files must be 64 MiB or smaller. Choose a smaller file.';
+      'EPUB files must be 64 MB or smaller. Choose a smaller file.';
 
   @override
   String importPendingCount(int count) {
@@ -2048,7 +2048,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importInboxFull =>
-      'The inbox is full (64 files / 512 MiB). Import or discard pending files in Shiori, then share again.';
+      'The inbox is full (64 files / 512 MB). Import or discard pending files in Shiori, then share again.';
 
   @override
   String get importPublicationUncertain =>

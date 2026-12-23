@@ -1,30 +1,39 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/shiori_theme.dart';
+
 /// Small code-native illustration; no remote asset or loading animation.
 class EmptyBooks extends StatelessWidget {
-  const EmptyBooks({super.key});
+  const EmptyBooks({super.key, this.search = false});
+  final bool search;
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: SizedBox(
       width: 120,
       height: 88,
-      child: CustomPaint(painter: _BooksPainter(Theme.of(context).colorScheme)),
+      child: CustomPaint(
+        painter: _BooksPainter(
+          Theme.of(context).colorScheme,
+          Theme.of(context).accentMark,
+          search,
+        ),
+      ),
     ),
   );
 }
 
 class _BooksPainter extends CustomPainter {
-  _BooksPainter(this.colors);
+  _BooksPainter(this.colors, this.mark, this.search);
+  final Color mark;
+  final bool search;
   final ColorScheme colors;
   @override
   void paint(Canvas canvas, Size size) {
-    final accent = colors.brightness == Brightness.light
-        ? colors.primaryContainer
-        : colors.primary;
-    final ink = Paint()..color = accent;
+    final light = colors.brightness == Brightness.light;
+    final ink = Paint()..color = mark;
     canvas.drawOval(
       Rect.fromLTWH(4, 72, 112, 12),
-      Paint()..color = accent.withValues(alpha: .08),
+      Paint()..color = mark.withValues(alpha: .08),
     );
     for (var i = 0; i < 3; i++) {
       canvas.save();
@@ -39,8 +48,8 @@ class _BooksPainter extends CustomPainter {
         Paint()
           ..color = Color.lerp(
             colors.surfaceContainerHighest,
-            accent,
-            .12 + i * .19,
+            mark,
+            light ? .32 + i * .28 : .12 + i * .19,
           )!,
       );
       canvas.drawLine(
@@ -59,9 +68,28 @@ class _BooksPainter extends CustomPainter {
       );
       canvas.restore();
     }
-    canvas.drawCircle(const Offset(105, 12), 3, ink);
+    if (search && light) {
+      const center = Offset(88, 51);
+      final stroke = Paint()
+        ..color = colors.primary
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 3;
+      canvas.drawLine(const Offset(98, 61), const Offset(110, 73), stroke);
+      canvas.drawCircle(
+        center,
+        14,
+        Paint()..color = colors.surface.withValues(alpha: .88),
+      );
+      canvas.drawCircle(center, 14, stroke);
+    } else {
+      canvas.drawCircle(const Offset(105, 12), 3, ink);
+    }
   }
 
   @override
-  bool shouldRepaint(_BooksPainter oldDelegate) => oldDelegate.colors != colors;
+  bool shouldRepaint(_BooksPainter oldDelegate) =>
+      oldDelegate.colors != colors ||
+      oldDelegate.search != search ||
+      oldDelegate.mark != mark;
 }

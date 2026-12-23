@@ -98,6 +98,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(position.pixels, greaterThan(500));
         expect(primary.position, same(position));
+        expect(input.hitTestable(), findsNothing);
+        await tester.drag(resultScrollable, const Offset(0, 160));
+        await tester.pumpAndSettle();
+        expect(position.pixels, greaterThan(0));
+        expect(input.hitTestable(), findsOneWidget);
         expect(repository.calls.length, 1);
       },
       variant: TargetPlatformVariant.only(platform),

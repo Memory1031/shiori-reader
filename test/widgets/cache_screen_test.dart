@@ -383,7 +383,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Browsing only'), findsNothing);
-      expect(find.text('30 B', findRichText: true), findsOneWidget);
+      expect(find.text('30\u00a0B', findRichText: true), findsOneWidget);
       await openStorageClear(tester);
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
@@ -391,7 +391,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(BottomSheet),
-          matching: find.text('30 B'),
+          matching: find.text('30\u00a0B'),
         ),
         findsOneWidget,
       );
@@ -586,7 +586,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('3.0 MiB', findRichText: true), findsOneWidget);
+      expect(find.text('3.0\u00a0MB', findRichText: true), findsOneWidget);
       expect(find.text('1 book · 1 chapter'), findsOneWidget);
       // The storage card fills a narrow, large-text screen; scroll to books.
       await tester.scrollUntilVisible(
@@ -617,7 +617,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('300 B', findRichText: true), findsOneWidget);
+        expect(find.text('300\u00a0B', findRichText: true), findsOneWidget);
         expect(find.text('Fixture book'), findsOneWidget);
         expect(find.textContaining(RegExp(r'1\s*/\s*2')), findsOneWidget);
         expect(find.text('Volume 1'), findsNothing);

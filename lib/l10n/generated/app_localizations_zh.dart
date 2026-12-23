@@ -1068,7 +1068,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importDiscarding => '正在清除待导入副本…';
 
   @override
-  String get importHint => '支持 TXT（≤16 MiB）和 EPUB（≤64 MiB）。';
+  String get importHint => '支持 TXT（≤16 MB）和 EPUB（≤64 MB）。';
 
   @override
   String get importChoose => '选择文件';
@@ -1183,7 +1183,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importTooLarge => '文件超过 128 MiB，请选择较小的文件。';
+  String get importTooLarge => '文件超过 128 MB，请选择较小的文件。';
 
   @override
   String get importBatchLimit => '选择的文件过多或总大小超过批量导入限制，请减少文件后重试。';
@@ -1805,10 +1805,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importTxtTooLarge => 'TXT 文件不能超过 16 MiB，请分卷后重新选择。';
+  String get importTxtTooLarge => 'TXT 文件不能超过 16 MB，请分卷后重新选择。';
 
   @override
-  String get importEpubTooLarge => 'EPUB 文件不能超过 64 MiB，请选择较小的文件。';
+  String get importEpubTooLarge => 'EPUB 文件不能超过 64 MB，请选择较小的文件。';
 
   @override
   String importPendingCount(int count) {
@@ -1817,7 +1817,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get importInboxFull =>
-      '收件箱已满（64 个文件 / 512 MiB）。请先在 Shiori 导入或放弃部分待处理文件，再重新分享。';
+      '收件箱已满（64 个文件 / 512 MB）。请先在 Shiori 导入或放弃部分待处理文件，再重新分享。';
 
   @override
   String get importPublicationUncertain =>

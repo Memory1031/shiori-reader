@@ -10,6 +10,7 @@ import '../../domain/contracts/local_book_decoder.dart'
     show LocalBookInputLimits;
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/file_size.dart';
 import '../../shared/widgets/shiori_action_panel.dart';
 import '../../shared/widgets/shiori_menu.dart';
 import '../../shared/widgets/shiori_feedback.dart';
@@ -63,16 +64,6 @@ String _fileProblem(
     }
   }
   return _problemText(l, issue);
-}
-
-String _formatSize(int bytes, {bool total = false}) {
-  if (bytes < 1024) return '$bytes B';
-  final kb = bytes / 1024;
-  if (kb < 1024) {
-    return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
-  }
-  final mb = kb / 1024;
-  return '${mb.toStringAsFixed(total || mb < 10 ? 1 : 0)} MB';
 }
 
 /// Root overlay preserves the Navigator and the currently open reading route.
@@ -932,9 +923,8 @@ class _ImportPanelState extends State<_ImportPanel>
             else
               l.importBatchReady(total),
             if (c.items.every((e) => e.candidate.size > 0))
-              _formatSize(
+              formatFileSize(
                 c.items.fold<int>(0, (sum, e) => sum + e.candidate.size),
-                total: true,
               ),
           ].join(' · ')
         : c.existingCount == total
@@ -1075,9 +1065,18 @@ String _name(ImportItemState item) {
 String _metadata(ImportItemState item) {
   final file = item.candidate;
   final ext = _bookExtension.firstMatch(file.name)?.group(1);
+  final limit = switch (ext?.toLowerCase()) {
+    'txt' => LocalBookInputLimits.maxTxtBytes,
+    'epub' => LocalBookInputLimits.maxEpubBytes,
+    _ => null,
+  };
+  final size = formatFileSize(file.size);
+  // Rounding must not make a rejected file look exactly within the limit.
+  final roundedOver =
+      limit != null && file.size > limit && size == formatFileSize(limit);
   return [
     if (ext != null) ext.toUpperCase(),
-    if (file.size > 0) _formatSize(file.size),
+    if (file.size > 0) roundedOver ? '>$size' : size,
   ].join(' · ');
 }
 

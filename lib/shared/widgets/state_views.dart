@@ -29,14 +29,20 @@ class LoadingView extends StatelessWidget {
 }
 
 class EmptyView extends StatelessWidget {
-  const EmptyView({super.key, required this.message, this.hint});
+  const EmptyView({
+    super.key,
+    required this.message,
+    this.hint,
+    this.illustration = const EmptyBooks(),
+  });
+  final Widget illustration;
   final String? hint;
   final String message;
 
   @override
   Widget build(BuildContext context) => _StateLayout(
     children: [
-      const EmptyBooks(),
+      illustration,
       Text(
         message,
         textAlign: TextAlign.center,

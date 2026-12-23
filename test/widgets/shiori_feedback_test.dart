@@ -173,6 +173,12 @@ void main() {
         );
         expect(tester.getRect(card).center.dx, closeTo(width / 2, .1));
         expect(tester.getRect(card).width, lessThanOrEqualTo(480));
+        if (width == 390) {
+          expect(
+            tester.getRect(card).bottom,
+            lessThan(tester.getRect(find.byType(NavigationBar)).top),
+          );
+        }
         record('shell-$width', tester.getRect(card), Size(width, 900));
         expect(tester.state(find.byType(ShioriFeedbackHost)), same(host));
       }
@@ -430,6 +436,16 @@ void main() {
       expect(rect.top, greaterThanOrEqualTo(24));
       expect(rect.bottom, lessThanOrEqualTo(844 - 300 - 16));
       expect(tester.state(find.byType(ShioriFeedbackHost)), same(host));
+      expect(
+        tester.getRect(find.text('Retry')).top,
+        greaterThanOrEqualTo(tester.getRect(find.text(message)).bottom),
+      );
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.text(message))
+            .didExceedMaxLines,
+        isFalse,
+      );
       record('phone-keyboard-large-text', rect, const Size(390, 844));
       await feedbackScreenshot(tester, h.boundary, 'phone-keyboard-large-text');
       tester.view.physicalSize = const Size(844, 390);

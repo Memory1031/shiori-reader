@@ -2087,7 +2087,7 @@ abstract class AppLocalizations {
   /// No description provided for @importHint.
   ///
   /// In en, this message translates to:
-  /// **'Supports TXT (≤16 MiB) and EPUB (≤64 MiB).'**
+  /// **'Supports TXT (≤16 MB) and EPUB (≤64 MB).'**
   String get importHint;
 
   /// No description provided for @importChoose.
@@ -2273,7 +2273,7 @@ abstract class AppLocalizations {
   /// No description provided for @importTooLarge.
   ///
   /// In en, this message translates to:
-  /// **'The file exceeds 128 MiB. Choose a smaller file.'**
+  /// **'The file exceeds 128 MB. Choose a smaller file.'**
   String get importTooLarge;
 
   /// No description provided for @importBatchLimit.
@@ -3401,13 +3401,13 @@ abstract class AppLocalizations {
   /// No description provided for @importTxtTooLarge.
   ///
   /// In en, this message translates to:
-  /// **'TXT files must be 16 MiB or smaller. Split the book and select the files again.'**
+  /// **'TXT files must be 16 MB or smaller. Split the book and select the files again.'**
   String get importTxtTooLarge;
 
   /// No description provided for @importEpubTooLarge.
   ///
   /// In en, this message translates to:
-  /// **'EPUB files must be 64 MiB or smaller. Choose a smaller file.'**
+  /// **'EPUB files must be 64 MB or smaller. Choose a smaller file.'**
   String get importEpubTooLarge;
 
   /// No description provided for @importPendingCount.
@@ -3419,7 +3419,7 @@ abstract class AppLocalizations {
   /// No description provided for @importInboxFull.
   ///
   /// In en, this message translates to:
-  /// **'The inbox is full (64 files / 512 MiB). Import or discard pending files in Shiori, then share again.'**
+  /// **'The inbox is full (64 files / 512 MB). Import or discard pending files in Shiori, then share again.'**
   String get importInboxFull;
 
   /// No description provided for @importPublicationUncertain.

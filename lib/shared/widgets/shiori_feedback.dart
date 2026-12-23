@@ -1,4 +1,3 @@
-import 'desktop_content_frame.dart';
 import 'dart:collection';
 import 'dart:math' as math;
 
@@ -6,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../app/theme/shiori_theme.dart';
+import 'desktop_content_frame.dart';
 
 enum ShioriFeedbackKind { info, success, error }
 
@@ -79,30 +79,25 @@ abstract final class ShioriFeedback {
     VoidCallback? onAction,
     FeedbackTicket? ticket,
   ) {
-    // The root messenger sits outside the compact shell. Keep a delivery's
-    // Review action clear of the bottom tabs, even on the first frame.
-    final aboveTabs =
-        ticket != null &&
-        !DesktopLayoutScope.useDesktopPage(context) &&
-        MediaQuery.viewInsetsOf(context).bottom == 0;
     return SnackBar(
       key: ticket?.key,
-      behavior: aboveTabs ? SnackBarBehavior.floating : null,
-      margin: aboveTabs
-          ? const EdgeInsets.fromLTRB(
-              ShioriSpace.item,
-              0,
-              ShioriSpace.item,
-              2 * ShioriSpace.section + ShioriSpace.item,
-            )
-          : null,
+      behavior: SnackBarBehavior.floating,
+      padding: EdgeInsets.zero,
+      // The action lives in the responsive body. Keep Material's normal
+      // persistence for actions and the shorter lifetime of delivery tickets.
       persist: ticket == null
-          ? null
+          ? onAction != null
           : ticket.untilDismissed ||
                 (onAction != null &&
                     MediaQuery.accessibleNavigationOf(context)),
       hitTestBehavior: HitTestBehavior.deferToChild,
-      content: _FeedbackBody(message: message, kind: kind),
+      content: _FeedbackBody(
+        message: message,
+        kind: kind,
+        action: onAction == null
+            ? null
+            : SnackBarAction(label: actionLabel!, onPressed: onAction),
+      ),
       duration: Duration(
         seconds: onAction != null
             ? 10
@@ -110,22 +105,40 @@ abstract final class ShioriFeedback {
             ? 6
             : 4,
       ),
-      action: onAction == null
-          ? null
-          : SnackBarAction(label: actionLabel!, onPressed: onAction),
     );
   }
 }
 
 class _FeedbackBody extends StatelessWidget {
-  const _FeedbackBody({required this.message, required this.kind});
+  const _FeedbackBody({
+    required this.message,
+    required this.kind,
+    required this.action,
+  });
+  final SnackBarAction? action;
   final String message;
   final ShioriFeedbackKind kind;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Row(
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final media = MediaQuery.of(context);
+    final inset = theme.snackBarTheme.insetPadding?.bottom ?? ShioriSpace.item;
+    final height = media.size.height - media.viewPadding.vertical - inset;
+    final style = DefaultTextStyle.of(context).style;
+    final lineHeight =
+        media.textScaler.scale(style.fontSize ?? 14) * (style.height ?? 1.5);
+    final room =
+        height -
+        ShioriSpace.section -
+        (action == null ? 0 : kMinInteractiveDimension + ShioriSpace.item);
+    final lines = (room / lineHeight).floor().clamp(
+      1,
+      kind == ShioriFeedbackKind.error ? 8 : 4,
+    );
+    final body = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         ExcludeSemantics(
           child: Icon(
@@ -141,11 +154,72 @@ class _FeedbackBody extends StatelessWidget {
           ),
         ),
         const SizedBox(width: ShioriSpace.medium),
-        Expanded(
-          child: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
+        Flexible(
+          child: Text(
+            message,
+            maxLines: lines,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
     );
+    if (action == null) {
+      return Padding(
+        padding: const EdgeInsets.all(ShioriSpace.item),
+        child: body,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        ShioriSpace.item,
+        ShioriSpace.small,
+        ShioriSpace.small,
+        ShioriSpace.tight,
+      ),
+      child: OverflowBar(
+        spacing: ShioriSpace.small,
+        alignment: MainAxisAlignment.spaceBetween,
+        overflowAlignment: OverflowBarAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: ShioriSpace.small),
+            child: body,
+          ),
+          action!,
+        ],
+      ),
+    );
+  }
+}
+
+/// The root messenger is outside the workspace. Reserve the actual navigation
+/// bar only while it is visible, not on pushed pages or during selection.
+class FeedbackBottomBar extends StatefulWidget {
+  const FeedbackBottomBar({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<FeedbackBottomBar> createState() => _FeedbackBottomBarState();
+}
+
+class _FeedbackBottomBarState extends State<FeedbackBottomBar> {
+  _ShioriFeedbackHostState? _host;
+
+  @override
+  Widget build(BuildContext context) {
+    _host = context.findAncestorStateOfType<_ShioriFeedbackHostState>();
+    final visible = ModalRoute.isCurrentOf(context) != false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _host?._reserveBar(visible ? context.size!.height : 0);
+    });
+    return widget.child;
+  }
+
+  @override
+  void dispose() {
+    final host = _host;
+    WidgetsBinding.instance.addPostFrameCallback((_) => host?._reserveBar(0));
+    super.dispose();
   }
 }
 
@@ -208,6 +282,12 @@ class ShioriFeedbackHost extends StatefulWidget {
 }
 
 class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
+  double _barHeight = 0;
+
+  void _reserveBar(double height) {
+    if (mounted && height != _barHeight) setState(() => _barHeight = height);
+  }
+
   final _notices = <(BuildContext, String)>{};
   // Retain delivery across modals; Material still owns timers and animations.
   final _pending =
@@ -349,8 +429,9 @@ class _ShioriFeedbackHostState extends State<ShioriFeedbackHost> {
                 gutter,
                 ShioriSpace.item +
                     math.max(
-                      0,
-                      media.viewInsets.bottom - media.viewPadding.bottom,
+                      0.0,
+                      math.max(media.viewInsets.bottom, _barHeight) -
+                          media.viewPadding.bottom,
                     ),
               ),
             ),

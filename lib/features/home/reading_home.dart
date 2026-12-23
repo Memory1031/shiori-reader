@@ -495,7 +495,7 @@ class _ReadingHomeState extends State<ReadingHome> {
               _history.hasPages ||
               !_mainSection(_navigation.section)
           ? null
-          : _mobileNavigation(context),
+          : FeedbackBottomBar(child: _mobileNavigation(context)),
       groups: [
         [
           ShellItem(

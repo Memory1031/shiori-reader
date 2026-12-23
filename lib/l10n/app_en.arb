@@ -456,7 +456,7 @@
   "importFailedTitle": "Import failed",
   "importStopping": "Stopping…",
   "importDiscarding": "Removing temporary copies…",
-  "importHint": "Supports TXT (≤16 MiB) and EPUB (≤64 MiB).",
+  "importHint": "Supports TXT (≤16 MB) and EPUB (≤64 MB).",
   "importChoose": "Choose file",
   "importStart": "Import",
   "importRetry": "Retry",
@@ -542,7 +542,7 @@
       }
     }
   },
-  "importTooLarge": "The file exceeds 128 MiB. Choose a smaller file.",
+  "importTooLarge": "The file exceeds 128 MB. Choose a smaller file.",
   "importBatchLimit": "The selection exceeds the batch import limit. Choose fewer or smaller files.",
   "importMultiple": "Only one file can be received at a time. Select again.",
   "importBusy": "Receiving other files. Try again shortly, or review pending imports.",
@@ -885,8 +885,8 @@
   "@importStopAdded": {"placeholders": {"count": {"type": "int"}}},
   "importStopRemaining": "{count, plural, =1{1 file pending} other{{count} files pending}}",
   "@importStopRemaining": {"placeholders": {"count": {"type": "int"}}},
-  "importTxtTooLarge": "TXT files must be 16 MiB or smaller. Split the book and select the files again.",
-  "importEpubTooLarge": "EPUB files must be 64 MiB or smaller. Choose a smaller file.",
+  "importTxtTooLarge": "TXT files must be 16 MB or smaller. Split the book and select the files again.",
+  "importEpubTooLarge": "EPUB files must be 64 MB or smaller. Choose a smaller file.",
   "importPendingCount": "{count, plural, =1{1 file awaiting import} other{{count} files awaiting import}}",
   "@importPendingCount": {
     "placeholders": {
@@ -895,7 +895,7 @@
       }
     }
   },
-  "importInboxFull": "The inbox is full (64 files / 512 MiB). Import or discard pending files in Shiori, then share again.",
+  "importInboxFull": "The inbox is full (64 files / 512 MB). Import or discard pending files in Shiori, then share again.",
   "importPublicationUncertain": "Files may have been received. Check pending files in Shiori before sharing again.",
   "importLater": "Later",
   "readerChapterProgressLoading": "Chapter progress loading",
