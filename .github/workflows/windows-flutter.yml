@@ -25,6 +25,9 @@ jobs:
       - name: 核对 Flutter SDK 版本
         shell: pwsh
         run: |
+          # 首次运行会在标准输出中打印 Flutter 工具初始化日志，先单独完成初始化。
+          flutter --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $expected = (Get-Content .fvmrc -Raw | ConvertFrom-Json).flutter
-          $actual = (flutter --version --machine | ConvertFrom-Json).frameworkVersion
+          $actual = (flutter --version --machine | Out-String | ConvertFrom-Json).frameworkVersion
           if ($actual -ne $expected) { throw "Expected Flutter $expected, got $actual" }
