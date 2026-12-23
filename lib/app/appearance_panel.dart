@@ -154,7 +154,7 @@ class _ShelfSample extends CustomPainter {
       final palette = brightness == Brightness.light
           ? ShioriPalette.light
           : ShioriPalette.dark;
-      final ink = accentColor(accent, brightness);
+      final mark = accentMarkColor(accent, brightness);
       final paint = Paint();
       canvas.drawRect(
         Offset.zero & Size(width, 58),
@@ -179,7 +179,7 @@ class _ShelfSample extends CustomPainter {
           49 - height,
           coverWidth,
           height,
-          Color.lerp(palette.surfaceSubtle, ink, [.88, .38, .62][i])!,
+          Color.lerp(palette.surfaceSubtle, mark, [.88, .38, .62][i])!,
         );
         bar(
           x + coverWidth * .28,
@@ -329,7 +329,7 @@ class _AccentChoices extends StatelessWidget {
     final theme = Theme.of(context), colors = theme.colorScheme;
     Widget option(AppAccent accent) {
       final active = accent == selected;
-      final color = accentColor(accent, theme.brightness);
+      final color = accentMarkColor(accent, theme.brightness);
       return TextButton(
         key: ValueKey(accent),
         onPressed: () => onSelect(accent),
@@ -355,7 +355,7 @@ class _AccentChoices extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: active ? color : Colors.transparent,
+                    color: active ? colors.primary : Colors.transparent,
                     width: 1.5,
                   ),
                 ),
@@ -368,7 +368,7 @@ class _AccentChoices extends StatelessWidget {
                       ? Icon(
                           Icons.check_rounded,
                           size: 21,
-                          color: colors.onPrimary,
+                          color: theme.onAccentMark,
                         )
                       : null,
                 ),

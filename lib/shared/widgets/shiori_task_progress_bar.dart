@@ -9,7 +9,8 @@ class ShioriTaskProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final radius = BorderRadius.circular(ShioriShape.indicator);
     if (value == null && MediaQuery.disableAnimationsOf(context)) {
       return Semantics(
@@ -30,7 +31,7 @@ class ShioriTaskProgressBar extends StatelessWidget {
                 widthFactor: 1 / 3,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: colors.primary,
+                    color: theme.accentMark,
                     borderRadius: radius,
                   ),
                 ),
@@ -45,7 +46,7 @@ class ShioriTaskProgressBar extends StatelessWidget {
       semanticsLabel: semanticsLabel,
       minHeight: ShioriSpace.tight,
       borderRadius: radius,
-      color: colors.primary,
+      color: theme.accentMark,
       backgroundColor: colors.outlineVariant,
     );
   }

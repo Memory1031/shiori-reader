@@ -85,7 +85,9 @@ class LaunchView extends StatelessWidget {
                     backgroundColor: colors.outlineVariant.withValues(
                       alpha: .4,
                     ),
-                    color: colors.primary.withValues(alpha: .65),
+                    color: theme.brightness == Brightness.light
+                        ? theme.accentMark
+                        : colors.primary.withValues(alpha: .65),
                     semanticsLabel: l.launchLoading,
                   ),
                 ),

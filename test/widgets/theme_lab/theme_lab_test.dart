@@ -19,10 +19,47 @@ void main() {
       for (final brightness in Brightness.values) {
         final t = shioriTheme(brightness, accent: accent),
             p = t.extension<ShioriPalette>()!;
+        final light = brightness == Brightness.light;
+        expect(
+          contrast(t.onAccentMark, t.accentMark),
+          greaterThanOrEqualTo(4.5),
+        );
+        if (light) {
+          expect(t.progressIndicatorTheme.color, t.accentMark);
+          expect(
+            t.accentMark.computeLuminance(),
+            greaterThan(p.accent.computeLuminance()),
+          );
+          expect(
+            t.accentMark.computeLuminance(),
+            lessThan(t.colorScheme.primaryContainer.computeLuminance()),
+          );
+          expect(
+            contrast(p.accent, t.colorScheme.primaryContainer),
+            greaterThanOrEqualTo(4.5),
+          );
+        } else {
+          final night = switch (accent) {
+            AppAccent.teal => const Color(0xff96cec0),
+            AppAccent.blueGrey => const Color(0xffacc8df),
+            AppAccent.warmBrown => const Color(0xffdabb9b),
+            AppAccent.softPink => const Color(0xffe5b6c8),
+          };
+          expect(t.accentMark, night);
+          expect(t.colorScheme.primary, night);
+          expect(t.onAccentMark, p.paper);
+        }
         for (final background in [p.paper, p.surface]) {
           expect(contrast(p.ink, background), greaterThanOrEqualTo(4.5));
           expect(contrast(p.secondary, background), greaterThanOrEqualTo(4.5));
-          expect(contrast(p.accent, background), greaterThanOrEqualTo(3));
+        }
+        for (final background in [
+          p.paper,
+          p.surface,
+          if (light) ShioriReaderPaper.warm,
+        ]) {
+          expect(contrast(p.accent, background), greaterThanOrEqualTo(4.5));
+          expect(contrast(t.accentThumb, background), greaterThanOrEqualTo(3));
         }
         expect(
           contrast(

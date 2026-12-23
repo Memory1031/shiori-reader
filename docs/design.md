@@ -25,8 +25,9 @@ Shiori 的视觉语言与组件约定。实现以 [主题与 token](../lib/app/t
 | ink | `onSurface` | 正文与标题 |
 | secondary | `onSurfaceVariant` / `bodySmall` | 次要文字、元数据、未激活图标 |
 | separator | `outlineVariant` | 分隔线、描边 |
-| accent | `primary` | 强调色，随用户设置变化 |
-| accent fill | `primaryContainer`（浅色） | 浅色主题下 FilledButton 与导航指示器的淡色底 |
+| accent ink | `primary` | 强调文字、细图标、焦点和选中描边 |
+| accent mark | `ThemeData.accentMark` | 色板、进度条、开关和选中标记，勾选图标用 `onAccentMark` |
+| accent fill | `primaryContainer`（浅色） | 浅色主题下 FilledButton、导航指示器和分段控件的淡色底 |
 | error | `error` | 破坏性动作与失败状态 |
 
 - 强调色有青绿、蓝灰、暖棕、淡粉四种，各有明暗两套。新设计在四种强调色和明暗主题下都要成立，

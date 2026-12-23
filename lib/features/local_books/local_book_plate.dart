@@ -86,17 +86,21 @@ class FileBookplate extends StatelessWidget {
       0,
       (sum, c) => (sum * 31 + c) & 0x7fffffff,
     );
-    final accent = accentColor(
-      AppAccent.values[seed % AppAccent.values.length],
-      theme.brightness,
-    );
+    final family = AppAccent.values[seed % AppAccent.values.length];
+    final accent = accentMarkColor(family, theme.brightness);
     final solid = seed.isEven;
-    final base = solid
-        ? Color.lerp(accent, ShioriPalette.dark.paper, .2)!
-        : Color.lerp(ShioriPalette.light.paper, accent, .24)!;
-    final ink = solid
-        ? ShioriPalette.light.paper
-        : Color.lerp(accent, ShioriPalette.dark.paper, .55)!;
+    final Color base, ink;
+    if (theme.brightness == Brightness.light) {
+      base = solid ? accent : accentFillColor(family, theme.brightness);
+      ink = solid ? theme.onAccentMark : accentColor(family, theme.brightness);
+    } else {
+      base = solid
+          ? Color.lerp(accent, ShioriPalette.dark.paper, .2)!
+          : Color.lerp(ShioriPalette.light.paper, accent, .24)!;
+      ink = solid
+          ? ShioriPalette.light.paper
+          : Color.lerp(accent, ShioriPalette.dark.paper, .55)!;
+    }
     final initial = title.trim().characters.firstOrNull;
     return ExcludeSemantics(
       child: ColoredBox(

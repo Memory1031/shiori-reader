@@ -20,7 +20,7 @@ class ShioriPalette extends ThemeExtension<ShioriPalette> {
     surface: Color(0xfffffcf8),
     ink: Color(0xff302c2b),
     secondary: Color(0xff70686b),
-    accent: Color(0xff52756b),
+    accent: Color(0xff426f62),
     separator: Color(0xffded8d5),
   );
   static const dark = ShioriPalette(
@@ -189,37 +189,78 @@ class ShioriType extends ThemeExtension<ShioriType> {
 
 @immutable
 class ShioriAccent extends ThemeExtension<ShioriAccent> {
-  const ShioriAccent(this.value);
+  const ShioriAccent(this.value, this.mark);
   final AppAccent value;
+  final Color mark;
+
   @override
-  ShioriAccent copyWith({AppAccent? value}) =>
-      ShioriAccent(value ?? this.value);
+  ShioriAccent copyWith({AppAccent? value, Color? mark}) =>
+      ShioriAccent(value ?? this.value, mark ?? this.mark);
   @override
-  ShioriAccent lerp(covariant ShioriAccent? other, double t) =>
-      t < .5 ? this : other ?? this;
+  ShioriAccent lerp(covariant ShioriAccent? other, double t) => other == null
+      ? this
+      : ShioriAccent(
+          t < .5 ? value : other.value,
+          Color.lerp(mark, other.mark, t)!,
+        );
 }
 
-Color accentColor(AppAccent accent, Brightness brightness) =>
-    switch ((accent, brightness)) {
-      (AppAccent.teal, Brightness.light) => const Color(0xff52756b),
-      (AppAccent.teal, Brightness.dark) => const Color(0xff96cec0),
-      (AppAccent.blueGrey, Brightness.light) => const Color(0xff5b7185),
-      (AppAccent.blueGrey, Brightness.dark) => const Color(0xffacc8df),
-      (AppAccent.warmBrown, Brightness.light) => const Color(0xff81694f),
-      (AppAccent.warmBrown, Brightness.dark) => const Color(0xffdabb9b),
-      (AppAccent.softPink, Brightness.light) => const Color(0xff976478),
-      (AppAccent.softPink, Brightness.dark) => const Color(0xffe5b6c8),
+// Keep text and fine strokes legible on both the regular and warm paper.
+// The middle tone is for solid marks, not for text on the page.
+({Color ink, Color mark, Color fill}) _dayAccent(AppAccent accent) =>
+    switch (accent) {
+      AppAccent.teal => const (
+        ink: Color(0xff426f62),
+        mark: Color(0xff83b8a8),
+        fill: Color(0xffe0f0e9),
+      ),
+      AppAccent.blueGrey => const (
+        ink: Color(0xff466783),
+        mark: Color(0xff91b4d2),
+        fill: Color(0xffe4eff9),
+      ),
+      AppAccent.warmBrown => const (
+        ink: Color(0xff795b40),
+        mark: Color(0xffc9a682),
+        fill: Color(0xfff6e9da),
+      ),
+      AppAccent.softPink => const (
+        ink: Color(0xff8b526b),
+        mark: Color(0xffd9a0b5),
+        fill: Color(0xfff9e6ee),
+      ),
     };
 
-/// Pastel fills and swatches; foreground accents retain readable contrast.
-Color accentFillColor(AppAccent accent, Brightness brightness) {
-  if (brightness == Brightness.dark) return accentColor(accent, brightness);
+Color accentColor(AppAccent accent, Brightness brightness) {
+  if (brightness == Brightness.light) return _dayAccent(accent).ink;
   return switch (accent) {
-    AppAccent.teal => const Color(0xffdce9de),
-    AppAccent.blueGrey => const Color(0xffdfe8f0),
-    AppAccent.warmBrown => const Color(0xffefe3d4),
-    AppAccent.softPink => const Color(0xfff3dfe7),
+    AppAccent.teal => const Color(0xff96cec0),
+    AppAccent.blueGrey => const Color(0xffacc8df),
+    AppAccent.warmBrown => const Color(0xffdabb9b),
+    AppAccent.softPink => const Color(0xffe5b6c8),
   };
+}
+
+Color accentMarkColor(AppAccent accent, Brightness brightness) =>
+    brightness == Brightness.light
+    ? _dayAccent(accent).mark
+    : accentColor(accent, brightness);
+
+Color accentFillColor(AppAccent accent, Brightness brightness) =>
+    brightness == Brightness.light
+    ? _dayAccent(accent).fill
+    : accentColor(accent, brightness);
+
+extension ShioriAccentColors on ThemeData {
+  Color get accentMark =>
+      extension<ShioriAccent>()?.mark ?? colorScheme.primary;
+  // A slider thumb is smaller than a swatch and has to stand out on warm paper too.
+  Color get accentThumb => brightness == Brightness.light
+      ? Color.lerp(accentMark, colorScheme.primary, .6)!
+      : colorScheme.primary;
+  Color get onAccentMark => brightness == Brightness.light
+      ? colorScheme.onSurface
+      : colorScheme.onPrimary;
 }
 
 AppAccent appAccentOf(BuildContext context) =>
@@ -252,6 +293,7 @@ ThemeData shioriTheme(
           .copyWith(accent: accentColor(accent, brightness));
   final light = brightness == Brightness.light;
   final fill = accentFillColor(accent, brightness);
+  final mark = accentMarkColor(accent, brightness);
   final scheme =
       ColorScheme.fromSeed(
         seedColor: p.accent,
@@ -305,13 +347,16 @@ ThemeData shioriTheme(
     scaffoldBackgroundColor: p.paper,
     extensions: [
       p,
-      ShioriAccent(accent),
+      ShioriAccent(accent, mark),
       ShioriType(
         brand: text(32).copyWith(letterSpacing: 3),
         displayTitle: text(22, weight: FontWeight.w600).copyWith(height: 1.35),
         badge: text(10, weight: FontWeight.w500).copyWith(height: 1.05),
       ),
     ],
+    progressIndicatorTheme: light
+        ? ProgressIndicatorThemeData(color: mark)
+        : null,
     dividerColor: p.separator,
     // Soft accent-tinted states instead of Material's grey overlays, and no
     // ripple: a press only deepens the tint, matching the list rows.

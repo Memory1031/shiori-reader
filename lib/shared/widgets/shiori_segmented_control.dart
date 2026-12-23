@@ -31,7 +31,7 @@ class ShioriSegmentedControl extends StatelessWidget {
     final radius = BorderRadius.circular(ShioriShape.control - inset);
     final selectedColor = theme.brightness == Brightness.dark
         ? Color.lerp(colors.surface, colors.onSurface, .14)!
-        : colors.surface;
+        : colors.primaryContainer;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.onSurface.withValues(alpha: .05),

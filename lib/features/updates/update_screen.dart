@@ -351,7 +351,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
                       child: Column(
                         children: [
                           SwitchListTile.adaptive(
-                            activeTrackColor: theme.colorScheme.primary,
+                            activeTrackColor: theme.accentMark,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
                             ),

@@ -356,6 +356,9 @@ class _Appearance extends StatelessWidget {
                   Switch.adaptive(
                     key: const ValueKey('reader-follow-system'),
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    activeTrackColor: theme.brightness == Brightness.light
+                        ? theme.accentMark
+                        : null,
                     value: following,
                     onChanged: follow,
                   ),
@@ -455,13 +458,13 @@ class _PaperSwatch extends StatelessWidget {
                       width: 18,
                       height: 18,
                       decoration: BoxDecoration(
-                        color: scheme.primary,
+                        color: theme.accentMark,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
                         Icons.check,
                         size: 12,
-                        color: scheme.onPrimary,
+                        color: theme.onAccentMark,
                       ),
                     ),
                   ),
@@ -704,9 +707,9 @@ class _FontSize extends StatelessWidget {
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 4,
-                activeTrackColor: scheme.primary,
+                activeTrackColor: theme.accentMark,
                 inactiveTrackColor: scheme.onSurface.withValues(alpha: .1),
-                thumbColor: scheme.primary,
+                thumbColor: theme.accentThumb,
                 overlayColor: scheme.primary.withValues(alpha: .12),
                 thumbShape: const RoundSliderThumbShape(
                   enabledThumbRadius: 8,
@@ -903,7 +906,7 @@ class _Segmented<T> extends StatelessWidget {
     const inset = 3.0;
     final raised = theme.brightness == Brightness.dark
         ? Color.lerp(scheme.surface, scheme.onSurface, .14)!
-        : scheme.surface;
+        : scheme.primaryContainer;
     final radius = BorderRadius.circular(ShioriShape.control - inset);
     return Container(
       padding: const EdgeInsets.all(inset),

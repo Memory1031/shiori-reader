@@ -379,7 +379,8 @@ class BookSelectionCheck extends StatelessWidget {
   static const size = 24.0;
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final duration = ShioriMotion.of(context, ShioriMotion.feedback);
     return ExcludeSemantics(
       child: IgnorePointer(
@@ -394,7 +395,7 @@ class BookSelectionCheck extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: selected
-                    ? colors.primary
+                    ? theme.accentMark
                     : colors.surface.withValues(alpha: overArtwork ? .82 : 0),
                 border: Border.all(
                   color: selected
@@ -419,7 +420,7 @@ class BookSelectionCheck extends StatelessWidget {
                 child: AnimatedOpacity(
                   duration: duration,
                   opacity: selected ? 1 : 0,
-                  child: Icon(Icons.check, size: 16, color: colors.onPrimary),
+                  child: Icon(Icons.check, size: 16, color: theme.onAccentMark),
                 ),
               ),
             ),

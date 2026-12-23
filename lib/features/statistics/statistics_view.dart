@@ -1023,7 +1023,7 @@ class _ReadingChartState extends State<_ReadingChart> {
                           maximum: step * 2 * unit,
                           selected: selected,
                           hovered: _hovered,
-                          color: theme.colorScheme.primary,
+                          color: theme.accentMark,
                           line: theme.colorScheme.outlineVariant.withValues(
                             alpha: .45,
                           ),
@@ -1141,7 +1141,7 @@ class _ReadingChartState extends State<_ReadingChart> {
           children: [
             DecoratedBox(
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary,
+                color: theme.accentMark,
                 shape: BoxShape.circle,
               ),
               child: const SizedBox.square(dimension: 8),
@@ -1416,7 +1416,7 @@ class _RecordSettingsState extends State<_RecordSettings> {
               style: theme.textTheme.bodySmall,
             ),
             value: c.enabled,
-            activeTrackColor: theme.colorScheme.primary,
+            activeTrackColor: theme.accentMark,
             onChanged: _busy || c.settings == null
                 ? null
                 : (value) => _run(() => c.setEnabled(value)),

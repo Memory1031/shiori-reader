@@ -157,7 +157,7 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
                 trackShape: const _FlushSliderTrackShape(
                   horizontalInset: _thumbRadius + _thumbHalo,
                 ),
-                activeTrackColor: scheme.primary,
+                activeTrackColor: theme.accentMark,
                 inactiveTrackColor: scheme.onSurface.withValues(alpha: .1),
                 disabledActiveTrackColor: scheme.onSurface.withValues(
                   alpha: .16,
@@ -165,7 +165,7 @@ class _ReaderProgressPanelState extends State<ReaderProgressPanel> {
                 disabledInactiveTrackColor: scheme.onSurface.withValues(
                   alpha: .07,
                 ),
-                thumbColor: scheme.primary,
+                thumbColor: theme.accentThumb,
                 disabledThumbColor: disabledThumb,
                 overlayColor: scheme.primary.withValues(alpha: .12),
                 thumbShape: _PaperSliderThumbShape(
@@ -296,7 +296,9 @@ class _BookProgress extends StatelessWidget {
             borderRadius: BorderRadius.circular(ShioriShape.indicator),
             value: fraction,
             backgroundColor: scheme.onSurface.withValues(alpha: .08),
-            color: scheme.primary.withValues(alpha: .65),
+            color: theme.brightness == Brightness.light
+                ? theme.accentMark
+                : scheme.primary.withValues(alpha: .65),
           ),
         ),
       ],

@@ -193,7 +193,7 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
           SwitchListTile.adaptive(
             key: const ValueKey('prefetch-current'),
             contentPadding: EdgeInsets.zero,
-            activeTrackColor: theme.colorScheme.primary,
+            activeTrackColor: theme.accentMark,
             title: Text(l.prefetchCurrent, style: theme.textTheme.bodyMedium),
             value: state.currentEnabled,
             onChanged: _saving
@@ -208,7 +208,7 @@ class _PrefetchPanelState extends State<PrefetchPanel> {
           SwitchListTile.adaptive(
             key: const ValueKey('prefetch-next'),
             contentPadding: EdgeInsets.zero,
-            activeTrackColor: theme.colorScheme.primary,
+            activeTrackColor: theme.accentMark,
             title: Text(l.prefetchNext, style: theme.textTheme.bodyMedium),
             value: state.nextEnabled,
             onChanged: _saving

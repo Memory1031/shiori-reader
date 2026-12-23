@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/app/app_controller.dart';
 import 'package:shiori/app/bootstrap.dart';
+import 'package:shiori/app/theme/shiori_theme.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 
@@ -118,7 +119,12 @@ void main() {
       for (final mode in ['Light', 'Dark']) {
         await tester.tap(find.widgetWithText(TextButton, mode).last);
         await tester.pumpAndSettle();
-        for (final label in ['Soft teal', 'Blue grey']) {
+        for (final label in [
+          'Soft teal',
+          'Blue grey',
+          'Warm brown',
+          'Soft pink',
+        ]) {
           final option = find.widgetWithText(TextButton, label).last;
           await tester.tap(option);
           await tester.pumpAndSettle();
@@ -162,8 +168,15 @@ void main() {
             expect(
               (tester.widget<DecoratedBox>(swatch).decoration as BoxDecoration)
                   .color,
-              Theme.of(tester.element(option)).colorScheme.primary,
+              Theme.of(tester.element(option)).accentMark,
             );
+            final check = tester.widget<Icon>(
+              find.descendant(
+                of: option,
+                matching: find.byIcon(Icons.check_rounded),
+              ),
+            );
+            expect(check.color, Theme.of(tester.element(option)).onAccentMark);
           }
         }
       }

@@ -14,7 +14,7 @@ class ShelfProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final primary = theme.colorScheme.primary;
+    final mark = theme.accentMark;
     final style = theme.textTheme.bodySmall?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -32,8 +32,10 @@ class ShelfProgress extends StatelessWidget {
               value: fraction,
               minHeight: 3,
               borderRadius: BorderRadius.circular(ShioriShape.indicator),
-              color: primary.withValues(alpha: .75),
-              backgroundColor: primary.withValues(alpha: .10),
+              color: theme.brightness == Brightness.light
+                  ? mark
+                  : mark.withValues(alpha: .75),
+              backgroundColor: theme.colorScheme.primary.withValues(alpha: .10),
               stopIndicatorRadius: 0,
             ),
           ),

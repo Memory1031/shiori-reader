@@ -387,8 +387,8 @@ class _CacheScreenState extends State<CacheScreen> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
-    final textColor = colors.primary;
-    final imageColor = colors.primary.withValues(alpha: .4);
+    final textColor = theme.accentMark;
+    final imageColor = textColor.withValues(alpha: .4);
     Widget legend(Color color, String label) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
