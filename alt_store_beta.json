@@ -16,6 +16,17 @@
       "name": "Shiori Beta",
       "versions": [
         {
+          "version": "1.5.0",
+          "buildVersion": "28",
+          "marketingVersion": "1.5.0",
+          "date": "2026-12-23T03:00:48Z",
+          "localizedDescription": "Shiori 1.5.0\n\n完整更新内容请查看：\nhttps://github.com/Memory1031/shiori-reader/releases/tag/v1.5.0",
+          "downloadURL": "https://github.com/Memory1031/shiori-reader/releases/download/v1.5.0/shiori-reader-v1.5.0-ios-arm64-altstore.ipa",
+          "size": 17799329,
+          "sha256": "1884fb40fa0fd7038955b33dc4bb57ea0c7c4849f24ed3418091ddf6f4ff1260",
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.4.7",
           "buildVersion": "27",
           "marketingVersion": "1.4.7",
