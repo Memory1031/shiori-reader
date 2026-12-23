@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
+import 'package:shiori/domain/contracts/import_source.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/local_books/local_books_screen.dart';
 import 'package:shiori/features/local_books/local_reparse_flow.dart';
@@ -128,7 +129,7 @@ void main() {
             .onPressed,
         isNull,
       );
-      await tester.tap(find.widgetWithText(TextButton, h.l.importCancel));
+      await tester.tap(find.widgetWithText(OutlinedButton, h.l.importCancel));
       await tester.pumpAndSettle();
       expect(h.store.calls, isEmpty);
       expect(h.importer.maintenanceBlocked, isFalse);
@@ -212,7 +213,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.calls, isEmpty);
       expect(h.importer.maintenanceBlocked, isTrue);
-      h.source.receive(id: 'during-maintenance');
+      h.source.receive(
+        id: 'during-maintenance',
+        delivery: ImportDelivery.share,
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('import-dismiss-barrier')),

@@ -89,12 +89,11 @@ void main() {
       final l = AppLocalizations.of(tester.element(find.byType(CacheScreen)));
       expect(find.byTooltip(l.cacheRefresh), findsOneWidget);
       expect(find.text(l.cacheClearAll), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('cache-storage-actions')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l.cacheClearAll));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
-      await tester.tap(find.text(l.cacheAbout));
+      expect(find.byKey(const ValueKey('cache-storage')), findsNothing);
+      expect(find.text(l.offlineEmptyTitle), findsOneWidget);
+      expect(find.text(l.offlineEmptyHint), findsOneWidget);
+      expect(find.text(l.cacheCounts(0, 0)), findsNothing);
+      await tester.tap(find.byTooltip(l.cacheAbout));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -427,7 +426,7 @@ void main() {
       pending.complete(Success(earlier));
       await tester.pumpAndSettle();
       expect(find.text('Fixture book'), findsNothing);
-      expect(find.text('No cached chapters yet'), findsOneWidget);
+      expect(find.text('No offline content yet'), findsOneWidget);
     },
   );
 

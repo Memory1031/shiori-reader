@@ -147,6 +147,22 @@ class _CacheScreenState extends State<CacheScreen> {
     await _load();
   }
 
+  void _showAbout() {
+    final l = AppLocalizations.of(context);
+    Widget info(BuildContext panel) => ShioriActionPanel(
+      title: l.cacheAbout,
+      content: Text(l.cacheOfflineHint),
+      actions: [
+        ShioriPanelAction(
+          l.readerGotIt,
+          () => Navigator.pop(panel),
+          primary: true,
+        ),
+      ],
+    );
+    showShioriPanel<void>(context, builder: info, dialogBuilder: info);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -173,58 +189,95 @@ class _CacheScreenState extends State<CacheScreen> {
           : const Icon(Icons.refresh),
     );
     final initial = _overview == null;
-    Widget content(EdgeInsets padding) => ListView(
-      key: _viewport,
-      controller: pointer ? _scroll : null,
-      padding: padding,
-      children: [
-        if (initial && _busy)
-          const LoadingView()
-        else if (initial && _failure != null)
-          FailureView(failure: _failure!, onRetry: _load)
-        else ...[
-          if (_failure != null)
-            FailureView(
-              failure: _failure!,
-              onRetry: _load,
-              retryAvailable: !_busy,
-            ),
-          _storage(context, groups.length),
-          const SizedBox(height: ShioriSpace.section),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: ShioriSpace.medium,
-            runSpacing: ShioriSpace.tight,
-            children: [
-              Text(l.cacheBooks, style: theme.textTheme.titleMedium),
-              Text(
-                l.cacheCounts(groups.length, _overview?.chapters.length ?? 0),
-                style: theme.textTheme.bodySmall,
+    final empty =
+        entries.isEmpty &&
+        _overview?.textBytes == 0 &&
+        _overview?.imageBytes == 0;
+    final actions = [
+      if (empty)
+        IconButton(
+          tooltip: l.cacheAbout,
+          icon: const Icon(Icons.info_outline),
+          onPressed: _showAbout,
+        ),
+      refresh,
+    ];
+    Widget content(EdgeInsets padding) {
+      if (empty) {
+        if (_failure case final failure?) {
+          return FailureView(
+            failure: failure,
+            onRetry: _load,
+            retryAvailable: !_busy,
+          );
+        }
+        return EmptyView(
+          message: l.offlineEmptyTitle,
+          hint: l.offlineEmptyHint,
+        );
+      }
+      return ListView(
+        key: _viewport,
+        controller: pointer ? _scroll : null,
+        padding: padding,
+        children: [
+          if (initial && _busy)
+            const LoadingView()
+          else if (initial && _failure != null)
+            FailureView(failure: _failure!, onRetry: _load)
+          else ...[
+            if (_failure != null)
+              FailureView(
+                failure: _failure!,
+                onRetry: _load,
+                retryAvailable: !_busy,
               ),
-            ],
-          ),
-          const SizedBox(height: ShioriSpace.medium),
-          if (groups.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: ShioriSpace.section,
+            _storage(context, groups.length),
+            const SizedBox(height: ShioriSpace.section),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: ShioriSpace.medium,
+              runSpacing: ShioriSpace.tight,
+              children: [
+                Text(l.cacheBooks, style: theme.textTheme.titleMedium),
+                Text(
+                  l.cacheCounts(groups.length, _overview?.chapters.length ?? 0),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: ShioriSpace.medium),
+            if (groups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: ShioriSpace.section,
+                ),
+                child: EmptyView(message: l.cacheEmpty),
               ),
-              child: EmptyView(message: l.cacheEmpty),
-            ),
-          for (final group in entries)
-            // Book identity also survives an inserted refresh failure banner.
-            KeyedSubtree(
-              key: ValueKey(('cache-book', group.key)),
-              child: _book(context, group.key, group.value),
-            ),
+            for (final group in entries)
+              // Book identity also survives an inserted refresh failure banner.
+              KeyedSubtree(
+                key: ValueKey(('cache-book', group.key)),
+                child: _book(context, group.key, group.value),
+              ),
+          ],
         ],
-      ],
-    );
+      );
+    }
+
     return Scaffold(
       appBar: desktop
           ? null
-          : AppBar(title: Text(l.cacheTitle), actions: [refresh]),
+          : AppBar(
+              title: Text(l.cacheTitle, maxLines: 2),
+              toolbarHeight:
+                  MediaQuery.textScalerOf(context).scale(20) > 24 &&
+                      MediaQuery.sizeOf(context).width < 400
+                  ? MediaQuery.textScalerOf(context).scale(52)
+                  : null,
+              actions: actions,
+            ),
       body: desktop
           ? SafeArea(
               top: false,
@@ -237,7 +290,7 @@ class _CacheScreenState extends State<CacheScreen> {
                           ModalRoute.of(context)?.impliesAppBarDismissal == true
                           ? const BackButton()
                           : null,
-                      actions: [refresh],
+                      actions: actions,
                     ),
                   ),
                   Expanded(
@@ -397,22 +450,7 @@ class _CacheScreenState extends State<CacheScreen> {
                     if (value == 'clear') {
                       _clear(widget.novel);
                     } else {
-                      Widget info(BuildContext panel) => ShioriActionPanel(
-                        title: l.cacheAbout,
-                        content: Text(l.cacheOfflineHint),
-                        actions: [
-                          ShioriPanelAction(
-                            l.readerGotIt,
-                            () => Navigator.pop(panel),
-                            primary: true,
-                          ),
-                        ],
-                      );
-                      showShioriPanel<void>(
-                        context,
-                        builder: info,
-                        dialogBuilder: info,
-                      );
+                      _showAbout();
                     }
                   },
                   itemBuilder: (_) => [

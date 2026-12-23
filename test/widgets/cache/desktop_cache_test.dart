@@ -215,10 +215,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('cache-refresh')));
       await tester.pumpAndSettle();
       expect(find.byType(EmptyView), findsOneWidget);
-      expect(
-        tester.getRect(find.byKey(const ValueKey('cache-storage'))).center.dx,
-        toolbar.center.dx,
-      );
+      expect(find.byKey(const ValueKey('cache-storage')), findsNothing);
+      expect(tester.getCenter(find.byType(EmptyView)).dx, toolbar.center.dx);
       cache.data = DesktopCache().data;
       cache.prefetch.emit(PrefetchPhase.running);
       await tester.pump();

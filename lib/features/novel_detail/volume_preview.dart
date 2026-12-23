@@ -101,9 +101,11 @@ class VolumePreview extends StatelessWidget {
               controller.failure != null &&
               controller.failure!.retryPolicy != RetryPolicy.never)
             _boxed(
-              TextButton(
-                onPressed: controller.canLoad ? controller.load : null,
-                child: Text(l.retryAction),
+              RetryAction(
+                failure: controller.failure!,
+                available: controller.canLoad,
+                onRetry: controller.load,
+                textOnly: true,
               ),
             )
           else if (catalog == null)

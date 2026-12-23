@@ -484,6 +484,8 @@ void main() {
     await s.pump(books: 0, progress: false);
     expect(find.byType(EmptyView), findsOneWidget);
     expect(find.text(s.l.shelfBookCount(0)), findsNothing);
+    expect(find.byType(ShelfLayoutToggle), findsNothing);
+    expect(find.byKey(const ValueKey('book-multi-select')), findsNothing);
     expect(find.byType(ContinueReadingRow), findsNothing);
     expect(s.grid, isTrue);
     expect(tester.takeException(), isNull);

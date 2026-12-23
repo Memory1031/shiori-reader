@@ -854,6 +854,54 @@ abstract class AppLocalizations {
   /// **'Reading features are coming soon.'**
   String get readingFeaturesPending;
 
+  /// No description provided for @libraryReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get libraryReload;
+
+  /// No description provided for @shelfLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load your bookshelf'**
+  String get shelfLoadFailed;
+
+  /// No description provided for @localBooksLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load your local books'**
+  String get localBooksLoadFailed;
+
+  /// No description provided for @libraryRefreshFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t refresh. Showing the last available list.'**
+  String get libraryRefreshFailed;
+
+  /// No description provided for @importViewDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'View details'**
+  String get importViewDetails;
+
+  /// No description provided for @offlineEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No offline content yet'**
+  String get offlineEmptyTitle;
+
+  /// No description provided for @offlineEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapters cached while you read online will appear here.'**
+  String get offlineEmptyHint;
+
+  /// No description provided for @retryCountdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry in {seconds}s'**
+  String retryCountdown(int seconds);
+
   /// No description provided for @retryAction.
   ///
   /// In en, this message translates to:

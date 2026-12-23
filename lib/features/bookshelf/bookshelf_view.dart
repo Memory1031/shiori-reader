@@ -16,6 +16,7 @@ import '../local_books/local_book_plate.dart';
 import '../local_books/local_reparse_flow.dart';
 import '../local_books/local_reparse_controller.dart';
 import 'library_controller.dart';
+import 'library_load_failure.dart';
 import '../reader/book_progress_label.dart';
 import 'remove_shelf_book.dart';
 import 'book_batch_actions.dart';
@@ -30,6 +31,7 @@ class BookshelfView extends StatefulWidget {
     this.onDetails,
     this.localReparse,
     this.onImport,
+    this.hasPendingImports = false,
     this.images,
     this.header,
     this.layout,
@@ -61,6 +63,7 @@ class BookshelfView extends StatefulWidget {
   final ValueChanged<NovelKey>? onDetails;
   final VoidCallback onSearch;
   final VoidCallback? onImport;
+  final bool hasPendingImports;
   final ImageRepository? images;
   @override
   State<BookshelfView> createState() => _BookshelfViewState();
@@ -632,27 +635,31 @@ class _BookshelfViewState extends State<BookshelfView> {
                           style: Theme.of(context).textTheme.headlineSmall,
                         ),
                       ),
-                      ShelfLayoutButton(layout: _layout),
+                      if (books.isNotEmpty) ShelfLayoutButton(layout: _layout),
                     ],
                   ),
                 ),
               ),
             if (controller.shelfFailure != null)
-              SliverToBoxAdapter(
-                child: FailureView(failure: controller.shelfFailure!),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ShioriSpace.page,
+                ),
+                sliver: _shelfFailure(strings),
               ),
-            if (controller.writeFailure != null)
+            if (controller.writeFailure != null &&
+                controller.shelfFailure == null)
               SliverToBoxAdapter(
                 child: FailureView(failure: controller.writeFailure!),
               ),
-            if (!controller.shelfReady)
+            if (!controller.shelfReady && books.isEmpty)
               const SliverFillRemaining(
                 hasScrollBody: false,
                 child: LoadingView(),
               )
-            else if (books.isEmpty)
+            else if (books.isEmpty && controller.shelfFailure == null)
               SliverFillRemaining(hasScrollBody: false, child: _empty(strings))
-            else if (_grid)
+            else if (books.isNotEmpty && _grid)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   ShioriSpace.page,
@@ -680,7 +687,7 @@ class _BookshelfViewState extends State<BookshelfView> {
                   itemBuilder: (_, i) => item(i),
                 ),
               )
-            else
+            else if (books.isNotEmpty)
               SliverPadding(
                 padding: EdgeInsets.only(bottom: bottomInset),
                 sliver: SliverList.builder(
@@ -694,6 +701,19 @@ class _BookshelfViewState extends State<BookshelfView> {
     );
   }
 
+  Widget _shelfFailure(AppLocalizations strings) {
+    final controller = widget.controller;
+    final failure = LibraryLoadFailure(
+      failure: controller.shelfFailure!,
+      title: strings.shelfLoadFailed,
+      hasBooks: controller.books.isNotEmpty,
+      reload: controller.reloadShelf,
+    );
+    return controller.books.isEmpty
+        ? SliverFillRemaining(hasScrollBody: false, child: failure)
+        : SliverToBoxAdapter(child: failure);
+  }
+
   Widget _empty(AppLocalizations strings) => Column(
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
@@ -701,10 +721,18 @@ class _BookshelfViewState extends State<BookshelfView> {
       FilledButton.icon(
         onPressed: widget.onImport ?? widget.onSearch,
         icon: Icon(
-          widget.onImport != null ? Icons.file_upload_outlined : Icons.search,
+          widget.onImport == null
+              ? Icons.search
+              : widget.hasPendingImports
+              ? Icons.move_to_inbox_outlined
+              : Icons.file_upload_outlined,
         ),
         label: Text(
-          widget.onImport != null ? strings.importTitle : strings.searchTitle,
+          widget.onImport == null
+              ? strings.searchTitle
+              : widget.hasPendingImports
+              ? strings.importResume
+              : strings.importTitle,
         ),
       ),
       if (widget.onImport != null) ...[
@@ -816,10 +844,11 @@ class _BookshelfViewState extends State<BookshelfView> {
                     )
                   : DesktopShelfToolbar(
                       layout: _layout,
-                      count: controller.shelfReady && books.isNotEmpty
-                          ? books.length
-                          : null,
-                      onImport: widget.controller.writing || _batch.busy
+                      count: books.isNotEmpty ? books.length : null,
+                      onImport:
+                          (books.isEmpty && widget.hasPendingImports) ||
+                              widget.controller.writing ||
+                              _batch.busy
                           ? null
                           : widget.onImport,
                       selectionEntry: BookSelectionEntry(
@@ -839,30 +868,27 @@ class _BookshelfViewState extends State<BookshelfView> {
                       ),
                     ),
                   if (controller.shelfFailure != null)
-                    framed(
-                      SliverToBoxAdapter(
-                        child: FailureView(failure: controller.shelfFailure!),
-                      ),
-                    ),
-                  if (controller.writeFailure != null)
+                    framed(_shelfFailure(strings)),
+                  if (controller.writeFailure != null &&
+                      controller.shelfFailure == null)
                     framed(
                       SliverToBoxAdapter(
                         child: FailureView(failure: controller.writeFailure!),
                       ),
                     ),
-                  if (!controller.shelfReady)
+                  if (!controller.shelfReady && books.isEmpty)
                     const SliverFillRemaining(
                       hasScrollBody: false,
                       child: LoadingView(),
                     )
-                  else if (books.isEmpty)
+                  else if (books.isEmpty && controller.shelfFailure == null)
                     framed(
                       SliverFillRemaining(
                         hasScrollBody: false,
                         child: _empty(strings),
                       ),
                     )
-                  else if (_grid)
+                  else if (books.isNotEmpty && _grid)
                     framed(
                       SliverPadding(
                         padding: const EdgeInsets.only(
@@ -892,7 +918,7 @@ class _BookshelfViewState extends State<BookshelfView> {
                         ),
                       ),
                     )
-                  else
+                  else if (books.isNotEmpty)
                     framed(
                       SliverPadding(
                         padding: const EdgeInsets.only(

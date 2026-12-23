@@ -22,6 +22,7 @@ import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/shiori_feedback.dart';
 import '../bookshelf/desktop_shelf.dart';
 import '../bookshelf/library_controller.dart';
+import '../bookshelf/library_load_failure.dart';
 import '../bookshelf/book_batch_actions.dart';
 import '../bookshelf/book_confirmation.dart';
 import '../bookshelf/book_selection_controller.dart';
@@ -87,7 +88,7 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
         ? widget.store as LocalBookReparse
         : null,
   );
-  late final StreamSubscription<Result<List<LocalBookInfo>>> _booksSubscription;
+  late StreamSubscription<Result<List<LocalBookInfo>>> _booksSubscription;
   AsyncSnapshot<Result<List<LocalBookInfo>>> _snapshot =
       const AsyncSnapshot.waiting();
   List<LocalBookInfo> _lastBooks = const [];
@@ -124,6 +125,17 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
     _batch.addListener(_operationChanged);
     widget.selectionResetSignal?.addListener(_batch.leave);
     _library.addListener(_operationChanged);
+    _watchBooks();
+  }
+
+  void _reloadBooks() {
+    if (_snapshot.data is! Failure) return;
+    unawaited(_booksSubscription.cancel());
+    setState(() => _snapshot = const AsyncSnapshot.waiting());
+    _watchBooks();
+  }
+
+  void _watchBooks() {
     _booksSubscription = widget.management.watchBooks().listen(
       (result) {
         if (!mounted) return;
@@ -298,6 +310,14 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
   ) {
     final l = AppLocalizations.of(context);
     final books = _lastBooks;
+    final emptyPending =
+        books.isEmpty && snapshot.data is Success && widget.pendingImports > 0;
+    Widget loadFailure(AppFailure failure) => LibraryLoadFailure(
+      failure: failure,
+      title: l.localBooksLoadFailed,
+      hasBooks: books.isNotEmpty,
+      reload: _reloadBooks,
+    );
     final showFormatFilter = _hasMultipleFormats;
     final status = books.isEmpty ? null : _libraryStatus(context, books);
     final shown = _shown;
@@ -359,7 +379,7 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
             );
             return SliverMainAxisGroup(
               slivers: [
-                if (!_selecting && widget.pendingImports > 0)
+                if (!_selecting && widget.pendingImports > 0 && !emptyPending)
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
                       inset,
@@ -369,17 +389,20 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
                     ),
                     sliver: SliverToBoxAdapter(child: _pendingImports(context)),
                   ),
-                if (!snapshot.hasData)
+                if (!snapshot.hasData && books.isEmpty)
                   fill(const LoadingView())
                 else if (snapshot.data case Failure(
                   :final failure,
                 ) when books.isEmpty)
-                  fill(FailureView(failure: failure))
+                  fill(loadFailure(failure))
                 else if (books.isEmpty)
                   fill(_emptyLibrary(context))
                 else ...[
                   if (snapshot.data case Failure(:final failure))
-                    SliverToBoxAdapter(child: FailureView(failure: failure)),
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: inset),
+                      sliver: SliverToBoxAdapter(child: loadFailure(failure)),
+                    ),
                   if (status != null)
                     SliverPadding(
                       key: const ValueKey('local-library-summary-slot'),
@@ -441,13 +464,15 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
           : AppBar(
               title: Text(l.localBooksTitle),
               actions: [
-                BookSelectionEntry(actions: _batch, compact: true),
-                IconButton(
-                  key: const ValueKey('local-books-import'),
-                  tooltip: l.importTitle,
-                  onPressed: _busy ? null : widget.onImport,
-                  icon: const Icon(Icons.add),
-                ),
+                if (books.isNotEmpty)
+                  BookSelectionEntry(actions: _batch, compact: true),
+                if (!emptyPending)
+                  IconButton(
+                    key: const ValueKey('local-books-import'),
+                    tooltip: l.importTitle,
+                    onPressed: _busy ? null : widget.onImport,
+                    icon: const Icon(Icons.add),
+                  ),
               ],
             ),
       body: SafeArea(
@@ -470,16 +495,18 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
                             ? const BackButton()
                             : null,
                         actions: [
-                          BookSelectionEntry(actions: _batch),
-                          FilledButton.icon(
-                            key: const ValueKey('local-books-import'),
-                            onPressed: _busy ? null : widget.onImport,
-                            icon: const Icon(
-                              Icons.file_upload_outlined,
-                              size: 20,
+                          if (books.isNotEmpty)
+                            BookSelectionEntry(actions: _batch),
+                          if (!emptyPending)
+                            FilledButton.icon(
+                              key: const ValueKey('local-books-import'),
+                              onPressed: _busy ? null : widget.onImport,
+                              icon: const Icon(
+                                Icons.file_upload_outlined,
+                                size: 20,
+                              ),
+                              label: Text(l.importTitle),
                             ),
-                            label: Text(l.importTitle),
-                          ),
                         ],
                       ),
               ),
@@ -501,15 +528,20 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
     );
   }
 
-  Widget _pendingImports(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final colors = Theme.of(context).colorScheme;
+  String _pendingLabel(AppLocalizations l) {
     final count = widget.pendingImports, failed = widget.failedImports;
-    final label = failed == 0
+    return failed == 0
         ? l.importPendingCount(count)
         : failed == count
         ? l.importFailedCount(count)
         : l.importPendingMixed(count, failed);
+  }
+
+  Widget _pendingImports(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final label = _pendingLabel(l);
+    final failed = widget.failedImports;
     final radius = BorderRadius.circular(ShioriShape.control);
     return Material(
       color: summarySurfaceColor(colors),
@@ -547,7 +579,7 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
                 if (MediaQuery.sizeOf(context).width >=
                     MediaQuery.textScalerOf(context).scale(250))
                   Text(
-                    l.importReview,
+                    failed > 0 ? l.importViewDetails : l.importReview,
                     style: Theme.of(
                       context,
                     ).textTheme.labelLarge?.copyWith(color: colors.primary),
@@ -892,6 +924,8 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
   Widget _emptyLibrary(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final pending = widget.pendingImports > 0;
+    final failed = widget.failedImports > 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(32, 24, 32, 56),
       child: Column(
@@ -900,21 +934,36 @@ class _LocalBooksScreenState extends State<LocalBooksScreen> {
           const EmptyBooks(),
           const SizedBox(height: ShioriSpace.page),
           Text(
-            l.localBooksEmpty,
+            pending ? _pendingLabel(l) : l.localBooksEmpty,
             textAlign: TextAlign.center,
             style: theme.textTheme.titleMedium,
           ),
           const SizedBox(height: ShioriSpace.page),
-          Text(
-            l.importHint,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: ShioriSpace.item),
+          if (!pending) ...[
+            Text(
+              l.importHint,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: ShioriSpace.item),
+          ],
           FilledButton.icon(
+            key: pending ? const ValueKey('local-pending-imports') : null,
             onPressed: _busy ? null : widget.onImport,
-            icon: const Icon(Icons.add),
-            label: Text(l.importTitle),
+            icon: Icon(
+              !pending
+                  ? Icons.add
+                  : failed
+                  ? Icons.error_outline
+                  : Icons.move_to_inbox_outlined,
+            ),
+            label: Text(
+              !pending
+                  ? l.importTitle
+                  : failed
+                  ? l.importViewDetails
+                  : l.importResume,
+            ),
           ),
         ],
       ),

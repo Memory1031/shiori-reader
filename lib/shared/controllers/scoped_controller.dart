@@ -14,13 +14,20 @@ abstract class ScopedController extends GetxController {
   Future<void> get resourcesReleased => _resourcesReleased;
 
   /// Subscribe before loading. Late stream events cannot reach a closed scope.
-  void listenTo<T>(Stream<T> stream, void Function(T) onData) {
+  StreamSubscription<T> listenTo<T>(
+    Stream<T> stream,
+    void Function(T) onData, {
+    StreamSubscription<T>? replacing,
+  }) {
     if (isClosed) throw StateError('Controller is closed');
-    _subscriptions.add(
-      stream.listen((value) {
-        if (!isClosed) onData(value);
-      }),
-    );
+    if (replacing != null && _subscriptions.remove(replacing)) {
+      unawaited(replacing.cancel());
+    }
+    final subscription = stream.listen((value) {
+      if (!isClosed) onData(value);
+    });
+    _subscriptions.add(subscription);
+    return subscription;
   }
 
   @override

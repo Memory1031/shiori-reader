@@ -442,6 +442,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readingFeaturesPending => 'Reading features are coming soon.';
 
   @override
+  String get libraryReload => 'Reload';
+
+  @override
+  String get shelfLoadFailed => 'Couldn’t load your bookshelf';
+
+  @override
+  String get localBooksLoadFailed => 'Couldn’t load your local books';
+
+  @override
+  String get libraryRefreshFailed =>
+      'Couldn’t refresh. Showing the last available list.';
+
+  @override
+  String get importViewDetails => 'View details';
+
+  @override
+  String get offlineEmptyTitle => 'No offline content yet';
+
+  @override
+  String get offlineEmptyHint =>
+      'Chapters cached while you read online will appear here.';
+
+  @override
+  String retryCountdown(int seconds) {
+    return 'Retry in ${seconds}s';
+  }
+
+  @override
   String get retryAction => 'Retry';
 
   @override

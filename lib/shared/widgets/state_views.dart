@@ -29,7 +29,8 @@ class LoadingView extends StatelessWidget {
 }
 
 class EmptyView extends StatelessWidget {
-  const EmptyView({super.key, required this.message});
+  const EmptyView({super.key, required this.message, this.hint});
+  final String? hint;
   final String message;
 
   @override
@@ -39,15 +40,28 @@ class EmptyView extends StatelessWidget {
       Text(
         message,
         textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodyMedium,
+        style: hint == null
+            ? Theme.of(context).textTheme.bodyMedium
+            : Theme.of(context).textTheme.titleMedium,
       ),
+      if (hint case final detail?)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Text(
+            detail,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
     ],
   );
 }
 
 /// Actions are capabilities supplied by the owner, never inferred services.
 /// The owner/transport must also enforce retry budgets and cooldown deadlines.
-class FailureView extends StatefulWidget {
+class FailureView extends StatelessWidget {
   const FailureView({
     super.key,
     required this.failure,
@@ -72,11 +86,71 @@ class FailureView extends StatefulWidget {
   final DateTime Function()? now;
 
   @override
-  State<FailureView> createState() => _FailureViewState();
+  Widget build(BuildContext context) {
+    if (failure.isCancellation) return const SizedBox.shrink();
+    final strings = AppLocalizations.of(context);
+    return _StateLayout(
+      children: [
+        ?heading,
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            message ?? failureMessage(strings, failure),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            if (onRetry != null && failure.retryPolicy != RetryPolicy.never)
+              RetryAction(
+                failure: failure,
+                onRetry: onRetry!,
+                available: retryAvailable,
+                now: now,
+              ),
+            if (onReadCache != null)
+              OutlinedButton(
+                onPressed: onReadCache,
+                child: Text(strings.readCacheAction),
+              ),
+            ?secondaryAction,
+            if (onBack != null)
+              TextButton(onPressed: onBack, child: Text(strings.backAction)),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
-class _FailureViewState extends State<FailureView> {
+/// A known deadline changes the label and eligibility, never initiates a request.
+class RetryAction extends StatefulWidget {
+  const RetryAction({
+    super.key,
+    required this.failure,
+    required this.onRetry,
+    this.available = true,
+    this.textOnly = false,
+    this.now,
+  });
+
+  final AppFailure failure;
+  final VoidCallback onRetry;
+  final bool available;
+  final bool textOnly;
+  final DateTime Function()? now;
+
+  @override
+  State<RetryAction> createState() => _RetryActionState();
+}
+
+class _RetryActionState extends State<RetryAction> {
   Timer? _cooldown;
+  int _seconds = 0;
+  int _initialSeconds = 0;
 
   @override
   void initState() {
@@ -85,23 +159,29 @@ class _FailureViewState extends State<FailureView> {
   }
 
   @override
-  void didUpdateWidget(FailureView oldWidget) {
+  void didUpdateWidget(RetryAction oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.failure != oldWidget.failure) _initialSeconds = 0;
     _scheduleCooldown();
   }
 
   void _scheduleCooldown() {
     _cooldown?.cancel();
     _cooldown = null;
+    _seconds = 0;
     final remaining = widget.failure.retryNotBefore?.difference(
       widget.now?.call() ?? DateTime.now(),
     );
-    if (widget.onRetry != null &&
-        widget.failure.kind == FailureKind.rateLimited &&
+    if (widget.failure.kind == FailureKind.rateLimited &&
         widget.failure.retryPolicy != RetryPolicy.never &&
         remaining != null &&
         remaining > Duration.zero) {
-      _cooldown = Timer(remaining, () {
+      // Recompute from the deadline, including after the app was suspended.
+      const second = Duration.microsecondsPerSecond;
+      final micros = remaining.inMicroseconds;
+      _seconds = (micros + second - 1) ~/ second;
+      if (_seconds > _initialSeconds) _initialSeconds = _seconds;
+      _cooldown = Timer(Duration(microseconds: (micros - 1) % second + 1), () {
         if (!mounted) return;
         _scheduleCooldown();
         setState(() {});
@@ -117,53 +197,42 @@ class _FailureViewState extends State<FailureView> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.failure.isCancellation) return const SizedBox.shrink();
     final strings = AppLocalizations.of(context);
-
-    final deadline = widget.failure.retryNotBefore;
-    // Unknown cooldown has no safe immediate retry. Data policy must resolve it.
-    final cooledDown =
-        widget.failure.kind != FailureKind.rateLimited ||
-        (deadline != null &&
-            !(widget.now?.call() ?? DateTime.now()).isBefore(deadline));
-    final mayRetry = widget.failure.retryPolicy != RetryPolicy.never;
-    return _StateLayout(
-      children: [
-        ?widget.heading,
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            widget.message ?? failureMessage(strings, widget.failure),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            if (mayRetry && widget.onRetry != null)
-              FilledButton(
-                onPressed: widget.retryAvailable && cooledDown
-                    ? widget.onRetry
-                    : null,
-                child: Text(strings.retryAction),
-              ),
-            if (widget.onReadCache != null)
-              OutlinedButton(
-                onPressed: widget.onReadCache,
-                child: Text(strings.readCacheAction),
-              ),
-            ?widget.secondaryAction,
-            if (widget.onBack != null)
-              TextButton(
-                onPressed: widget.onBack,
-                child: Text(strings.backAction),
-              ),
-          ],
-        ),
-      ],
+    final failure = widget.failure;
+    // A missing deadline does not grant an immediate retry.
+    final ready =
+        failure.kind != FailureKind.rateLimited ||
+        (failure.retryNotBefore != null && _seconds == 0);
+    final action =
+        widget.available && ready && failure.retryPolicy != RetryPolicy.never
+        ? widget.onRetry
+        : null;
+    final label = Text(
+      _seconds > 0 ? strings.retryCountdown(_seconds) : strings.retryAction,
+      style: _seconds > 0
+          ? TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)
+          : null,
+      textAlign: TextAlign.center,
     );
+    // Reserve the original label's space when the countdown shrinks.
+    final child = _initialSeconds == _seconds
+        ? label
+        : Stack(
+            alignment: Alignment.center,
+            children: [
+              Visibility(
+                visible: false,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: Text(strings.retryCountdown(_initialSeconds)),
+              ),
+              label,
+            ],
+          );
+    return widget.textOnly
+        ? TextButton(onPressed: action, child: child)
+        : FilledButton(onPressed: action, child: child);
   }
 }
 

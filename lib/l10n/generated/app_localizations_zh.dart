@@ -407,6 +407,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readingFeaturesPending => '阅读功能正在准备中。';
 
   @override
+  String get libraryReload => '重新加载';
+
+  @override
+  String get shelfLoadFailed => '暂时无法加载书架';
+
+  @override
+  String get localBooksLoadFailed => '暂时无法加载本地书籍';
+
+  @override
+  String get libraryRefreshFailed => '更新失败，仍显示上次的内容。';
+
+  @override
+  String get importViewDetails => '查看详情';
+
+  @override
+  String get offlineEmptyTitle => '暂无离线内容';
+
+  @override
+  String get offlineEmptyHint => '阅读在线书籍时，已缓存的章节会显示在这里。';
+
+  @override
+  String retryCountdown(int seconds) {
+    return '重试（$seconds 秒）';
+  }
+
+  @override
   String get retryAction => '重试';
 
   @override

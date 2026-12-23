@@ -6,13 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/app/theme/shiori_theme.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
+import 'package:shiori/domain/contracts/import_source.dart';
 import 'package:shiori/features/local_books/desktop_local_books.dart';
 import 'package:shiori/features/local_books/local_reparse_flow.dart';
 import 'package:shiori/features/bookshelf/book_batch_views.dart';
 import 'package:shiori/features/local_books/local_book_plate.dart';
 import 'package:shiori/shared/widgets/desktop_content_frame.dart';
 import 'harness.dart';
-import 'package:shiori/shared/widgets/state_views.dart';
+import 'package:shiori/features/bookshelf/library_load_failure.dart';
 import 'package:shiori/features/home/home_navigation.dart';
 import 'package:shiori/features/local_books/local_books_screen.dart';
 
@@ -46,7 +47,79 @@ Future<void> confirm(WidgetTester tester, LocalHarness h) async {
   await tester.pump(const Duration(milliseconds: 350));
 }
 
+class _InitiallyUnavailable extends LocalStore {
+  _InitiallyUnavailable() : super(count: 1);
+  bool unavailable = true;
+
+  @override
+  Stream<Result<List<LocalBookInfo>>> watchBooks() => unavailable
+      ? Stream.value(
+          Failure(
+            AppFailure(
+              kind: FailureKind.database,
+              operation: Operation.libraryRead,
+            ),
+          ),
+        )
+      : super.watchBooks();
+}
+
 void main() {
+  testWidgets('failed local read is not an empty library and reload recovers', (
+    tester,
+  ) async {
+    final store = _InitiallyUnavailable();
+    final h = LocalHarness(tester, store: store);
+    await h.pump(width: 390, height: 844);
+    expect(find.text(h.l.localBooksLoadFailed), findsOneWidget);
+    expect(find.text(h.l.localBooksEmpty), findsNothing);
+    store.unavailable = false;
+    await tester.tap(find.text(h.l.libraryReload));
+    await tester.pumpAndSettle();
+    expect(find.text(h.l.localBooksLoadFailed), findsNothing);
+    expect(find.text('Book'), findsOneWidget);
+    await h.close();
+  });
+
+  for (final failed in [false, true]) {
+    testWidgets(
+      'empty library has a single actionable pending state, failed=$failed',
+      (tester) async {
+        final h = LocalHarness(tester, store: LocalStore(count: 0));
+        h.source.receive(
+          name: 'Ocean.epub',
+          error: failed ? ImportProblem.unsupported : null,
+        );
+        await h.importer.refresh();
+        await h.pump(shell: true, width: 390, height: 844);
+        final l = h.l;
+        expect(find.text(l.localBooksEmpty), findsNothing);
+        expect(find.text(l.importHint), findsNothing);
+        expect(find.byKey(const ValueKey('local-books-import')), findsNothing);
+        expect(
+          find.text(failed ? l.importFailedCount(1) : l.importPendingCount(1)),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.text(failed ? l.importViewDetails : l.importResume),
+        );
+        await tester.pumpAndSettle();
+        expect(h.importer.panelOpen, isTrue);
+        expect(h.source.pickCalls, 0);
+        h.importer.dismiss();
+        await tester.pumpAndSettle();
+        h.navigation.select(HomeSection.shelf);
+        await tester.pumpAndSettle();
+        expect(find.text(l.importResume), findsOneWidget);
+        await tester.tap(find.text(l.importResume));
+        await tester.pumpAndSettle();
+        expect(h.importer.panelOpen, isTrue);
+        expect(h.source.pickCalls, 0);
+        await h.close();
+      },
+    );
+  }
+
   // Shared chrome covers gutter geometry; retain feature-specific content
   // bounds in representative rail and sidebar layouts.
   for (final width in [900.0, 1920.0]) {
@@ -523,7 +596,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(FailureView), findsOneWidget);
+    expect(find.byType(LibraryLoadFailure), findsOneWidget);
+    expect(find.text(h.l.libraryRefreshFailed), findsOneWidget);
+    expect(find.byType(DesktopLocalBookRow), findsWidgets);
+    final watches = h.store.watches;
+    await tester.tap(find.text(h.l.libraryReload));
+    await tester.pumpAndSettle();
+    expect(h.store.watches, watches + 1);
+    expect(find.byType(LibraryLoadFailure), findsNothing);
     expect(tester.element(h.view), same(viewport));
     expect(find.byType(DesktopPageToolbar), findsOneWidget);
     h.store.updates.add(const Success([]));

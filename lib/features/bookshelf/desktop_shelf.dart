@@ -156,8 +156,10 @@ class DesktopShelfToolbar extends StatelessWidget {
                 ),
               ),
         actions: [
-          ?selectionEntry,
-          ShelfLayoutToggle(layout: layout),
+          if (count != null) ...[
+            ?selectionEntry,
+            ShelfLayoutToggle(layout: layout),
+          ],
           if (onImport case final onImport?) ...[
             if (bounds.maxWidth < labelledImport)
               IconButton(

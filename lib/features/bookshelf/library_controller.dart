@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../shared/controllers/scoped_controller.dart';
@@ -65,17 +66,7 @@ class LibraryController extends ScopedController {
         }
       });
     }
-    listenTo(repository.watchBookshelf(), (result) {
-      shelfReady = true;
-      switch (result) {
-        case Success(:final value):
-          books = List.unmodifiable(value);
-          shelfFailure = null;
-        case Failure(:final failure):
-          shelfFailure = failure;
-      }
-      update();
-    });
+    _watchShelf();
     listenTo(repository.watchRecentReading(), (result) {
       historyReady = true;
       switch (result) {
@@ -88,6 +79,30 @@ class LibraryController extends ScopedController {
       }
       update();
     });
+  }
+
+  StreamSubscription<Result<List<BookshelfEntry>>>? _shelf;
+
+  void reloadShelf() {
+    if (isClosed || shelfFailure == null) return;
+    shelfFailure = null;
+    shelfReady = false;
+    update();
+    _watchShelf();
+  }
+
+  void _watchShelf() {
+    _shelf = listenTo(repository.watchBookshelf(), (result) {
+      shelfReady = true;
+      switch (result) {
+        case Success(:final value):
+          books = List.unmodifiable(value);
+          shelfFailure = null;
+        case Failure(:final failure):
+          shelfFailure = failure;
+      }
+      update();
+    }, replacing: _shelf);
   }
 
   bool contains(NovelKey key) => books.any((b) => b.snapshot.key == key);

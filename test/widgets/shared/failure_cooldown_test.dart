@@ -112,14 +112,20 @@ void main() {
           brightness: view.brightness,
         );
         expect(button(tester).onPressed, isNull);
+        final l = AppLocalizations.of(
+          tester.element(find.byType(FilledButton)),
+        );
+        expect(find.text(l.retryCountdown(60)), findsOneWidget);
         final bounds = tester.getRect(find.byType(FilledButton));
         await shot(tester, capture, '${view.lang}-disabled');
         now = start.add(const Duration(seconds: 59));
         await tester.pump(const Duration(seconds: 59));
         expect(button(tester).onPressed, isNull);
+        expect(find.text(l.retryCountdown(1)), findsOneWidget);
         now = start.add(const Duration(minutes: 1));
         await tester.pump(const Duration(seconds: 1));
         expect(button(tester).onPressed, isNotNull);
+        expect(find.text(l.retryAction), findsOneWidget);
         expect(tester.getRect(find.byType(FilledButton)), bounds);
         expect(retries, 0);
         await tester.pump(const Duration(minutes: 2));

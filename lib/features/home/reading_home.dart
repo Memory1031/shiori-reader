@@ -646,6 +646,8 @@ class _ReadingHomeState extends State<ReadingHome> {
                       _routes.open(context, NovelDestination(key)),
                   onSearch: () => _search(context),
                   onImport: widget.onImport,
+                  hasPendingImports:
+                      (widget.importController?.pendingCount ?? 0) > 0,
                   // The row scrolls with the shelf so short windows keep
                   // room for books.
                   header: recent == null
@@ -708,30 +710,31 @@ class _ReadingHomeState extends State<ReadingHome> {
                     tooltip: strings.searchTitle,
                     icon: const Icon(Icons.search),
                   ),
-                  PopupMenuButton<String>(
-                    // Cover the shell without turning its menu into a workspace page.
-                    useRootNavigator: true,
-                    enabled: !_library.writing,
-                    tooltip: strings.moreActions,
-                    onSelected: (value) {
-                      if (value == 'select') _shelfActions.enter();
-                      if (value == 'import') widget.onImport?.call();
-                    },
-                    itemBuilder: (_) => [
-                      ShioriMenuItem(
-                        value: 'select',
-                        icon: Icons.checklist,
-                        label: strings.bookMultiSelect,
-                        enabled: _shelfActions.canEnter,
-                      ),
-                      if (widget.onImport != null)
-                        _menuItem(
-                          'import',
-                          Icons.file_upload_outlined,
-                          strings.importTitle,
+                  if (_library.books.isNotEmpty)
+                    PopupMenuButton<String>(
+                      // Cover the shell without turning its menu into a workspace page.
+                      useRootNavigator: true,
+                      enabled: !_library.writing,
+                      tooltip: strings.moreActions,
+                      onSelected: (value) {
+                        if (value == 'select') _shelfActions.enter();
+                        if (value == 'import') widget.onImport?.call();
+                      },
+                      itemBuilder: (_) => [
+                        ShioriMenuItem(
+                          value: 'select',
+                          icon: Icons.checklist,
+                          label: strings.bookMultiSelect,
+                          enabled: _shelfActions.canEnter,
                         ),
-                    ],
-                  ),
+                        if (widget.onImport != null)
+                          _menuItem(
+                            'import',
+                            Icons.file_upload_outlined,
+                            strings.importTitle,
+                          ),
+                      ],
+                    ),
                 ],
               ),
         body: Column(
@@ -976,6 +979,8 @@ class _ReadingHomeState extends State<ReadingHome> {
                       _routes.open(context, NovelDestination(key)),
                   onSearch: () => _search(context),
                   onImport: widget.onImport,
+                  hasPendingImports:
+                      (widget.importController?.pendingCount ?? 0) > 0,
                   header: _continueHeader(context),
                 ),
               ),
