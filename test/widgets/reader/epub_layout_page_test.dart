@@ -35,6 +35,7 @@ import 'package:shiori/features/reader/settings_panel.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 
 import '../../support/contract_fakes.dart';
+import '../../support/reader_actions.dart' show dismissReaderGuide;
 import '../../data/local/epub_svg_links_test.dart' show svgLinksParser;
 import '../../data/local/epub_html_links_test.dart' show htmlLinksParser;
 import 'package:shiori/shared/epub_link_address.dart';
@@ -1775,6 +1776,7 @@ void main() {
         }
 
         await finish();
+        await dismissReaderGuide(tester);
         ReaderContentView reader() =>
             tester.widget<ReaderContentView>(find.byType(ReaderContentView));
         Future<void> key(LogicalKeyboardKey key) async {

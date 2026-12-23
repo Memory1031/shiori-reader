@@ -495,8 +495,7 @@ void main() {
       expect(find.text('Continue reading'), findsNothing);
       expect(find.byType(ContinueReadingCard), findsNothing);
       expect(find.text('Undo removal'), findsNothing);
-      await tester.tap(find.byTooltip('More'));
-      await tester.pumpAndSettle();
+      expect(find.byTooltip('More'), findsNothing);
       expect(find.text('Reading history'), findsNothing);
       await tester.runAsync(() async {
         expect(

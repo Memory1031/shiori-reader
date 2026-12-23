@@ -21,6 +21,7 @@ import 'package:shiori/features/reader/reader_linked_text.dart';
 import 'package:shiori/l10n/generated/app_localizations.dart';
 import '../../data/local/epub_structure_test.dart' show parse;
 import '../../data/local/support/epub_fixtures.dart';
+import '../../support/reader_actions.dart' show dismissReaderGuide;
 
 void main() {
   testWidgets('two-line inline text keeps surrounding prose on one baseline', (
@@ -43,6 +44,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await dismissReaderGuide(tester);
     final paragraph = tester.renderObject<RenderParagraph>(
       find
           .descendant(

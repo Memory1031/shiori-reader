@@ -8,6 +8,7 @@ import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/home/reading_home.dart';
 import 'package:shiori/features/import/import_overlay.dart';
 import 'package:shiori/features/reader/book_reader_screen.dart';
+import 'package:shiori/l10n/generated/app_localizations.dart';
 import 'package:shiori/features/reader/reader_authored_colors.dart'
     show readerColorContrast;
 import '../features/import/import_progress_test.dart'
@@ -410,8 +411,7 @@ void main() {
       await tester.tap(find.byType(TextField));
       await tester.pumpAndSettle();
       final focus = FocusManager.instance.primaryFocus;
-      const message =
-          'The reading position could not be saved. Keep this book open and retry when storage is available.';
+      final message = AppLocalizations.of(h.page).readerRestoreReadFailed;
       ShioriFeedback.show(
         h.page,
         message: message,

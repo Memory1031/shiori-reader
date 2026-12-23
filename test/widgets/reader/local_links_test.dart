@@ -20,6 +20,8 @@ import 'package:shiori/l10n/generated/app_localizations.dart';
 import '../../data/local/epub_links_test.dart';
 import '../../data/local/support/epub_fixtures.dart';
 import '../../data/local/local_reading_test.dart' show ForbiddenOnline;
+import '../../support/reader_actions.dart'
+    show dismissReaderGuide, showReaderControls;
 import 'local_reading_test.dart' show MemoryBooks;
 
 void main() {
@@ -200,6 +202,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await dismissReaderGuide(tester);
       await click('Within chapter');
       expect(view().session, same(session));
       final viewport = tester.widget<PagedReaderViewport>(
@@ -304,6 +307,7 @@ void main() {
           linkBookKey,
           cancellation: CancellationSource().token,
         );
+        await showReaderControls(tester);
         await tester.tap(find.byTooltip(lang == 'en' ? 'More' : '更多'));
         await tester.pumpAndSettle();
         await tester.tap(find.text(lang == 'en' ? 'Chapter notes' : '本章注释'));

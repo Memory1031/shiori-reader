@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/app/theme.dart';
+import 'package:shiori/app/theme/shiori_theme.dart' show ShioriAccentColors;
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/contracts/import_source.dart';
 import 'package:shiori/domain/contracts/local_book_decoder.dart';
@@ -513,7 +514,7 @@ void main() {
               ),
             );
             await tester.pumpWidget(app(value: .5));
-            expect(bar(tester).color, theme.colorScheme.primary);
+            expect(bar(tester).color, theme.accentMark);
             expect(
               bar(tester).backgroundColor,
               theme.colorScheme.outlineVariant,

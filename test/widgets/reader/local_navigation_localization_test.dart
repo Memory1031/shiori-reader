@@ -198,7 +198,15 @@ void main() {
         await openProgress(tester);
         expect(view().content.key, book.chapters[5].key);
         title('前言');
-        expect(find.text('当前文档 100%'), findsOneWidget);
+        final panel = find.byType(ReaderProgressPanel);
+        expect(
+          find.descendant(of: panel, matching: find.text('当前文档')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: panel, matching: find.text('100%')),
+          findsOneWidget,
+        );
         await change('en');
         title('Preface');
         await change('zh');
