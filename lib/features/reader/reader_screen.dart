@@ -494,9 +494,8 @@ class _ReaderContentViewState extends State<ReaderContentView>
     required Widget Function(BuildContext context, ReaderPanelHandle<T> panel)
     builder,
     ShioriSheetSize size = ShioriSheetSize.fit,
-    bool owned = false,
+    ReaderPanelKind kind = ReaderPanelKind.standard,
     Color? barrierColor,
-    bool progress = false,
   }) {
     if (!_interactive) return null;
     return _panels.open<T>(
@@ -505,7 +504,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         placement: placement,
         semanticLabel: semanticLabel,
         size: size,
-        owned: owned,
+        owned: kind == ReaderPanelKind.settings,
         barrierColor: barrierColor,
         themeChanges: _preferences,
         theme: (context) => readerTheme(
@@ -515,7 +514,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         ),
         builder: builder,
       ),
-      progress: progress,
+      kind: kind,
     );
   }
 
@@ -572,7 +571,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final panel = _openPanel(
       ReaderPanelPlacement.end,
       semanticLabel: AppLocalizations.of(context).readerSettings,
-      owned: true,
+      kind: ReaderPanelKind.settings,
       barrierColor: ReaderSettingsPanel.barrierColor,
       builder: (context, panel) => ReaderSettingsPanel(
         sheet: ShioriPanelScope.isSheet(context),
@@ -903,6 +902,14 @@ class _ReaderContentViewState extends State<ReaderContentView>
   ModalRoute<Object?>? _route;
 
   bool get _routeCurrent => _route?.isCurrent != false;
+
+  // Live edits can move or reflow the active page under its own panel.
+  // Consult the existing route observer without subscribing the viewport.
+  bool _foregroundSeek() =>
+      _takesInput &&
+      widget.completion == null &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      (_routeCurrent || _panels.editingPage);
 
   /// Shared permission checks for text, completion, menus and shortcuts.
   bool _can(ReaderCommand command) {
@@ -1757,6 +1764,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
       excluding: widget.completion != null,
       child: PagedReaderViewport(
         hostedDrag: true,
+        isForegroundSeek: _foregroundSeek,
         inputEnabled:
             widget.active && widget.completion == null && !_completionTurning,
         onBoundaryDrag: _boundaryDrag,
@@ -2013,7 +2021,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final panel = _openPanel<VoidCallback>(
       ReaderPanelPlacement.end,
       semanticLabel: basis.title,
-      progress: true,
+      kind: ReaderPanelKind.progress,
       builder: (context, panel) =>
           progress(([then]) => panel.close(then), () => _panels.owns(panel)),
     );

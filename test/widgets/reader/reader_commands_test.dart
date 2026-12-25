@@ -656,8 +656,75 @@ void main() {
   });
 
   testWidgets(
+    'only the foreground page on a 60 Hz display gets a longer seek batch',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final reader = await pumpReader(tester);
+      PagedReaderViewport page() =>
+          tester.widget(find.byType(PagedReaderViewport));
+      final viewport = page();
+      expect(viewport.seekBudgetMicros(60, completedBatches: 14), 4000);
+      for (final hz in [59.94, 60.000004]) {
+        expect(viewport.seekBudgetMicros(hz, completedBatches: 15), 6000);
+      }
+      for (final hz in [0.0, double.nan, 30.0, 75.0, 90.0, 120.0]) {
+        expect(viewport.seekBudgetMicros(hz, completedBatches: 15), 4000);
+      }
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      try {
+        expect(viewport.seekBudgetMicros(60, completedBatches: 15), 4000);
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      expect(viewport.seekBudgetMicros(60, completedBatches: 15), 6000);
+      reader.active.value = false;
+      await tester.pumpAndSettle();
+      expect(page().seekBudgetMicros(60, completedBatches: 15), 4000);
+    },
+    variant: windows,
+  );
+
+  testWidgets(
+    'leaving during a foreground reflow saves the last confirmed anchor',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.view.display.refreshRate = 60;
+      addTearDown(tester.view.display.resetRefreshRate);
+      final book = Book(tester);
+      await book.pump();
+      final reader = tester
+          .widgetList<ReaderContentView>(find.byType(ReaderContentView))
+          .singleWhere((view) => view.active);
+      final content = reader.content;
+      final controller = reader.viewportController!;
+      final anchor = ReaderPosition(
+        contentRevision: content.contentRevision,
+        blockKey: content.blocks[1500].blockKey,
+        blockIndex: 1500,
+        blockFraction: 0,
+        chapterFraction: .75,
+      );
+      controller.restore(anchor);
+      await tester.pumpAndSettle();
+      expect(controller.capture(), anchor);
+      final preferences = reader.preferences!;
+      preferences.update(preferences.value.copyWith(fontSize: 28));
+      await tester.pump();
+      expect(controller.isRestoring, isTrue);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(book.readers, findsNothing);
+      expect(await book.saved(), (1500, anchor.blockKey, 0.0));
+      await book.close();
+    },
+    variant: windows,
+  );
+
+  testWidgets(
     'book panels leave the mid-chapter viewport intact and restore input after reflow',
     (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final book = Book(tester);
       await book.pump();
       await key(tester, LogicalKeyboardKey.pageDown);
@@ -677,9 +744,14 @@ void main() {
         await chord(tester, shortcut, control: true);
         expect(panel, findsOneWidget);
         expect(tester.widget(body), same(viewport));
+        expect(
+          viewport.seekBudgetMicros(60, completedBatches: 15),
+          shortcut == LogicalKeyboardKey.keyT ? 4000 : 6000,
+        );
         await key(tester, LogicalKeyboardKey.escape);
         expect(panel, findsNothing);
         expect(tester.widget(body), same(viewport));
+        expect(viewport.seekBudgetMicros(60, completedBatches: 15), 6000);
         expect(controller.inspectDisplayedPage()!.page, same(page));
         expect(controller.capture(), anchor);
       }

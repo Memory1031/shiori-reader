@@ -146,6 +146,8 @@ class ReaderPanelHandle<T> {
   }
 }
 
+enum ReaderPanelKind { standard, settings, progress }
+
 /// One page owns one accepting panel. Closing frees the slot immediately;
 /// a choice that waits for the exit animation must not outlive a new panel.
 final class ReaderPanelSlot {
@@ -153,23 +155,27 @@ final class ReaderPanelSlot {
 
   final ValueChanged<ReaderPanelHandle<Object?>?> _onChanged;
   ReaderPanelHandle<Object?>? _current;
-  bool _progress = false;
+  ReaderPanelKind _kind = ReaderPanelKind.standard;
   int _revision = 0;
 
   ReaderPanelHandle<Object?>? get current => _current;
   bool get occupied => _current?.isValid == true;
+  bool get editingPage =>
+      _kind != ReaderPanelKind.standard &&
+      occupied &&
+      _current!.route.isCurrent;
   bool owns(ReaderPanelHandle<Object?> panel) =>
       identical(_current, panel) && panel.isValid;
 
   ReaderPanelHandle<T>? open<T>(
     ReaderPanelHandle<T> Function() create, {
-    bool progress = false,
+    ReaderPanelKind kind = ReaderPanelKind.standard,
   }) {
     if (occupied) return null;
     final panel = create();
     _revision++;
     _current = panel;
-    _progress = progress;
+    _kind = kind;
     _onChanged(panel);
     unawaited(panel.closed.then((_) => _release(panel)));
     return panel;
@@ -182,7 +188,7 @@ final class ReaderPanelSlot {
   }
 
   void retire({bool progressOnly = false}) {
-    if (progressOnly && !_progress) return;
+    if (progressOnly && _kind != ReaderPanelKind.progress) return;
     _revision++;
     if (_current case final panel?) {
       panel.dismiss();
@@ -195,7 +201,7 @@ final class ReaderPanelSlot {
     required bool Function() accepts,
   }) async {
     if (panel == null || !identical(_current, panel)) return;
-    final revision = _revision, waitForExit = _progress;
+    final revision = _revision, waitForExit = _kind == ReaderPanelKind.progress;
     final choice = await panel.closed;
     if (waitForExit) await panel.completed;
     if (choice != null && revision == _revision && accepts()) choice();

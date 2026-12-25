@@ -291,6 +291,7 @@ class PagedReaderViewport extends StatefulWidget {
     this.audioBuilder,
     this.onPosition,
     this.onRestoreStart,
+    this.isForegroundSeek,
     this.onCenterTap,
     this.chromeVisible,
     this.onBoundary,
@@ -326,6 +327,10 @@ class PagedReaderViewport extends StatefulWidget {
   final TxtBlankLineMode txtBlankLines;
   final void Function(ReaderPosition, bool)? onPosition;
   final VoidCallback? onRestoreStart;
+
+  /// Checked at each batch, since a panel or the app may lose focus mid-seek.
+  final ValueGetter<bool>? isForegroundSeek;
+
   final Map<MediaRef, double> imageHeights;
   final double Function(ImageBlock)? imageExtent;
   final Widget Function(BuildContext, ImageBlock)? imageBuilder;
@@ -360,6 +365,18 @@ class PagedReaderViewport extends StatefulWidget {
 
   /// Shows a footnote tapped in the text; the text's own sheet when null.
   final ValueChanged<LocalContentLink>? onFootnote;
+
+  /// Yield after a whole page. Keep the first 15 batches (~250 ms at 60 Hz)
+  /// responsive to quick edits and cancellation, even on a foreground page.
+  int seekBudgetMicros(double refreshRate, {required int completedBatches}) {
+    final near60Hz = refreshRate >= 59 && refreshRate <= 61;
+    return completedBatches >= 15 &&
+            near60Hz &&
+            isForegroundSeek?.call() == true
+        ? 6000
+        : 4000;
+  }
+
   @override
   State<PagedReaderViewport> createState() => _PagedReaderViewportState();
 }
@@ -587,9 +604,14 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
     PageCursor cursor,
     ReaderPage? last, {
     PageCursor? target,
+    int completedBatches = 0,
   }) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || epoch != _epoch || !_seeking) return;
+      final budget = widget.seekBudgetMicros(
+        View.of(context).display.refreshRate,
+        completedBatches: completedBatches,
+      );
       final watch = Stopwatch()..start();
       var next = cursor;
       var latest = last;
@@ -607,7 +629,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
           done = true;
           break;
         }
-        if (watch.elapsedMicroseconds >= 4000) break;
+        if (watch.elapsedMicroseconds >= budget) break;
       }
       setState(() {
         if (done) {
@@ -622,7 +644,13 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       if (done) {
         if (latest != null) _readyAfterFrame(epoch);
       } else {
-        _seekPage(epoch, next, latest, target: target);
+        _seekPage(
+          epoch,
+          next,
+          latest,
+          target: target,
+          completedBatches: completedBatches + 1,
+        );
       }
     });
   }
