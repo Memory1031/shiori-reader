@@ -930,10 +930,19 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
         widget.onRestoreStart?.call();
         if (changed) {
           _seekPreview = null;
-          final index = ChunkIndex(
-            widget.content,
-            maxCodePoints: widget.maxChunkCodePoints,
-          );
+          // Geometry affects pages, not chunks. A revision alone cannot
+          // identify the inline styles that protect a chunk boundary.
+          final previous = _layout?.index;
+          final reuseChunks =
+              previous != null &&
+              identical(previous.content, widget.content) &&
+              previous.maxCodePoints == widget.maxChunkCodePoints;
+          final index = reuseChunks
+              ? previous
+              : ChunkIndex(
+                  widget.content,
+                  maxCodePoints: widget.maxChunkCodePoints,
+                );
           _layout = PageLayout(
             index: index,
             width: columnWidth,

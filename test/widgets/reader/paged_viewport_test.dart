@@ -229,9 +229,11 @@ void main() {
     await tester.pumpWidget(view(180));
     await tester.pumpAndSettle();
     expect(controller.capture()!.blockIndex, 0);
+    final imageChunk = controller.inspectDisplayedPage()!.chunks.last;
     await tester.pumpWidget(view(560));
     await tester.pumpAndSettle();
     expect(controller.capture()!.blockIndex, 1);
+    expect(controller.inspectDisplayedPage()!.chunks.last, same(imageChunk));
     await tester.pumpWidget(view(560));
     await tester.pumpAndSettle();
     expect(controller.capture()!.blockIndex, 1);
@@ -549,6 +551,65 @@ void main() {
     expect(controller.capture()!.blockIndex, greaterThan(0));
     expect(tester.takeException(), isNull);
   });
+  testWidgets('reflow reuses chunks only for the same content and limit', (
+    tester,
+  ) async {
+    final controller = PagedReaderController();
+    ChapterContent chapter({required bool superscript}) => ChapterContent(
+      key: fixtureChapterKey(FixtureScenario.typography),
+      title: 'Reflow',
+      blocks: [
+        ParagraphBlock(
+          text: '${'甲' * 15}跨界字${'乙' * 20}',
+          inlineStyles: [
+            InlineTextStyle(
+              start: 15,
+              length: 3,
+              superscript: superscript,
+              bold: true,
+            ),
+          ],
+        ),
+      ],
+    );
+    Future<RenderChunk> show(
+      ChapterContent content, {
+      double width = 340,
+      double font = 20,
+      int limit = 16,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: width,
+              height: 500,
+              child: PagedReaderViewport(
+                content: content,
+                controller: controller,
+                maxChunkCodePoints: limit,
+                textStyle: TextStyle(fontSize: font),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return controller.inspectDisplayedPage()!.chunks.first;
+    }
+
+    final plain = chapter(superscript: false);
+    final raised = chapter(superscript: true);
+    expect(raised.contentRevision, plain.contentRevision);
+    final first = await show(plain);
+    expect(first.end, 16);
+    expect(await show(plain, width: 400), same(first));
+    expect(await show(plain, width: 400, font: 24), same(first));
+    // Even with the same revision, a cut must not split the new superscript.
+    expect((await show(raised, width: 400, font: 24)).end, 18);
+    expect((await show(raised, width: 400, font: 24, limit: 24)).end, 24);
+  });
+
   testWidgets(
     'paged long-paragraph anchor survives width, font, scale and chunk changes',
     (tester) async {
