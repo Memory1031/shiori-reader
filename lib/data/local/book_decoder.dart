@@ -86,6 +86,8 @@ class BookDecoder implements LocalBookDecoder {
         {},
       );
       if (parser != null) {
+        // Drop verified payloads before spawn, not inside the render worker.
+        parser.releaseWrittenMedia();
         try {
           presentations = await _renderEpub(
             parser,

@@ -13,14 +13,17 @@ import 'package:shiori/domain/models/models.dart';
 import 'epub_html_links_test.dart' show htmlLinkFiles;
 import 'epub_svg_links_test.dart' show svgLinksParser;
 import 'support/epub_fixtures.dart';
+import 'support/oriented_jpeg.dart';
 
 class _Session implements LocalImportSession, EpubPresentationSession {
-  _Session(this.bytes)
+  _Session(this.bytes, {this.mismatchAt})
     : key = LocalBookIdentity.book(sha256.convert(bytes).toString());
   final Uint8List bytes;
+  final int? mismatchAt;
   @override
   final NovelKey key;
   int opens = 0, handoffs = 0;
+  final written = <String>[];
   (LocalBookContent, Map<String, String>)? artifacts;
   @override
   Stream<List<int>> openOriginal() {
@@ -29,10 +32,13 @@ class _Session implements LocalImportSession, EpubPresentationSession {
   }
 
   @override
-  Future<MediaRef> writeMedia(Stream<List<int>> chunks) async => MediaRef(
-    sourceId: key.sourceId,
-    mediaId: '${key.novelId}/${await sha256.bind(chunks).first}',
-  );
+  Future<MediaRef> writeMedia(Stream<List<int>> chunks) async {
+    final digest = (await sha256.bind(chunks).first).toString();
+    written.add(digest);
+    final id = written.length == mismatchAt ? written.first : digest;
+    return MediaRef(sourceId: key.sourceId, mediaId: '${key.novelId}/$id');
+  }
+
   @override
   void acceptPresentations((LocalBookContent, Map<String, String>)? value) {
     handoffs++;
@@ -41,6 +47,62 @@ class _Session implements LocalImportSession, EpubPresentationSession {
 }
 
 void main() {
+  test('a mismatched second write stops the presentation handoff', () async {
+    final files = epubFiles()
+      ..['OPS/images/extra.jpg'] = plainOrientationJpeg()
+      ..['OPS/text/b.xhtml'] = utf8.encode(
+        '<html><body><img src="../images/extra.jpg"/></body></html>',
+      );
+    final session = _Session(zipFiles(files), mismatchAt: 2);
+    await expectLater(
+      const BookDecoder().decode(
+        session,
+        format: LocalBookFormat.epub,
+        filename: 'book.epub',
+        cancellation: CancellationSource().token,
+        chooseEncoding: (_) async => TxtEncoding.utf8,
+      ),
+      throwsA(
+        isA<LocalParseException>().having(
+          (e) => e.problem,
+          'problem',
+          LocalParseProblem.invalid,
+        ),
+      ),
+    );
+    expect(session.written.toSet(), hasLength(2));
+    expect(session.handoffs, 0);
+  });
+
+  test('released media retains identity, dimensions and the byte budget', () {
+    final extra = plainOrientationJpeg();
+    final files = epubFiles()
+      ..['OPS/images/copy.png'] = tinyPng
+      ..['OPS/images/extra.jpg'] = extra;
+    final session = _Session(zipFiles(files));
+    final parser = EpubParser(session.bytes, session.key, 'book.epub');
+    final parsed = parser.parse(retainPresentationInputs: true);
+    final image = parsed.content.chapters.first.blocks
+        .whereType<ImageBlock>()
+        .single;
+    expect(parsed.media.values.single, tinyPng);
+    parser.releaseWrittenMedia();
+
+    expect(parsed.media, isEmpty);
+    expect(parser.media, isEmpty);
+    expect(parser.imageSizes[image.media], (width: 1, height: 1));
+    expect(parser.imageDisplaySizes[image.media], (width: 1, height: 1));
+    expect(parser.mediaByPath['OPS/images/星 空.png'], image.media);
+    // A different archive path bypasses the path cache, not deduplication.
+    expect(parser.image('OPS/images/copy.png'), image.media);
+    expect(parser.media, isEmpty);
+    expect(parser.mediaSize, tinyPng.length);
+
+    final discovered = parser.image('OPS/images/extra.jpg')!;
+    expect(parser.media[discovered.mediaId.split('/').last], extra);
+    expect(parser.mediaSize, tinyPng.length + extra.length);
+  });
+
   final cases = <String, Uint8List Function()>{
     'ordinary': () => zipFiles(epubFiles()),
     'long ordinary chapters': () {
@@ -130,8 +192,19 @@ void main() {
           native.content.links.map((l) => l.toJson()),
         );
         expect(session.opens, 1);
+        expect(session.written, native.media.keys);
         expect(session.handoffs, 1);
         expect(session.artifacts!.$2, legacy.presentations);
+        // Compare all deferred links, not just the SVG regions shared with
+        // the single-pass renderer.
+        expect(
+          session.artifacts!.$1.links.map((link) => link.toJson()),
+          artifacts.$1.links.map((link) => link.toJson()),
+        );
+        expect(
+          session.artifacts!.$1.auxiliaryChapters,
+          artifacts.$1.auxiliaryChapters,
+        );
       },
     );
   }

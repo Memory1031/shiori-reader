@@ -156,6 +156,7 @@ class EpubParser {
   late final zip = EpubZip(bytes);
   final _diagnostics = EpubDiagnosticCollector();
   final media = <String, Uint8List>{};
+  final _writtenMedia = <String>{};
   final mediaByPath = <String, MediaRef>{};
   final imageSizes = <MediaRef, ({int width, int height})?>{};
   final imageDisplaySizes = <MediaRef, ({int width, int height})?>{};
@@ -190,6 +191,24 @@ class EpubParser {
   final _fontRefs = <String, MediaRef?>{};
   final _obfuscatedFonts = <String>{};
 
+  /// Drains the map shared with [ParsedEpub.media] after the import session
+  /// has written and verified every entry. Deferred rendering reads the ZIP;
+  /// newly discovered auxiliary documents still share the original budget.
+  void releaseWrittenMedia() {
+    _writtenMedia.addAll(media.keys);
+    media.clear();
+  }
+
+  MediaRef _registerMedia(Uint8List data) {
+    final hash = sha256.convert(data).toString();
+    if (!media.containsKey(hash) && !_writtenMedia.contains(hash)) {
+      mediaSize += data.length;
+      if (mediaSize > 128 * 1024 * 1024) zipLimit();
+      media[hash] = data;
+    }
+    return MediaRef(sourceId: book.sourceId, mediaId: '${book.novelId}/$hash');
+  }
+
   MediaRef? font(String path) => _fontRefs.putIfAbsent(path, () {
     final entry = zip.entries[path];
     if (entry == null ||
@@ -203,13 +222,7 @@ class EpubParser {
       return null;
     }
     _fontBytes += b.length;
-    final hash = sha256.convert(b).toString();
-    if (!media.containsKey(hash)) {
-      mediaSize += b.length;
-      if (mediaSize > 128 * 1024 * 1024) zipLimit();
-      media[hash] = b;
-    }
-    return MediaRef(sourceId: book.sourceId, mediaId: '${book.novelId}/$hash');
+    return _registerMedia(b);
   });
 
   String text(String path, {int limit = 4 * 1024 * 1024, bool css = false}) {
@@ -259,16 +272,7 @@ class EpubParser {
       trace?.record('image.resource', path, reason: 'unsupported_signature');
       return null;
     }
-    final hash = sha256.convert(b).toString();
-    if (!media.containsKey(hash)) {
-      mediaSize += b.length;
-      if (mediaSize > 128 * 1024 * 1024) zipLimit();
-      media[hash] = b;
-    }
-    final ref = mediaByPath[path] = MediaRef(
-      sourceId: book.sourceId,
-      mediaId: '${book.novelId}/$hash',
-    );
+    final ref = mediaByPath[path] = _registerMedia(b);
     imageSizes.putIfAbsent(ref, () => epubImageDimensions(b));
     imageDisplaySizes.putIfAbsent(ref, () => epubDisplayImageDimensions(b));
     return ref;
@@ -329,17 +333,7 @@ class EpubParser {
         reason = AudioUnavailable.unsupported;
         continue;
       }
-      final hash = sha256.convert(bytes).toString();
-      if (!media.containsKey(hash)) {
-        mediaSize += bytes.length;
-        if (mediaSize > 128 * 1024 * 1024) zipLimit();
-        media[hash] = bytes;
-      }
-      return (
-        MediaRef(sourceId: book.sourceId, mediaId: '${book.novelId}/$hash'),
-        format,
-        null,
-      );
+      return (_registerMedia(bytes), format, null);
     }
     return (null, null, reason);
   }
