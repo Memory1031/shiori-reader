@@ -64,12 +64,24 @@ final class _ParagraphBuffer {
 
   final cellSpans = <dom.Element, (int, int)>{};
   final floatSpans = <dom.Element, (int, int)>{};
-  final pendingAnchors = <String>[];
+  final pendingAnchors = <String, int>{};
   final linkSpans = <({int linkIndex, int start, int end})>[];
   final stackSpans = <({int start, int end, EpubInlineStackStyle style})>[];
   final inlineImages = <InlineImage>[];
   final rubyRanges = ProseRubyRanges();
   double explicitGapEm = 0;
+
+  // Text, ruby and native styles have their own consuming take methods.
+  // Active DOM scopes (for example, a link around two paragraphs) survive.
+  void clearRanges() {
+    cellSpans.clear();
+    floatSpans.clear();
+    pendingAnchors.clear();
+    linkSpans.clear();
+    stackSpans.clear();
+    inlineImages.clear();
+    explicitGapEm = 0;
+  }
 
   void _record(int start, int end) {
     if (activeCell case final cell?) {

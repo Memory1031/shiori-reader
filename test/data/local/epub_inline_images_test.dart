@@ -16,6 +16,32 @@ void main() {
   }
 
   const src = '../images/%E6%98%9F%20%E7%A9%BA.png';
+  test('trimmed ranges agree across a gap and a preserved paragraph', () {
+    final content = parse(
+      '<p>   😀e\u0301<ruby>星<rt>ほし</rt></ruby>'
+      '<img style="height:1em" src="$src"/><a href="#next"><b>去😀</b></a>   </p>'
+      '<p><br/></p>'
+      '<p style="white-space:pre">  😀<span id="next">终</span>  </p>',
+    );
+    final blocks = content.chapters.first.blocks.cast<ParagraphBlock>();
+    expect(blocks.map((b) => b.text), ['😀e\u0301星\uFFFC去😀', '', '  😀终  ']);
+    final first = blocks.first;
+    expect(first.inlineRuby.single.start, 3);
+    expect(first.inlineImages.single.offset, 4);
+    expect(first.inlineStyles.single.start, 5);
+    final link = content.links.single;
+    expect(link.sourceOffset, 5);
+    expect(link.sourceLength, 2);
+    expect(link.targetBlockKey, blocks.last.blockKey);
+    expect(link.targetOffset, 3);
+    expect(blocks[1].authoredGapEm, 1);
+    for (final block in blocks.skip(1)) {
+      expect(block.inlineRuby, isEmpty);
+      expect(block.inlineImages, isEmpty);
+      expect(block.inlineStyles, isEmpty);
+    }
+  });
+
   test(
     'em image remains in prose with rune offsets, links and JSON round trip',
     () {

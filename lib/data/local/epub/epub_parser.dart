@@ -35,6 +35,7 @@ import 'epub_native_assets.dart';
 import 'epub_front_matter.dart';
 
 part 'epub_parse_state.dart';
+part 'epub_paragraph_builder.dart';
 
 final class ParsedEpub {
   ParsedEpub(this.content, this.media, this.diagnostics);
@@ -1115,81 +1116,10 @@ class EpubParser {
       for (final row in contentsRows.values) ...[row.left, row.right],
     };
     final decorationTables = epubDecorationTables(doc, styles, richStyles);
-    bool authoredFrontMatter(dom.Element? owner) {
-      for (var node = owner; node != null; node = node.parent) {
-        if (epubStructuralTypes(node).any(
-          {
-            'titlepage',
-            'title-page',
-            'contributors',
-            'credits',
-            'copyright-page',
-          }.contains,
-        )) {
-          return true;
-        }
-      }
-      return false;
-    }
-
     final pendingTableLayouts = <int, TableRowLayout>{};
     final native = NativeProseLayout(doc, styles, richStyles);
     final emittedBlankBorders = <dom.Element>{};
     dom.Element? paragraphOwner;
-    BlockBox? blankBorder(bool visible) {
-      final owner = paragraphOwner;
-      if (native.box == null ||
-          !visible ||
-          owner?.localName != 'p' ||
-          owner!.parent != native.boxOwner ||
-          owner.children.any((e) => e.localName != 'br')) {
-        return null;
-      }
-      final css = styles[owner] ?? const <String, String>{};
-      // Only an existing blank block directly inside the outer box gains a
-      // local border. Other decorations and complex geometry keep fallback.
-      if (!{null, 'block', 'initial'}.contains(css['display']) ||
-          !{null, 'static', 'initial'}.contains(css['position']) ||
-          !{null, 'none'}.contains(css['transform']) ||
-          !{null, 'horizontal-tb'}.contains(css['writing-mode']) ||
-          css.keys.any(
-            (key) => {
-              'height',
-              'min-height',
-              'max-height',
-              'min-width',
-              'overflow',
-              'overflow-x',
-              'overflow-y',
-              'background-color',
-              'background-image',
-              'border-radius',
-            }.contains(key),
-          )) {
-        return null;
-      }
-      final box = epubBlockBox(
-        css,
-        0,
-        richStyles[owner] ?? const EpubRichStyle(),
-        allowEdges: true,
-      );
-      return box != null &&
-              [
-                box.borders!.top,
-                box.borders!.right,
-                box.borders!.bottom,
-                box.borders!.left,
-              ].any(
-                (side) =>
-                    side != null &&
-                    side.style != BoxBorderStyle.none &&
-                    side.width.value > 0,
-              )
-          ? box
-          : null;
-    }
-
     final svgHotspots = <EpubSvgHotspot>[];
     final anchorNodes =
         doc.body?.querySelectorAll('a[href]') ?? <dom.Element>[];
@@ -1255,314 +1185,71 @@ class EpubParser {
     final blocks = <ContentBlock>[];
     final anchors = <String, (int, int)>{};
     late final pending = _linksByPath.putIfAbsent(path, _DocumentLinks.new);
-    final paragraph = _ParagraphBuffer(native.record);
-    final buffer = paragraph.text;
-    var whitespace = ProseWhiteSpace.normal;
-    var visible = true;
-    void flush({int? heading}) {
-      // HTML source indentation is collapsible whitespace, not first-line
-      // indentation. Preserve authored NBSP / ideographic spaces and pre text.
-      final rawText = buffer.rawText;
-      final value = buffer.take();
-      final trimStart = rawText.indexOf(value);
-      final ruby = paragraph.rubyRanges.take(rawText, value);
-      final stacks = <InlineStack>[];
-      for (final span in paragraph.stackSpans) {
-        final start = (span.start - trimStart).clamp(0, value.length),
-            end = (span.end - trimStart).clamp(0, value.length);
-        final source = value.substring(start, end);
-        final cpStart = value.substring(0, start).runes.length;
-        final separator = source.indexOf('\n');
-        if (stacks.length >= 64 ||
-            source.runes.length > 512 ||
-            separator <= 0 ||
-            separator >= source.length - 1 ||
-            source.substring(0, separator).runes.length > 256 ||
-            source.substring(separator + 1).runes.length > 256 ||
-            source.substring(0, separator).trim().isEmpty ||
-            source.substring(separator + 1).trim().isEmpty) {
-          continue;
-        }
-        try {
-          final item = InlineStack(
-            start: cpStart,
-            length: source.runes.length,
-            separator: cpStart + source.substring(0, separator).runes.length,
-            upperLineHeightEm: span.style.upper,
-            lowerLineHeightEm: span.style.lower,
-            upperLineHeightBasisEm: span.style.upperBasis,
-            lowerLineHeightBasisEm: span.style.lowerBasis,
-            upperLineHeightFromReader: span.style.upperFromReader,
-            lowerLineHeightFromReader: span.style.lowerFromReader,
-          );
-          validateInlineStacks(value, [
-            ...stacks,
-            item,
-          ], ruby.map((r) => (r.start, r.end)));
-          stacks.add(item);
-        } on ArgumentError {
-          /* Keep the ordinary source-text fallback. */
-        }
-      }
-      paragraph.stackSpans.clear();
-      final flow = native.paragraphFlow(
-        paragraphOwner,
-        value,
-        heading,
-        paragraph.floatSpans.keys,
-      );
-      final labelRange = paragraph.floatSpans[flow.label];
-      final labelStart = labelRange == null
-          ? null
-          : epubTrailingLabelStart(
-              value,
-              (labelRange.$1 - trimStart).clamp(0, value.length),
-              (labelRange.$2 - trimStart).clamp(0, value.length),
-            );
-      paragraph.floatSpans.clear();
-      TableRowLayout? tableLayout;
-      if (tableRows[paragraphOwner] case final row?) {
-        final l = paragraph.cellSpans[row.left],
-            r = paragraph.cellSpans[row.right];
-        if (l != null && r != null && value.isNotEmpty) {
-          final leftEnd = value
-              .substring(0, (l.$2 - trimStart).clamp(0, value.length))
-              .runes
-              .length;
-          final rightStart = value
-              .substring(0, (r.$1 - trimStart).clamp(0, value.length))
-              .runes
-              .length;
-          if (leftEnd > 0 &&
-              leftEnd <= 64 &&
-              rightStart >= leftEnd &&
-              rightStart <= 128 &&
-              rightStart < value.runes.length) {
-            final base = row.layout;
-            tableLayout = TableRowLayout(
-              group: base.group,
-              leftEnd: leftEnd,
-              rightStart: rightStart,
-              leftWidthEm: base.leftWidthEm,
-              leftPaddingEm: base.leftPaddingEm,
-              rightPaddingEm: base.rightPaddingEm,
-              dividerWidth: base.dividerWidth,
-              dividerColor: base.dividerColor,
-              gapAfterEm: base.gapAfterEm,
-              stackWhenNarrow: base.stackWhenNarrow,
-            );
-          }
-        }
-      }
-      paragraph.cellSpans.clear();
-      // Normalize against the emitted block, then convert UTF-16 to code points.
-      for (final id in paragraph.pendingAnchors) {
-        final anchor = anchors[id]!;
-        final offset = (anchor.$2 - trimStart).clamp(0, value.length);
-        anchors[id] = (anchor.$1, value.substring(0, offset).runes.length);
-      }
-      paragraph.pendingAnchors.clear();
-      for (final span in paragraph.linkSpans) {
-        final start = (span.start - trimStart).clamp(0, value.length);
-        final end = (span.end - trimStart).clamp(0, value.length);
-        if (end <= start || value.substring(start, end).trim().isEmpty) {
-          continue;
-        }
-        final original = pending.links[span.linkIndex];
+    final builder = _ParagraphBuilder(
+      native: native,
+      background: background,
+      onAnchor: (id, offset) => anchors[id] = (blocks.length, offset),
+      onLink: (index, offset, length) {
+        final original = pending.links[index];
         final range = original.inBlock(
           blocks.length,
-          offset: value.substring(0, start).runes.length,
-          length: value.substring(start, end).runes.length,
+          offset: offset,
+          length: length,
         );
         if (original.range == null) {
-          pending.links[span.linkIndex] = range;
+          pending.links[index] = range;
         } else {
           pending.links.add(range);
           if (++linkCount > 10000) zipLimit();
         }
-      }
-      final images = paragraph.inlineImages
-          .map(
-            (image) => InlineImage(
-              offset:
-                  image.offset -
-                  rawText
-                      .substring(0, trimStart.clamp(0, rawText.length))
-                      .runes
-                      .length,
-              media: image.media,
-              widthEm: image.widthEm,
-              heightEm: image.heightEm,
-              maxWidth: image.maxWidth,
-              maxHeight: image.maxHeight,
-              stretch: image.stretch,
-              alt: image.alt,
-            ),
-          )
-          .toList();
-      final textStyles = <InlineTextStyle>[];
-      final wholeLink =
-          paragraph.linkSpans.length == 1 &&
-          paragraph.linkSpans.single.start <= trimStart &&
-          paragraph.linkSpans.single.end >= trimStart + value.length;
-      var decoration =
-          heading == null &&
-              wholeLink &&
-              value.runes.length <= 256 &&
-              images.isEmpty &&
-              ruby.isEmpty &&
-              stacks.isEmpty &&
-              tableLayout == null &&
-              flow.hanging == null &&
-              flow.label == null
-          ? epubLinkDecoration(paragraphOwner, styles, richStyles)
-          : null;
-      // A paragraph decoration cannot take ownership of an ancestor's box.
-      if (decoration?.onBlock == true && paragraphOwner != native.boxOwner) {
-        decoration = null;
-      }
-      textStyles.addAll(
-        native.takeRanges(
-          value,
-          trimStart,
-          preserveNeutral:
-              native.box?.backgroundColor != null ||
-              native.box?.backgroundImage != null ||
-              background(paragraphOwner) != null ||
-              decoration != null,
-        ),
+      },
+    );
+    final paragraph = builder.paragraph;
+    final buffer = paragraph.text;
+    var whitespace = ProseWhiteSpace.normal;
+    var visible = true;
+    void flush({int? heading}) {
+      final result = builder.take(
+        paragraphOwner,
+        visible: visible,
+        heading: heading,
+        row: tableRows[paragraphOwner],
+        inDecorationCell:
+            decorationTables[native.boxOwner]?.content == paragraphOwner,
       );
-      paragraph.inlineImages.clear();
-      paragraph.linkSpans.clear();
-      final gap = paragraph.explicitGapEm;
-      paragraph.explicitGapEm = 0;
-      if (value.trim().isEmpty) {
-        if (gap > 0) {
-          final border = blankBorder(visible);
-          blocks.add(
-            ParagraphBlock(
-              text: '',
-              box: native.box,
-              layout: border,
-              authoredGapEm: gap.clamp(0, 16),
-            ),
-          );
-          if (border != null) emittedBlankBorders.add(paragraphOwner!);
-          if (blocks.length > 100000) invalidZip();
-        }
+      if (result == null) return;
+      final block = result.block;
+      if (result.table case final table?) {
+        pendingTableLayouts[blocks.length] = table;
+      }
+      blocks.add(block);
+      if (block.text.isEmpty) {
+        if (block.layout != null) emittedBlankBorders.add(paragraphOwner!);
+        if (blocks.length > 100000) invalidZip();
         return;
       }
-      if (tableLayout != null) pendingTableLayouts[blocks.length] = tableLayout;
-      final decorationTable = decorationTables[native.boxOwner];
-      final inDecorationCell = decorationTable?.content == paragraphOwner;
-      final ownerStyles = styles[paragraphOwner] ?? const <String, String>{};
-      final styledFrontParagraph =
-          paragraphOwner?.localName == 'p' &&
-          authoredFrontMatter(paragraphOwner);
-      final hasLocalBorder =
-          styledFrontParagraph &&
-          ['top', 'right', 'bottom', 'left'].any(
-            (side) => !{
-              null,
-              'none',
-              'hidden',
-            }.contains(ownerStyles['border-$side-style']),
-          );
-      final hasFrontPadding =
-          styledFrontParagraph &&
-          ['top', 'right', 'bottom', 'left'].any(
-            (side) =>
-                (epubLayoutLength(ownerStyles['padding-$side'])?.value ?? 0) >
-                0,
-          );
-      // Keep a small author's credit group aligned and sized as a group even
-      // when its enclosing front-matter box already owns the outer geometry.
-      final parent = paragraphOwner?.parent;
-      final parentStyles = styles[parent] ?? const <String, String>{};
-      final innerWidth =
-          styledFrontParagraph &&
-          parent?.localName == 'div' &&
-          parent != native.boxOwner &&
-          parent!.children.every((e) => e.localName == 'p') &&
-          parent.children.length <= 3 &&
-          epubLayoutLength(ownerStyles['width']) == null &&
-          epubLayoutLength(parentStyles['width']) != null;
-      final innerHorizontal = <String, String>{
-        if (innerWidth)
-          for (final key in ['width', 'margin-left', 'margin-right'])
-            key: ?parentStyles[key],
-      };
-      final localLayout = native.textLayout(
-        paragraphOwner,
-        heading: heading != null,
-        special:
-            decoration != null ||
-            inDecorationCell ||
-            hasLocalBorder ||
-            hasFrontPadding ||
-            innerWidth,
-        includeBorders: hasLocalBorder,
-        overrides: {
-          if (inDecorationCell && !ownerStyles.containsKey('margin-left'))
-            'margin-left': '0',
-          ...innerHorizontal,
-        },
-        background: background(paragraphOwner),
-      );
-      final alignment = native.alignment(paragraphOwner);
-      blocks.add(
-        heading == null
-            ? ParagraphBlock(
-                linkDecoration: decoration,
-                hasAuthoredFontSize:
-                    richStyles[paragraphOwner]?.hasFontSize ?? false,
-                hangingIndentEm: flow.hanging,
-                trailingLabelStart: labelStart,
-                inlineImages: images,
-                inlineRuby: ruby,
-                inlineStacks: stacks,
-                inlineStyles: textStyles,
-                box: native.box,
-                layout: localLayout,
-                text: value,
-                alignment: alignment ?? ParagraphAlignment.start,
-                leadingIndent: native.indent(paragraphOwner) ?? 0,
-              )
-            : HeadingBlock(
-                hasAuthoredFontSize:
-                    richStyles[paragraphOwner]?.hasFontSize ?? false,
-                inlineImages: images,
-                inlineRuby: ruby,
-                inlineStacks: stacks,
-                inlineStyles: textStyles,
-                box: native.box,
-                layout: localLayout,
-                text: value,
-                level: heading,
-                authoredAlignment: alignment == ParagraphAlignment.start
-                    ? alignment
-                    : null,
-                alignment: alignment ?? ParagraphAlignment.start,
-              ),
-      );
       trace?.record(
         'block.output',
         path,
         location: epubTraceLocation(paragraphOwner),
         reason: 'emitted',
         data: {
-          'blockKey': blocks.last.blockKey,
-          'fontSize': blocks.last.hasAuthoredFontSize,
-          'styles': textStyles.length,
-          'styleScales': textStyles.map((s) => s.fontScale).take(8).toList(),
-          'box': native.box != null,
-          'layout': localLayout != null,
-          'linkDecoration': decoration != null,
-          'table': tableLayout != null,
-          'hanging': flow.hanging != null,
-          'label': labelStart != null,
-          'ruby': ruby.length,
-          'inlineImages': images.length,
+          'blockKey': block.blockKey,
+          'fontSize': block.hasAuthoredFontSize,
+          'styles': block.inlineStyles.length,
+          'styleScales': block.inlineStyles
+              .map((s) => s.fontScale)
+              .take(8)
+              .toList(),
+          'box': block.box != null,
+          'layout': block.layout != null,
+          'linkDecoration':
+              block is ParagraphBlock && block.linkDecoration != null,
+          'table': result.table != null,
+          'hanging': block is ParagraphBlock && block.hangingIndentEm != null,
+          'label': block is ParagraphBlock && block.trailingLabelStart != null,
+          'ruby': block.inlineRuby.length,
+          'inlineImages': block.inlineImages.length,
         },
       );
       if (blocks.length > 100000) zipLimit();
@@ -1671,11 +1358,8 @@ class EpubParser {
         paragraphOwner = node;
       }
       final id = node.id.isNotEmpty ? node.id : node.attributes['name'];
-      if (id != null && id.isNotEmpty && visible) {
-        if (!anchors.containsKey(id)) {
-          anchors[id] = (blocks.length, buffer.length);
-          paragraph.pendingAnchors.add(id);
-        }
+      if (id != null && id.isNotEmpty && visible && !anchors.containsKey(id)) {
+        paragraph.pendingAnchors.putIfAbsent(id, () => buffer.length);
       }
       if (tag == 'a' &&
           visible &&

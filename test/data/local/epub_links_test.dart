@@ -41,6 +41,26 @@ Map<String, List<int>> linkedEpub({bool repeated = false}) {
 }
 
 void main() {
+  test('the first anchor wins within a buffer and after it is consumed', () {
+    final files = epubFiles();
+    files['OPS/text/a.xhtml'] = utf8.encode('''
+<html><body>
+<p>  😀<span id="first">甲</span><span id="first">乙</span></p>
+<p id="first">丙</p><p id="gap">   </p>
+<p>末尾<a href="#first">前</a><a href="#gap">空</a></p></body></html>''');
+    final content = EpubParser(
+      zipFiles(files),
+      linkBookKey,
+      'book',
+    ).parse().content;
+    final blocks = content.chapters.first.blocks;
+    expect(blocks, hasLength(3));
+    expect(
+      content.links.map((link) => (link.targetBlockKey, link.targetOffset)),
+      [(blocks.first.blockKey, 1), (blocks.last.blockKey, 0)],
+    );
+  });
+
   test('paragraph ranges and local targets stay with their document', () {
     final files = epubFiles();
     for (final id in ['a', 'b']) {
