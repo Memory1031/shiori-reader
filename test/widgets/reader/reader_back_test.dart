@@ -133,6 +133,16 @@ void main() {
   testWidgets(
     'details open over the reader with bars shown, and back resumes it',
     (tester) async {
+      const app = MethodChannel('dev.shiori.reader/app');
+      final cutouts = <bool>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(app, (call) async {
+        if (call.method == 'setReaderCutout') {
+          cutouts.add(call.arguments as bool);
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(app, null));
       final modes = <Object?>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -186,6 +196,7 @@ void main() {
       expect(modes.last, 'SystemUiMode.edgeToEdge');
       await tester.pumpAndSettle();
       expect(find.text('details'), findsOneWidget);
+      expect(cutouts, [true, false]);
       // The covered reader keeps its page and does not grab the bars back.
       expect(
         find.byType(BookReaderScreen, skipOffstage: false),
@@ -197,6 +208,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('details'), findsNothing);
       expect(find.byType(BookReaderScreen), findsOneWidget);
+      expect(cutouts, [true, false, true]);
       expect(modes, [
         'SystemUiMode.immersiveSticky',
         'SystemUiMode.edgeToEdge',
@@ -209,6 +221,7 @@ void main() {
       expect(find.text('Novel details'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
+      expect(cutouts, [true, false, true, false]);
       await env.close();
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),

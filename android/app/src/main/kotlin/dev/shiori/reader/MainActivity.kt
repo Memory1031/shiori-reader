@@ -3,7 +3,9 @@ package dev.shiori.reader
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -13,6 +15,25 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
+    private var previousCutoutMode: Int? = null
+
+    // With the status bar hidden, DEFAULT can letterbox the entire reader.
+    // Let Flutter paint the paper there; SafeArea still protects the text.
+    private fun setReaderCutout(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val attrs = window.attributes
+        if (enabled) {
+            if (previousCutoutMode != null) return
+            previousCutoutMode = attrs.layoutInDisplayCutoutMode
+            attrs.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        } else {
+            attrs.layoutInDisplayCutoutMode = previousCutoutMode ?: return
+            previousCutoutMode = null
+        }
+        window.attributes = attrs
+    }
+
     private var imageExport: ImageExportBridge? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var events: EventChannel.EventSink? = null
@@ -50,6 +71,10 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.shiori.reader/app")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "setReaderCutout" -> {
+                        setReaderCutout(call.arguments == true)
+                        result.success(null)
+                    }
                     "availableStorage" -> worker.execute {
                         val bytes = try {
                             val path = call.arguments as? String ?: throw IllegalArgumentException()

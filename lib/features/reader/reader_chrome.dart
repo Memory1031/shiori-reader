@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -63,8 +64,15 @@ abstract final class ReaderSystemUi {
   static Future<void> _platformKeepAwake(bool enable) =>
       WakelockPlus.toggle(enable: enable);
 
+  static void _setReaderCutout(bool enabled) {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    const channel = OptionalMethodChannel('dev.shiori.reader/app');
+    unawaited(channel.invokeMethod<void>('setReaderCutout', enabled));
+  }
+
   static void enter() {
     if (_depth++ == 0) {
+      _setReaderCutout(true);
       unawaited(
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
       );
@@ -76,6 +84,7 @@ abstract final class ReaderSystemUi {
     if (_depth == 0) return;
     if (--_depth == 0) {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+      _setReaderCutout(false);
       _keepAwake(false);
     }
   }
