@@ -153,6 +153,23 @@ double readerBlockSpacing(
   return paragraphSpacing.clamp(0, pageHeight * .2);
 }
 
+double readerCellWidth(
+  TextStyle style,
+  TextScaler scaler,
+  TextDirection direction,
+  Locale? locale,
+) {
+  final painter = TextPainter(
+    text: TextSpan(text: '正文排版', style: style),
+    textScaler: scaler,
+    locale: locale,
+    textDirection: direction,
+  )..layout();
+  final cell = painter.width / 4;
+  painter.dispose();
+  return cell;
+}
+
 /// Keep natural glyph spacing while sharing the unused CJK cell across margins.
 /// Measurement and painting must use the same width. Other alignments and
 /// headings retain their original layout.
@@ -164,6 +181,7 @@ double readerBlockWidth(
   TextDirection direction, {
   ChapterKey? chapter,
   Locale? locale,
+  double Function(TextStyle)? measureCell,
 }) {
   available = readerBoxInnerWidth(
     block,
@@ -185,17 +203,10 @@ double readerBlockWidth(
       !available.isFinite) {
     return available;
   }
-  final painter = TextPainter(
-    text: TextSpan(
-      text: '正文排版',
-      style: readerBlockStyle(block, style, chapter: chapter),
-    ),
-    textScaler: scaler,
-    locale: locale,
-    textDirection: direction,
-  )..layout();
-  final cell = painter.width / 4;
-  painter.dispose();
+  final actual = readerBlockStyle(block, style, chapter: chapter);
+  final cell =
+      measureCell?.call(actual) ??
+      readerCellWidth(actual, scaler, direction, locale);
   if (cell <= 0 || available < cell * 2) return available;
   final cells = (available / cell).floor();
   // A tiny tolerance avoids floating-point rounding moving the last glyph.

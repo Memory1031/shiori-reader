@@ -127,6 +127,23 @@ final class PageLayout {
   final Map<MediaRef, double> imageHeights;
   final double Function(ImageBlock)? imageExtent;
   int measuredChunks = 0;
+
+  // Scale, direction and locale are fixed for this layout. A subtitle can
+  // still resolve to a different style than the surrounding paragraphs.
+  (TextStyle, double)? _cell;
+  double _measureCell(TextStyle actual) {
+    final last = _cell;
+    if (last != null && last.$1 == actual) return last.$2;
+    final width = readerCellWidth(actual, scaler, direction, locale);
+    _cell = (actual, width);
+    return width;
+  }
+
+  // A plain slice that could not fit even one line at the column bottom
+  // may fit intact on the very next attempt. Never keep a painter or page.
+  ({int block, int offset, bool startsBlock, String text, double height})?
+  _retry;
+
   // Cheap decisions live with this immutable layout. Only complete, bounded
   // first-chunk flows use an LRU; eviction never triggers a chapter scan.
   final _indentStates = <int, _IndentState>{};
@@ -270,6 +287,7 @@ final class PageLayout {
           direction,
           chapter: index.content.key,
           locale: locale,
+          measureCell: _measureCell,
         );
         if (block is ParagraphBlock && block.hangingIndentEm != null) {
           w -= math.min(
@@ -592,11 +610,21 @@ final class PageLayout {
     required int blockOffset,
     required int blockIndex,
   }) {
-    if (text.isEmpty) {
+    final retry = _retry;
+    _retry = null;
+    final reuse =
+        retry != null &&
+        !backwards &&
+        retry.block == blockIndex &&
+        retry.offset == blockOffset &&
+        retry.startsBlock == startsBlock &&
+        retry.text == text &&
+        retry.height <= available + .01;
+    if (reuse || text.isEmpty) {
       return (
-        text: '',
-        count: 0,
-        height: 16,
+        text: text,
+        count: text.runes.length,
+        height: reuse ? retry.height : 16.0,
         boxTop: 0,
         boxBottom: 0,
         boxContentHeight: null,
@@ -613,6 +641,7 @@ final class PageLayout {
       direction,
       chapter: index.content.key,
       locale: locale,
+      measureCell: _measureCell,
     );
     if (block is ParagraphBlock &&
         block.linkDecoration != null &&
@@ -915,7 +944,32 @@ final class PageLayout {
         used += line.height;
         count++;
       }
-      if (count == 0) return null;
+      if (count == 0) {
+        if (!backwards &&
+            fullHeight <= height + .01 &&
+            prefix.isEmpty &&
+            block is ParagraphBlock &&
+            block.box == null &&
+            block.layout == null &&
+            block.tableRow == null &&
+            block.linkDecoration == null &&
+            block.hangingIndentEm == null &&
+            block.trailingLabelStart == null &&
+            block.inlineStyles.isEmpty &&
+            block.inlineImages.isEmpty &&
+            block.inlineRuby.isEmpty &&
+            block.inlineStacks.isEmpty &&
+            _indentStates[blockIndex] != _IndentState.geometric) {
+          _retry = (
+            block: blockIndex,
+            offset: blockOffset,
+            startsBlock: startsBlock,
+            text: text,
+            height: fullHeight,
+          );
+        }
+        return null;
+      }
       if (count == lines.length) {
         // Text fits but the terminating box padding does not; move one line.
         count--;

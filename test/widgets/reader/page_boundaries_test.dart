@@ -99,6 +99,86 @@ Future<void> turn(
 }
 
 void main() {
+  testWidgets('a smaller CJK subtitle does not narrow the following body', (
+    tester,
+  ) async {
+    final content = ChapterContent(
+      key: chapter(false).key,
+      title: 'Cell width',
+      blocks: [
+        ParagraphBlock(text: '海边（Day 2）', authoredIndent: 0),
+        ParagraphBlock(text: '文' * 15, authoredIndent: 0),
+      ],
+    );
+    final together = layout(content).forward(const PageCursor(0, 0))!;
+    final fresh = layout(content).forward(const PageCursor(1, 0))!;
+    expect(together.fragments.last.height, fresh.fragments.single.height);
+    expect(together.fragments.last.height, 20);
+  });
+
+  testWidgets('a plain retry keeps the complete slice and consumes it once', (
+    tester,
+  ) async {
+    for (final txt in [false, true]) {
+      final content = ChapterContent(
+        key: chapter(false).key,
+        title: 'Column break',
+        lineSeparated: txt,
+        blocks: [ParagraphBlock(text: 'x' * 36 + (txt ? '\n' : ''))],
+      );
+      final owner = layout(content, height: 40);
+      final first = owner.forward(const PageCursor(0, 0))!;
+      expect(first.end.offset, 30);
+      final before = owner.measuredChunks;
+      final second = owner.forward(first.end)!;
+      expect(owner.measuredChunks, before);
+      expect(second.fragments.single.text, 'x' * 6);
+      expect(second.fragments.single.end, txt ? 37 : 36);
+      expect(second.end.unit, 1);
+      final fresh = owner.forward(first.end)!;
+      expect(owner.measuredChunks, before + 1);
+      expect(fresh.fragments.single.height, second.fragments.single.height);
+      final spread = layout(
+        content,
+        height: 40,
+        columns: 2,
+      ).forward(const PageCursor(0, 0))!;
+      expect(spread.columnBreak, 1);
+      expect(expected(spread), '${expected(first)}|${expected(second)}');
+    }
+  });
+
+  testWidgets('a retry never overrides a new target or styled text', (
+    tester,
+  ) async {
+    final plain = layout(chapter(false, count: 3), height: 40);
+    final first = plain.forward(const PageCursor(0, 0))!;
+    final changed = plain.forward(PageCursor(first.end.unit, 2))!;
+    expect(changed.fragments.single.text, 'ne 2');
+    final before = plain.measuredChunks;
+    expect(expected(plain.forward(first.end)!), 'Line 2');
+    expect(plain.measuredChunks, before + 1);
+
+    for (final block in [
+      ParagraphBlock(text: 'Line', leadingIndent: 2),
+      ParagraphBlock(
+        text: 'Line',
+        inlineStyles: [InlineTextStyle(start: 0, length: 2, bold: true)],
+      ),
+    ]) {
+      final content = ChapterContent(
+        key: chapter(false).key,
+        title: 'Styled',
+        blocks: [...chapter(false, count: 2).blocks, block],
+      );
+      final owner = layout(content, height: 40);
+      final end = owner.forward(const PageCursor(0, 0))!.end;
+      final before = owner.measuredChunks;
+      expect(expected(owner.forward(end)!), 'Line');
+      expect(owner.measuredChunks, greaterThan(before));
+    }
+  });
+
   testWidgets('a chain above the handoff limit is discarded, not truncated', (
     tester,
   ) async {
