@@ -216,7 +216,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
     final loaded = await widget.repository.loadChapter(
       hit.chapter,
       mode: ReadMode.cacheOnly,
-      cancellation: _titleRequest.token,
+      cancellation: _routeCancellation.token,
     );
     if (!live() ||
         loaded is! Success<LoadResult<ChapterContent>> ||

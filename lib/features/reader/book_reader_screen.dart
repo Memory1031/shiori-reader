@@ -143,6 +143,7 @@ class BookReaderScreen extends StatefulWidget {
 
 class _BookReaderScreenState extends State<BookReaderScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  final _routeCancellation = CancellationSource();
   LocalBookUse? _routeUse;
   int _locationRevision = 0;
   ReaderSearchController? _search;
@@ -156,24 +157,21 @@ class _BookReaderScreenState extends State<BookReaderScreen>
 
   final _disposed = Completer<void>();
   Future<void>? _routeOpening;
+  Future<void>? _routeRelease;
+  Future<void>? _searchClosing;
   Future<void> _openBook() async {
     try {
       if (widget.repository case LocalBookUsage usage) {
         _routeUse = await usage.acquireBookUse(
           widget.chapter.novelKey,
-          cancellation: _titleRequest.token,
+          cancellation: _routeCancellation.token,
         );
       }
-      if (!mounted || _titleRequest.token.isCancelled) return;
+      if (!mounted || _routeCancellation.token.isCancelled) return;
       _catalog.onStart();
       await Future.wait([_loadBookTitle(), _loadOrder(), _loadNavigation()]);
     } catch (_) {
       // The chapter controller supplies the ordinary load failure/retry UI.
-    } finally {
-      if (!mounted) {
-        await _routeUse?.release();
-        _routeUse = null;
-      }
     }
   }
 
@@ -204,7 +202,6 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   UserBookmarkRepository? _bookmarkRepository;
   StreamSubscription<Result<BookmarkSnapshot>>? _bookmarkSubscription;
   BookmarkSnapshot? _bookmarkSnapshot;
-  final _bookmarkCancellation = CancellationSource();
   ModalRoute<void>? _bookmarkRoute;
   bool _bookmarkWorking = false;
   void _receiveBookmarks(BookmarkSnapshot value) {
@@ -590,7 +587,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     ReaderSystemUi.exit();
   }
 
-  void _beginLeaving() {
+  void _beginLeaving({bool covered = false}) {
     if (_leavingInsets == null) {
       _navigationGeneration++;
       _hideQuickReturn();
@@ -600,14 +597,15 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     _searchNavigation?.complete(ReaderSearchDestination.failed);
     if (identical(_returns.owner, this)) {
       _clearReturnHistory();
-      unawaited(_search?.close());
+      if (widget.search == null) {
+        unawaited(covered ? _search?.suspend() : _search?.close());
+      }
     }
     _restoreSystemUi();
   }
 
   BookTerminalState? _completion;
   ({VoidCallback cancel, VoidCallback invalidate})? _completionTurn;
-  final _titleRequest = CancellationSource();
   String? _bookTitle;
   NovelStatus _bookStatus = NovelStatus.unknown;
   List<ChapterKey>? _readingOrder;
@@ -633,9 +631,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final result = await (widget.repository as LocalLogicalChapterRepository)
         .loadLogicalChapters(
           widget.chapter.novelKey,
-          cancellation: _titleRequest.token,
+          cancellation: _routeCancellation.token,
         );
-    if (!mounted || _invalidated || _titleRequest.token.isCancelled) return;
+    if (!mounted || _invalidated || _routeCancellation.token.isCancelled) {
+      return;
+    }
     setState(() {
       _logicalLoading = false;
       _logicalIndex = result is Success<LocalChapterProgressIndex?>
@@ -691,9 +691,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final result = await (repository as LocalNavigationRepository)
         .loadNavigation(
           widget.chapter.novelKey,
-          cancellation: _titleRequest.token,
+          cancellation: _routeCancellation.token,
         );
-    if (!mounted || _invalidated || _titleRequest.token.isCancelled) return;
+    if (!mounted || _invalidated || _routeCancellation.token.isCancelled) {
+      return;
+    }
     _navigationTree.value = result;
     if (result case Success<List<LocalNavigationEntry>>(:final value)) {
       void collect(List<LocalNavigationEntry> entries, int depth) {
@@ -849,9 +851,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final result = await (widget.repository as LocalContentLinkRepository)
         .loadReadingOrder(
           widget.chapter.novelKey,
-          cancellation: _titleRequest.token,
+          cancellation: _routeCancellation.token,
         );
-    if (!mounted || _invalidated || _titleRequest.token.isCancelled) return;
+    if (!mounted || _invalidated || _routeCancellation.token.isCancelled) {
+      return;
+    }
     if (result case Success<List<ChapterKey>>(:final value)) {
       setState(() => _readingOrder = value);
       _readingOrderChanges.value++;
@@ -862,9 +866,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final result = await widget.repository.loadDetail(
       widget.chapter.novelKey,
       mode: ReadMode.cacheOnly,
-      cancellation: _titleRequest.token,
+      cancellation: _routeCancellation.token,
     );
-    if (!mounted || _titleRequest.token.isCancelled) return;
+    if (!mounted || _routeCancellation.token.isCancelled) return;
     if (result case Success<LoadResult<NovelDetail>>(:final value)) {
       setState(() {
         _bookTitle = value.value.summary.title;
@@ -944,26 +948,15 @@ class _BookReaderScreenState extends State<BookReaderScreen>
 
   void _invalidateBook(NovelKey key, {bool removed = false}) {
     if (!mounted || key != widget.chapter.novelKey || _invalidated) return;
-    _prefetchDelay?.cancel();
-    _navigationGeneration++;
-    _clearReturnHistory();
-    unawaited(_search?.invalidate());
-    _contentsSession.dispose();
-    _dismissBookmarks();
-    _hideQuickReturn();
-    _completionTurn?.invalidate();
-    _cancelChapter(immediate: true);
-    _reader.onDelete();
-    _pending?.onDelete();
-    _contentsPanel?.dismiss();
-    _contentsPanel = null;
-    if (removed) {
-      _catalog.onDelete();
-    }
     setState(() {
       _invalidated = true;
       _onlineRemoved = removed;
     });
+    _clearReturnHistory();
+    _hideQuickReturn();
+    _completionTurn?.invalidate();
+    _cancelChapter(immediate: true);
+    _retireRoute();
   }
 
   final _attemptedUpgrades = <ChapterKey>{};
@@ -1120,10 +1113,14 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (mounted) setState(() {});
   }
 
-  void _close(ReaderController reader) {
+  void _detach(ReaderController reader) {
     _viewports.remove(reader);
     reader.removeListener(_changed);
     reader.onDelete();
+  }
+
+  void _close(ReaderController reader) {
+    _detach(reader);
     reader.dispose();
   }
 
@@ -1131,7 +1128,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _enterSystemUi();
-    _bindBookmarks();
+    if (!_invalidated) _bindBookmarks();
   }
 
   void _enterSystemUi() {
@@ -1143,12 +1140,39 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
   }
 
+  // Invalidation can leave the paused screen mounted. Stop book work now,
+  // but keep visual objects alive until the route actually unmounts.
+  void _retireRoute() {
+    if (_routeCancellation.token.isCancelled) return;
+    _routeCancellation.cancel();
+    _navigationGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
+    _invalidation?.cancel();
+    _removal?.cancel();
+    _bookmarkSubscription?.cancel();
+    _dismissBookmarks();
+    _searchNavigation?.complete(ReaderSearchDestination.failed);
+    _searchChanges?.cancel();
+    _search?.removeListener(_searchWorkChanged);
+    _search?.canReturn.removeListener(_searchReturnChanged);
+    if (widget.search == null) _searchClosing = _search?.close();
+    _activePanel?.dismiss();
+    _contentsSession.dispose();
+    _contentsPanel?.dismiss();
+    _contentsPanel = null;
+    _returnTimer?.cancel();
+    _prefetchDelay?.cancel();
+    if (!widget.offline) _cache?.prefetch?.leave();
+    _catalog.removeListener(_changed);
+    _catalog.removeListener(_catalogChanged);
+    _catalog.onDelete();
+    _detach(_reader);
+    unawaited(_releaseRouteUse());
+  }
+
   @override
   void dispose() {
     _disposeReturns();
-    _bookmarkSubscription?.cancel();
-    _bookmarkCancellation.cancel();
-    _dismissBookmarks();
     if (_operation?.confirmation?.isCompleted == false) {
       _operation!.confirmation!.complete((
         committed: false,
@@ -1156,41 +1180,22 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       ));
     }
     _disposed.complete();
-    _searchNavigation?.complete(ReaderSearchDestination.failed);
-    _searchChanges?.cancel();
-    _search?.removeListener(_searchWorkChanged);
-    _activePanel?.dismiss();
-    _search?.canReturn.removeListener(_searchReturnChanged);
+    _operation?.deadline?.cancel();
+    _awaitingOrder?.cancel();
+    if (_pending case final pending?) _close(pending);
+    _retireRoute();
+    _reader.dispose();
     if (widget.search == null) _search?.dispose();
-    _contentsSession.dispose();
-    _contentsPanel?.dismiss();
-    _contentsPanel = null;
-    _navigationGeneration++;
-    _returnTimer?.cancel();
     _quickReturn.dispose();
     _chrome.removeListener(_chromeChanged);
     _restoreSystemUi();
-    _invalidation?.cancel();
-    _removal?.cancel();
-    _operation?.deadline?.cancel();
-    _awaitingOrder?.cancel();
     _chapterTurn.dispose();
     if (widget.preferences == null) {
       _preferences.dispose();
     } else {
       unawaited(_preferences.flush());
     }
-    _titleRequest.cancel();
-    _prefetchDelay?.cancel();
-    if (!widget.offline) _cache?.prefetch?.leave();
-    WidgetsBinding.instance.removeObserver(this);
-    if (_pending case final pending?) _close(pending);
-    _close(_reader);
-    unawaited(_releaseRouteUse());
-    _catalog.removeListener(_changed);
-    _catalog.removeListener(_catalogChanged);
     _catalogChanges.dispose();
-    _catalog.onDelete();
     _catalog.dispose();
     _navigationTree.dispose();
     _readingOrderChanges.dispose();
@@ -1198,10 +1203,14 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     super.dispose();
   }
 
-  Future<void> _releaseRouteUse() async {
+  // Opening a route acquires one permit. A failed initial chapter can
+  // release it without closing search: retry acquires its own chapter use.
+  Future<void> _releaseRouteUse() => _routeRelease ??= _finishRouteUse();
+
+  Future<void> _finishRouteUse() async {
     await _routeOpening;
     await _catalog.resourcesReleased;
-    if (widget.search == null) await _search?.close();
+    await _searchClosing;
     await _routeUse?.release();
     _routeUse = null;
   }
@@ -2161,7 +2170,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final currentChapter = source.chapter;
     var retired = false;
     Future<bool> Function(bool Function())? retire = _retireForCache;
-    _beginLeaving();
+    _beginLeaving(covered: true);
     final cacheClosed = Navigator.of(context, rootNavigator: true).push<void>(
       platformPageRoute<void>(
         context,
@@ -2378,7 +2387,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       value = await widget.repository.loadChapter(
         target,
         mode: ReadMode.cacheOnly,
-        cancellation: _titleRequest.token,
+        cancellation: _routeCancellation.token,
       );
     } finally {
       _openingLink = false;
@@ -2657,7 +2666,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (!mounted) return;
     // Details cover the reader: bring the system bars back for them now,
     // with the page insets frozen so the covered reader keeps its layout.
-    _beginLeaving();
+    _beginLeaving(covered: true);
     await widget.onDetails!(context, widget.chapter.novelKey);
     // Back from details returns here; a reader replaced by a new one
     // from details is no longer active and stays as it is.

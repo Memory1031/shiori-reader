@@ -84,6 +84,13 @@ class ReaderSearchController extends ChangeNotifier {
     }
   }
 
+  void _clearResults() {
+    _pages.clear();
+    loadedCount = 0;
+    totalMatches = null;
+    selectedIndex = null;
+  }
+
   Future<void> submit([String? value]) async {
     if (_closed) return;
     if (value != null) draft = value;
@@ -91,10 +98,7 @@ class ReaderSearchController extends ChangeNotifier {
     final ticket = ++generation;
     await _stop();
     if (_closed || ticket != generation) return;
-    _pages.clear();
-    loadedCount = 0;
-    totalMatches = null;
-    selectedIndex = null;
+    _clearResults();
     scrollPosition = 0;
     submitted = query;
     clearHighlight();
@@ -349,10 +353,7 @@ class ReaderSearchController extends ChangeNotifier {
     await _stop();
     if (_closed) return;
     generation++;
-    _pages.clear();
-    loadedCount = 0;
-    totalMatches = null;
-    selectedIndex = null;
+    _clearResults();
     clearHighlight();
     await _session?.close();
     _session = null;
@@ -364,8 +365,7 @@ class ReaderSearchController extends ChangeNotifier {
     _closed = true;
     generation++;
     await _stop();
-    _pages.clear();
-    loadedCount = 0;
+    _clearResults();
     clearHighlight();
     navigate = null;
     returnToOrigin = null;

@@ -168,6 +168,7 @@ Future<ReturnReader> mount(
   bool reduceMotion = false,
   bool directoryAuxiliary = false,
   ReturnRepository Function(MemoryBooks)? repositoryFactory,
+  Future<void> Function(BuildContext, NovelKey)? onDetails,
   UserBookmarkRepository? bookmarks,
   ReadingStatisticsController? statistics,
 }) async {
@@ -226,6 +227,7 @@ Future<ReturnReader> mount(
           home: (_) => BookReaderScreen(
             chapter: reader.key(initial),
             repository: repository,
+            onDetails: onDetails,
             library: library,
             bookmarks: bookmarks,
             settings: settings,

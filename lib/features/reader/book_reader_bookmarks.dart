@@ -85,11 +85,11 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
                 createdAt: DateTime.now().toUtc(),
               ),
               revision: snapshot.revision,
-              cancellation: _bookmarkCancellation.token,
+              cancellation: _routeCancellation.token,
             )
           : await repository.deleteBookmark(
               existing,
-              cancellation: _bookmarkCancellation.token,
+              cancellation: _routeCancellation.token,
             );
       if (!mounted || _reader != reader || _invalidated) return;
       final success = result is Success<bool> && result.value;
@@ -154,7 +154,7 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
     if (origin == null || _returns.returning) return BookmarkOpenResult.failed;
     final read = await repository.readBookmarks(
       b.chapter.novelKey,
-      cancellation: _bookmarkCancellation.token,
+      cancellation: _routeCancellation.token,
     );
     if (read is! Success<BookmarkSnapshot> ||
         !accepts() ||
@@ -227,7 +227,7 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
           chapterTitle: resolution.located ? chapterTitle : null,
         ),
         revision: snapshot.revision,
-        cancellation: _bookmarkCancellation.token,
+        cancellation: _routeCancellation.token,
       );
     }
     return opened ? BookmarkOpenResult.opened : BookmarkOpenResult.unavailable;
