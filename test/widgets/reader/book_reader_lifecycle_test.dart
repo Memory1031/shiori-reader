@@ -66,6 +66,16 @@ Future<void> _drain(WidgetTester tester, {bool Function()? until}) async {
   fail('Reader resources were not released');
 }
 
+Future<f.ReturnReader> _withDetails(WidgetTester tester) => f.mount(
+  tester,
+  repositoryFactory: s.ReaderSearchRepository.new,
+  onDetails: (context, key) => Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => const Scaffold(body: Text('Details')),
+    ),
+  ),
+);
+
 void main() {
   for (final retry in [true, false]) {
     testWidgets(
@@ -114,15 +124,7 @@ void main() {
   testWidgets('returning from details keeps the book search usable', (
     tester,
   ) async {
-    final reader = await f.mount(
-      tester,
-      repositoryFactory: s.ReaderSearchRepository.new,
-      onDetails: (context, key) => Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => const Scaffold(body: Text('Details')),
-        ),
-      ),
-    );
+    final reader = await _withDetails(tester);
     final search = s.search(reader, tester);
     reader.view(tester).actions.details!();
     await tester.pumpAndSettle();
@@ -132,6 +134,66 @@ void main() {
     expect(s.search(reader, tester), same(search));
     await s.submit(tester, search, 'annotation');
     expect(search.hitAt(0), isNotNull);
+  });
+
+  testWidgets(
+    'details preserve the mixed return chain but not the temporary hint',
+    (tester) async {
+      final reader = await _withDetails(tester);
+      final a = reader.position(tester);
+      await reader.link(tester, 'B');
+      final b = reader.position(tester);
+      final search = s.search(reader, tester);
+      await s.open(tester);
+      await s.submit(tester, search, 'later');
+      final index = List.generate(
+        search.loadedCount,
+        (i) => i,
+      ).firstWhere((i) => search.hitAt(i)?.chapter == reader.key('c'));
+      await s.select(tester, search, index);
+      final c = reader.position(tester), session = reader.view(tester).session;
+      expect(search.canReturn.value, isTrue);
+      expect(f.quickButton.hitTestable(), findsOneWidget);
+      reader.view(tester).actions.details!();
+      await tester.pumpAndSettle();
+      expect(find.text('Details'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(reader.view(tester).session, same(session));
+      expect(reader.position(tester), c);
+      expect(f.quickButton.hitTestable(), findsNothing);
+      expect(search.canReturn.value, isTrue);
+      await f.toggle(tester);
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Back to search start'));
+      await tester.pumpAndSettle();
+      expect(reader.position(tester), b);
+      expect(search.canReturn.value, isFalse);
+      await reader.back(tester);
+      expect(reader.position(tester), a);
+      expect(reader.view(tester).actions.previousLocation, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets('invalidation under details retires the covered return chain', (
+    tester,
+  ) async {
+    final reader = await _withDetails(tester);
+    await reader.link(tester, 'B');
+    final view = reader.view(tester);
+    expect(view.actions.previousLocation, isNotNull);
+    view.actions.details!();
+    await tester.pumpAndSettle();
+    expect(find.text('Details'), findsOneWidget);
+    reader.repository.invalidationsController.add(view.content.key.novelKey);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(view.session!.isClosed, isTrue);
+    expect(find.text('Reading paused'), findsOneWidget);
+    expect(f.quickButton, findsNothing);
   });
 
   for (final delayed in [false, true]) {

@@ -2,6 +2,22 @@ import '../../domain/models/models.dart';
 
 enum ReaderReturnKind { link, search, bookmark, directoryAuxiliary }
 
+enum ReaderLocationIntent {
+  link(ReaderReturnKind.link),
+  search(ReaderReturnKind.search),
+  bookmark(ReaderReturnKind.bookmark),
+  directoryAuxiliary(ReaderReturnKind.directoryAuxiliary),
+  sequential,
+  explicit,
+  returnLocation;
+
+  const ReaderLocationIntent([this.lookup]);
+  final ReaderReturnKind? lookup;
+}
+
+/// Only a newly pushed entry can be the boundary of an auxiliary route.
+enum ReaderReturnChange { stale, unchanged, pushed, updated }
+
 /// Layout-free semantic position; scope identifies an ephemeral Reader surface.
 class ReaderReturnPoint {
   const ReaderReturnPoint(this.chapter, this.position, {required this.scope});
@@ -29,6 +45,44 @@ final class ReaderReturnHistory {
 
   bool hasDirectoryScope(Object scope) =>
       _entries.any((entry) => identical(entry.directoryScope, scope));
+
+  bool accepts(int ticket, [ReaderReturnEntry? returning]) =>
+      ticket == _version && (returning == null || identical(top, returning));
+
+  /// Record a confirmed navigation. Successful positioning and a history
+  /// change are distinct: searches can hit the current point, and an explicit
+  /// return can consume the top even after reading back to its origin.
+  ReaderReturnChange commit(
+    ReaderLocationIntent intent,
+    ReaderReturnPoint? origin,
+    ReaderReturnPoint? destination, {
+    required int ticket,
+    ReaderReturnEntry? returning,
+  }) {
+    if (!accepts(ticket, returning)) return ReaderReturnChange.stale;
+    if (origin == null || destination == null) {
+      return ReaderReturnChange.unchanged;
+    }
+    if (intent.lookup case final kind?) {
+      final previous = top;
+      if (!forward(kind, origin, destination, ticket)) {
+        return ReaderReturnChange.unchanged;
+      }
+      return identical(previous, top)
+          ? ReaderReturnChange.updated
+          : ReaderReturnChange.pushed;
+    }
+    if (intent == ReaderLocationIntent.returnLocation) {
+      if (returning == null || !consume(returning, ticket)) {
+        return ReaderReturnChange.stale;
+      }
+    } else if (intent == ReaderLocationIntent.explicit) {
+      explicit(origin, destination, ticket);
+    }
+    return ticket == _version
+        ? ReaderReturnChange.unchanged
+        : ReaderReturnChange.updated;
+  }
 
   bool forward(
     ReaderReturnKind kind,
@@ -62,7 +116,7 @@ final class ReaderReturnHistory {
   }
 
   bool consume(ReaderReturnEntry entry, int ticket) {
-    if (ticket != _version || !identical(top, entry)) return false;
+    if (!accepts(ticket, entry)) return false;
     _entries.removeLast();
     _version++;
     return true;

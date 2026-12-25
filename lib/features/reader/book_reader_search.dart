@@ -40,13 +40,6 @@ extension _BookReaderSearch on _BookReaderScreenState {
     }
   }
 
-  void _clearReturnHistory() {
-    _returns.history.clear();
-    _returns.changed();
-    _search?.clearHighlight();
-    _searchNavigation?.complete(ReaderSearchDestination.failed);
-  }
-
   ReaderSearchHeading _namedHeading(LocalNavigationEntry entry) => (
     target: (entry.chapterKey, entry.blockKey),
     title: localNavigationTitle(entry, AppLocalizations.of(context)),
@@ -250,7 +243,12 @@ extension _BookReaderSearch on _BookReaderScreenState {
         if (_reader.pagePresentation != null) {
           _searchState(() {
             _completion = null;
-            _commitLocation(_LocationIntent.search, navigation.origin);
+            _commitLocation(
+              _LocationIntent.search,
+              navigation.origin,
+              null,
+              ticket,
+            );
           });
         } else {
           await _restorePosition(
@@ -258,6 +256,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
             intent: _LocationIntent.search,
             accepts: owner ?? live,
             origin: navigation.origin,
+            returnTicket: ticket,
           );
         }
         if (!navigation.result.isCompleted) {
@@ -276,6 +275,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
           fromStart: true,
           intent: _LocationIntent.search,
           origin: navigation.origin,
+          returnTicket: ticket,
           search: navigation,
           owner: owner,
         );
@@ -290,6 +290,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
             _searchOffset(hit),
             intent: _LocationIntent.search,
             search: navigation,
+            returnTicket: ticket,
             owner: owner,
           ),
         );

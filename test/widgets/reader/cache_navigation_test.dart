@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -9,7 +10,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/app/app.dart';
 import 'package:shiori/app/routes.dart';
+import 'package:shiori/data/local/database/user_database.dart'
+    show UserDatabase;
+import 'package:shiori/data/repositories/user_bookmark_repository.dart';
 import 'package:shiori/dev/fixtures.dart';
+import 'package:shiori/domain/bookmark_position.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/cache/cache_screen.dart';
@@ -271,6 +276,7 @@ class Harness {
     String lang = 'en',
     double scale = 1,
     bool shell = false,
+    UserBookmarkRepository? bookmarks,
   }) async {
     tester.view
       ..physicalSize =
@@ -326,6 +332,7 @@ class Harness {
         chapter: repo.keys[0],
         repository: repo,
         library: library,
+        bookmarks: bookmarks,
         cache: cache,
         images: images,
         settings: Store()..value = ReaderSettings(controlsHintSeen: true),
@@ -574,6 +581,77 @@ void main() {
     },
     variant: platforms,
   );
+
+  for (final replace in [false, true]) {
+    testWidgets(
+      'cache preserves bookmark history only in the original reader (replace: $replace)',
+      (tester) async {
+        final h = Harness(tester);
+        final db = UserDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        try {
+          final bookmarks = LocalUserBookmarkRepository(db);
+          final chapter = h.repo.content(h.repo.keys[1]);
+          final start = ReaderPosition(
+            contentRevision: chapter.contentRevision,
+            blockKey: chapter.blocks.first.blockKey,
+            blockIndex: 0,
+            blockFraction: 0,
+            chapterFraction: 0,
+          );
+          await tester.runAsync(
+            () => bookmarks.saveBookmark(
+              UserBookmark(
+                id: 'target',
+                chapter: chapter.key,
+                chapterTitle: chapter.title,
+                createdAt: DateTime.utc(2026),
+                anchor: BookmarkPositionIndex([
+                  chapter,
+                ]).capture(chapter.key, start)!,
+              ),
+              revision: 0,
+              cancellation: CancellationSource().token,
+            ),
+          );
+          await h.pump(bookmarks: bookmarks);
+          ReaderContentView view() => tester
+              .widgetList<ReaderContentView>(find.byType(ReaderContentView))
+              .firstWhere((v) => v.appearanceActive == true);
+          view().actions.showBookmarks!(tester.element(find.byWidget(view())));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('bookmark-target')));
+          await tester.pumpAndSettle();
+          expect(view().content.key, chapter.key);
+          expect(view().actions.previousLocation, isNotNull);
+          final session = view().session!;
+          await h.manage();
+          if (replace) {
+            await tester.tap(h.row(2));
+            await tester.pumpAndSettle();
+            expect(session.isClosed, isTrue);
+            expect(view().content.key, h.repo.keys[2]);
+            expect(view().actions.previousLocation, isNull);
+          } else {
+            await h.back();
+            expect(view().session, same(session));
+            expect(
+              view().actions.previousLocationLabel,
+              'Back to previous reading position',
+            );
+            view().actions.previousLocation!();
+            await tester.pumpAndSettle();
+            expect(view().content.key, h.repo.keys.first);
+            expect(view().session!.currentPosition, h.anchor);
+            expect(view().actions.previousLocation, isNull);
+          }
+        } finally {
+          await h.close();
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
 
   testWidgets(
     'viewing cache only returns to unchanged A without a residual sheet',

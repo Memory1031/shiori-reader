@@ -274,36 +274,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (_chrome.value) _hideQuickReturn();
   }
 
-  void _commitLocation(
-    _LocationIntent intent,
-    _ReturnAnchor? origin, [
-    ReaderReturnEntry? returning,
-    int? ticket,
-  ]) {
-    _syncContentsContext();
-    final destination = _captureAnchor();
-    _commitReturnLocation(
-      intent,
-      origin,
-      destination,
-      returning,
-      ticket ?? _returns.history.version,
-    );
-  }
-
   bool _validAnchor(_ReturnAnchor anchor, ChapterContent content) =>
       anchor.position.contentRevision == content.contentRevision &&
       anchor.position.blockIndex < content.blocks.length &&
       content.blocks[anchor.position.blockIndex].blockKey ==
           anchor.position.blockKey;
-
-  void _discardReturn(ReaderReturnEntry entry) {
-    if (_returns.history.consume(entry, _returns.history.version)) {
-      _returns.changed();
-    }
-    if (_returns.history.top == null) _hideQuickReturn();
-    _linkUnavailable();
-  }
 
   void _linkUnavailable() {
     _notice(
@@ -353,9 +328,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         generation == _navigationGeneration &&
         _leavingInsets == null &&
         (accepts?.call() ?? (_route?.isCurrent != false)) &&
-        (returning == null ||
-            identical(_returns.history.top, returning) &&
-                ticket == _returns.history.version);
+        _returns.history.accepts(ticket, returning);
     _cancelChapter(immediate: true);
     source.beginPositionNavigation();
     final previousCompletion = _completion;
@@ -533,9 +506,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       operation.intent != _ChapterIntent.cancelling &&
       !_invalidated &&
       (operation.search?.accepts() ?? true) &&
-      (operation.returning == null ||
-          identical(_returns.history.top, operation.returning) &&
-              _returns.history.version == operation.returnTicket) &&
+      (operation.locationIntent == _LocationIntent.sequential ||
+          _returns.history.accepts(
+            operation.returnTicket,
+            operation.returning,
+          )) &&
       _leavingInsets == null &&
       (operation.owner?.call() ?? (_route?.isCurrent != false)) &&
       _acceptsOrder(operation);
@@ -594,7 +569,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     _searchNavigation?.complete(ReaderSearchDestination.failed);
     if (identical(_returns.owner, this)) {
-      _clearReturnHistory();
+      if (covered) {
+        _invalidateReturnTickets();
+      } else {
+        _clearReturnHistory();
+      }
       if (widget.search == null) {
         unawaited(covered ? _search?.suspend() : _search?.close());
       }
@@ -1481,6 +1460,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       _animateChapter = true;
       _turnDirection = direction;
       _turnGrip = grip;
+      operation.returnTicket = _returns.history.version;
       operation.engaged = true;
       operation.intent = _ChapterIntent.dragging;
       operation.pageTurn = true;
@@ -1530,7 +1510,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     ReaderReturnEntry? returning,
     _SearchNavigation? search,
     bool Function()? owner,
+    int? returnTicket,
   }) async {
+    final ticket = returnTicket ?? _returns.history.version;
     if (!mounted ||
         _openingLink ||
         intent == _LocationIntent.explicit &&
@@ -1540,7 +1522,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         _leavingInsets != null ||
         _viewports[_reader]?.isRestoring == true ||
         _viewports[_reader]?.isTurning == true ||
-        returning != null && !identical(_returns.history.top, returning)) {
+        !_returns.history.accepts(ticket, returning)) {
       return null;
     }
     _completionTurn?.invalidate();
@@ -1556,7 +1538,10 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       WidgetsBinding.instance.scheduleFrame();
       await panel.completed;
       _closingPanelForSwitch = false;
-      if (!mounted || _reader != source || _route?.isCurrent == false) {
+      if (!mounted ||
+          _reader != source ||
+          _route?.isCurrent == false ||
+          !_returns.history.accepts(ticket, returning)) {
         return null;
       }
     }
@@ -1592,7 +1577,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       fromStart: fromStart,
       fromEnd: fromEnd,
     );
-    operation.returnTicket = _returns.history.version;
+    operation.returnTicket = ticket;
     operation.owner = owner;
     operation.search = search;
     operation.locationIntent = intent;
@@ -1899,7 +1884,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         operation.returning != null) {
       final anchor = operation.returning!;
       unawaited(_cancelChapter());
-      _discardReturn(anchor);
+      _discardReturn(anchor, operation.returnTicket);
       return;
     }
     if (reader.bookmark != null) {
@@ -1912,6 +1897,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     final fromStart = reader.startAtBeginning, fromEnd = reader.startAtEnd;
     final pageTurn = operation.pageTurn;
     final intent = operation.locationIntent, returning = operation.returning;
+    final ticket = operation.returnTicket;
     final navigationPosition = reader.navigationPosition;
     final failure = reader.failure;
     final attempt = _chapterFeedbackAttempt, generation = _navigationGeneration;
@@ -1949,6 +1935,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
                 pageTurn: pageTurn,
                 intent: intent,
                 returning: returning,
+                returnTicket: ticket,
                 navigationPosition: navigationPosition,
               );
             },
@@ -2223,7 +2210,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     _LocationIntent intent = _LocationIntent.explicit,
   }) async {
     if (!_canNavigate || target.novelKey != widget.chapter.novelKey) return;
-    final origin = _captureAnchor();
+    final origin = _captureAnchor(), ticket = _returns.history.version;
     if (origin == null) return;
     if (target == _reader.chapter) {
       final content = _reader.content!;
@@ -2248,6 +2235,8 @@ class _BookReaderScreenState extends State<BookReaderScreen>
           ),
         ),
         intent: intent,
+        origin: origin,
+        returnTicket: ticket,
       );
       return;
     }
@@ -2260,6 +2249,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     if (!mounted ||
         !_canNavigate ||
+        !_returns.history.accepts(ticket) ||
         source != _reader ||
         generation != _navigationGeneration) {
       return;
@@ -2276,6 +2266,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         fromStart: true,
         intent: intent,
         origin: origin,
+        returnTicket: ticket,
       );
     } else {
       await _openAuxiliary(
@@ -2286,6 +2277,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
             ? _LocationIntent.directoryAuxiliary
             : intent,
         origin: origin,
+        returnTicket: ticket,
       );
     }
   }
@@ -2368,6 +2360,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     if (!mounted ||
         !(_canNavigate || owner?.call() == true) ||
+        !_returns.history.accepts(ticket, returning) ||
         search?.accepts() == false ||
         source != _reader ||
         generation != _navigationGeneration) {
@@ -2384,7 +2377,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
           (value is Success<LoadResult<ChapterContent>> ||
               value is Failure<LoadResult<ChapterContent>> &&
                   value.failure.kind == FailureKind.notFound)) {
-        _discardReturn(returning);
+        _discardReturn(returning, ticket);
       } else {
         _linkUnavailable();
       }
@@ -2445,17 +2438,19 @@ class _BookReaderScreenState extends State<BookReaderScreen>
               search?.complete(ReaderSearchDestination.failed);
               return;
             }
-            final previousTop = _returns.history.top;
-            _commitReturnLocation(
+            final change = _commitReturnLocation(
               intent,
               origin,
               destination,
               returning,
               ticket,
             );
+            if (change == ReaderReturnChange.stale) {
+              search?.complete(ReaderSearchDestination.failed);
+              return;
+            }
             confirmed = true;
-            if (intent != _LocationIntent.returnLocation &&
-                !identical(previousTop, _returns.history.top)) {
+            if (change == ReaderReturnChange.pushed) {
               boundary = _returns.history.top;
             }
             search?.complete(
@@ -2479,11 +2474,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     await navigator.push(auxiliaryRoute);
     search?.complete(ReaderSearchDestination.failed);
-    final retired = _returns.retired.remove(surface);
-    if (confirmed && !retired && mounted && !_invalidated) {
-      _returns.history.closeScope(surface, _captureAnchor(), boundary);
-      _returns.changed();
-    }
+    _closeReturnScope(surface, boundary, confirmed: confirmed);
   }
 
   bool get _localNavigation =>
@@ -2631,20 +2622,24 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   }
 
   Future<void> _details() async {
-    if (_changing || widget.onDetails == null) return;
+    if (_changing || _invalidated || widget.onDetails == null) return;
     setState(() => _changing = true);
     if (!await _save(null)) {
       if (mounted) setState(() => _changing = false);
       return;
     }
-    if (!mounted) return;
+    if (!mounted || _invalidated) return;
     // Details cover the reader: bring the system bars back for them now,
     // with the page insets frozen so the covered reader keeps its layout.
     _beginLeaving(covered: true);
     await widget.onDetails!(context, widget.chapter.novelKey);
     // Back from details returns here; a reader replaced by a new one
     // from details is no longer active and stays as it is.
-    if (!mounted || !(ModalRoute.of(context)?.isActive ?? false)) return;
+    if (!mounted ||
+        _invalidated ||
+        !(ModalRoute.of(context)?.isActive ?? false)) {
+      return;
+    }
     setState(() {
       _leavingInsets = null;
       _changing = false;
@@ -2775,7 +2770,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       pageTurnCommitted: () {
         _search?.clearHighlight();
         _navigationGeneration++;
-        _returns.history.invalidateTickets();
+        _invalidateReturnTickets();
         _hideQuickReturn();
       },
       bookContents: _changing || widget.linkDepth > 0 ? null : _bookContents,
@@ -3245,16 +3240,7 @@ class _ReaderImages implements ImageRepository {
   );
 }
 
-enum _LocationIntent {
-  link,
-  sequential,
-  explicit,
-  directoryAuxiliary,
-  returnLocation,
-  search,
-  bookmark,
-}
-
+typedef _LocationIntent = ReaderLocationIntent;
 typedef _ReturnAnchor = ReaderReturnPoint;
 
 enum _ChapterIntent { none, dragging, confirmed, cancelling, settling }

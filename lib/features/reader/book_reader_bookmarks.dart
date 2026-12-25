@@ -159,6 +159,7 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
     if (read is! Success<BookmarkSnapshot> ||
         !accepts() ||
         !mounted ||
+        !_returns.history.accepts(ticket) ||
         source != _reader) {
       return BookmarkOpenResult.failed;
     }
@@ -193,6 +194,7 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
         bookmark: b,
         intent: _LocationIntent.bookmark,
         origin: origin,
+        returnTicket: ticket,
         fromStart: true,
         owner: accepts,
       );

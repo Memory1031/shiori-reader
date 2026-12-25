@@ -60,44 +60,63 @@ extension _BookReaderReturns on _BookReaderScreenState {
     };
   }
 
-  void _commitReturnLocation(
+  void _clearReturnHistory() {
+    _returns.history.clear();
+    _returns.changed();
+    _search?.clearHighlight();
+    _searchNavigation?.complete(ReaderSearchDestination.failed);
+  }
+
+  void _invalidateReturnTickets() => _returns.history.invalidateTickets();
+
+  void _discardReturn(ReaderReturnEntry entry, int ticket) {
+    if (!_returns.history.consume(entry, ticket)) return;
+    _returns.changed();
+    if (_returns.history.top == null) _hideQuickReturn();
+    _linkUnavailable();
+  }
+
+  void _closeReturnScope(
+    Object surface,
+    ReaderReturnEntry? boundary, {
+    required bool confirmed,
+  }) {
+    final retired = _returns.retired.remove(surface);
+    if (confirmed && !retired && mounted && !_invalidated) {
+      _returns.history.closeScope(surface, _captureAnchor(), boundary);
+      _returns.changed();
+    }
+  }
+
+  void _commitLocation(
+    _LocationIntent intent,
+    _ReturnAnchor? origin,
+    ReaderReturnEntry? returning,
+    int ticket,
+  ) {
+    _syncContentsContext();
+    final destination = _captureAnchor();
+    _commitReturnLocation(intent, origin, destination, returning, ticket);
+  }
+
+  ReaderReturnChange _commitReturnLocation(
     _LocationIntent intent,
     _ReturnAnchor? origin,
     _ReturnAnchor? destination,
     ReaderReturnEntry? returning,
     int ticket,
   ) {
-    final history = _returns.history;
-    if (origin != null && destination != null) {
-      switch (intent) {
-        case _LocationIntent.link:
-          history.forward(ReaderReturnKind.link, origin, destination, ticket);
-        case _LocationIntent.search:
-          history.forward(ReaderReturnKind.search, origin, destination, ticket);
-        case _LocationIntent.bookmark:
-          history.forward(
-            ReaderReturnKind.bookmark,
-            origin,
-            destination,
-            ticket,
-          );
-        case _LocationIntent.directoryAuxiliary:
-          history.forward(
-            ReaderReturnKind.directoryAuxiliary,
-            origin,
-            destination,
-            ticket,
-          );
-        case _LocationIntent.explicit:
-          history.explicit(origin, destination, ticket);
-          if (!origin.sameLocation(destination)) {
-            _contentsSession.invalidateBrowsing();
-          }
-        case _LocationIntent.returnLocation:
-          if (returning != null) history.consume(returning, ticket);
-        case _LocationIntent.sequential:
-          break;
-      }
+    final change = _returns.history.commit(
+      intent,
+      origin,
+      destination,
+      ticket: ticket,
+      returning: returning,
+    );
+    if (change == ReaderReturnChange.stale) return change;
+    if (intent == _LocationIntent.explicit &&
+        change == ReaderReturnChange.updated) {
+      _contentsSession.invalidateBrowsing();
     }
     if (intent != _LocationIntent.search) _search?.clearHighlight();
     if (intent == _LocationIntent.search) {
@@ -113,7 +132,7 @@ extension _BookReaderReturns on _BookReaderScreenState {
     if (intent == _LocationIntent.returnLocation) {
       _searchNavigation?.complete(ReaderSearchDestination.native);
     }
-    _returns.changed();
+    if (change != ReaderReturnChange.unchanged) _returns.changed();
     if (intent == _LocationIntent.sequential ||
         intent == _LocationIntent.explicit) {
       _hideQuickReturn();
@@ -121,6 +140,7 @@ extension _BookReaderReturns on _BookReaderScreenState {
       _chrome.value = false;
       _showQuickReturn();
     }
+    return change;
   }
 
   Future<void> _returnLocation() async {
@@ -172,15 +192,14 @@ extension _BookReaderReturns on _BookReaderScreenState {
         mounted &&
         !_invalidated &&
         _foreground &&
-        identical(_returns.history.top, entry) &&
-        _returns.history.version == ticket;
+        _returns.history.accepts(ticket, entry);
     if (!live()) return;
     var target = _returns.surfaces[entry.origin.scope];
     if (target != null &&
         target != source &&
         target._reader.chapter == entry.origin.chapter &&
         !target._validAnchor(entry.origin, target._reader.content!)) {
-      source._discardReturn(entry);
+      source._discardReturn(entry, ticket);
       return;
     }
     target ??= this;
@@ -237,7 +256,7 @@ extension _BookReaderReturns on _BookReaderScreenState {
     }
     if (anchor.chapter == _reader.chapter) {
       if (!_validAnchor(anchor, _reader.content!)) {
-        _discardReturn(entry);
+        _discardReturn(entry, ticket);
         return false;
       }
       if (_reader.pagePresentation != null) {
@@ -261,6 +280,7 @@ extension _BookReaderReturns on _BookReaderScreenState {
       intent: _LocationIntent.returnLocation,
       origin: origin,
       returning: entry,
+      returnTicket: ticket,
       owner: owner,
     );
     return confirmed?.committed == true;

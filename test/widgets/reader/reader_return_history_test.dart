@@ -21,6 +21,74 @@ ReaderReturnKind kind(String s) => switch (s) {
   _ => ReaderReturnKind.bookmark,
 };
 void main() {
+  test(
+    'confirmed lookups distinguish a new layer, a merge and no movement',
+    () {
+      final h = ReaderReturnHistory();
+      ReaderReturnChange search(int from, int to) => h.commit(
+        ReaderLocationIntent.search,
+        point(from),
+        point(to),
+        ticket: h.version,
+      );
+      expect(search(0, 1), ReaderReturnChange.pushed);
+      final entry = h.top!, ticket = h.version;
+      expect(search(1, 1), ReaderReturnChange.unchanged);
+      expect(h.version, ticket);
+      expect(search(1, 2), ReaderReturnChange.updated);
+      expect(h.top, same(entry));
+      expect(h.accepts(ticket, entry), isFalse);
+      expect(
+        h.commit(
+          ReaderLocationIntent.returnLocation,
+          point(0),
+          point(0),
+          ticket: h.version,
+          returning: entry,
+        ),
+        ReaderReturnChange.updated,
+      );
+      expect(h.top, isNull);
+    },
+  );
+
+  test('a temporary cover invalidates old commits, not confirmed origins', () {
+    final h = ReaderReturnHistory();
+    h.forward(ReaderReturnKind.link, point(0), point(1), h.version);
+    final first = h.top!;
+    h.forward(ReaderReturnKind.bookmark, point(1), point(2), h.version);
+    final second = h.top!, ticket = h.version;
+    h.invalidateTickets();
+    for (final intent in ReaderLocationIntent.values) {
+      expect(
+        h.commit(
+          intent,
+          point(2),
+          point(3),
+          ticket: ticket,
+          returning: intent == ReaderLocationIntent.returnLocation
+              ? second
+              : null,
+        ),
+        ReaderReturnChange.stale,
+      );
+    }
+    expect(
+      h.commit(
+        ReaderLocationIntent.returnLocation,
+        point(2),
+        point(0),
+        ticket: h.version,
+        returning: first,
+      ),
+      ReaderReturnChange.stale,
+    );
+    expect(h.entries, [first, second]);
+    expect(h.consume(second, ticket), isFalse);
+    expect(h.consume(second, h.version), isTrue);
+    expect(h.top, same(first));
+  });
+
   test('ordinary reading invalidates old tickets without ending the chain', () {
     final h = ReaderReturnHistory();
     h.forward(kind('K'), point(0), point(1), h.version);
