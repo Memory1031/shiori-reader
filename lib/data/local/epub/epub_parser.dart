@@ -34,6 +34,10 @@ import 'epub_trace.dart';
 import 'epub_native_assets.dart';
 import 'epub_front_matter.dart';
 
+part 'epub_document_index.dart';
+part 'epub_link_collector.dart';
+part 'epub_link_resolver.dart';
+part 'epub_navigation.dart';
 part 'epub_parse_state.dart';
 part 'epub_paragraph_builder.dart';
 part 'epub_dom_walker.dart';
@@ -159,25 +163,28 @@ class EpubParser {
   final chapters = <ChapterContent>[];
   final auxiliary = <ChapterContent>[];
   final primary = <ChapterKey>[];
-  final _fixedChapters = <ChapterKey>{};
-  final chapterPaths = <ChapterKey, String>{};
-  final requestedPaths = <String>[];
-  final _linksByPath = <String, _DocumentLinks>{};
-  var linkCount = 0;
+  int navCount = 0;
+  final _documents = _EpubDocumentIndex();
+  // Audit and replay share the parser's live index, including fallback aliases.
+  Map<ChapterKey, String> get chapterPaths => _documents.paths;
+  Map<String, ChapterContent> get byPath => _documents.byPath;
+  Map<String, Map<String, (String, int)>> get fragments => _documents.fragments;
+  Set<String> get skippedEmptyPaths => _documents.skipped;
+
+  final _links = _BookLinks();
+  List<String> get requestedPaths => _links.requestedPaths;
+  int get linkCount => _links.count;
+  set linkCount(int value) => _links.count = value;
   final _noteDocuments = <String, Map<String, dom.Element>?>{};
-  var _noteChars = 0;
   final presentations = <String, String>{};
   final _presentationInputs = <String, dom.Document>{};
   final _auxiliaryAttempted = <String>{};
   int _auxiliaryAttempts = 0;
   bool _retainPresentationInputs = false, _renderingForImport = false;
   bool get hasPresentationInputs => _presentationInputs.isNotEmpty;
-  final byPath = <String, ChapterContent>{};
   final _frontMatter = <ChapterKey, EpubFrontMatterDocument>{};
   String _publicationTitle = '';
   List<String> _publicationAuthors = const [];
-  final skippedEmptyPaths = <String>{};
-  final fragments = <String, Map<String, (String, int)>>{};
   int mediaSize = 0, textSize = 0;
   int _fontBytes = 0;
   final _fontRefs = <String, MediaRef?>{};
@@ -511,10 +518,7 @@ class EpubParser {
         primary.add(current);
       }
       for (final alias in chain) {
-        if (alias.path != null && byPath[item.path] != null) {
-          byPath[alias.path!] = byPath[item.path]!;
-          fragments[alias.path!] = fragments[item.path]!;
-        }
+        _documents.registerAlias(alias.path, path);
       }
     }
     if (chapters.isEmpty) invalidZip();
@@ -523,62 +527,16 @@ class EpubParser {
     final navItem = items.values
         .where((e) => e.properties.contains('nav'))
         .firstOrNull;
-    var navigation = <LocalNavigationEntry>[];
-    final structural = <ChapterKey, EpubFrontMatter>{};
-    final guide = packageChildren(package, 'guide').firstOrNull;
-    if (guide != null) {
-      for (final reference in packageChildren(guide, 'reference')) {
-        for (final type in (attr(reference, 'type') ?? '').split(
-          RegExp(r'\s+'),
-        )) {
-          final matter = EpubFrontMatter.semantic(
-            type,
-            attr(reference, 'title') ?? '',
-          );
-          if (matter != null) {
-            _frontMatterTarget(
-              opfPath,
-              attr(reference, 'href') ?? '',
-              matter,
-              structural,
-            );
-          }
-        }
-      }
-    }
+    final toc = _EpubNavigation(_documents, _diagnostics, () {
+      if (++navCount > 10000) zipLimit();
+    });
+    toc.readGuide(package, opfPath);
     if (navItem?.path case final path? when zip.entries.containsKey(path)) {
-      final doc = _html(path);
-      for (final landmarks
-          in doc
-              .querySelectorAll('nav')
-              .where((e) => epubStructuralTypes(e).contains('landmarks'))) {
-        for (final link in landmarks.querySelectorAll('a')) {
-          for (final type in epubStructuralTypes(link)) {
-            final matter = EpubFrontMatter.semantic(
-              type,
-              _labelWhitespace(_navigationLabel(link)),
-            );
-            if (matter != null) {
-              _frontMatterTarget(
-                path,
-                link.attributes['href'] ?? '',
-                matter,
-                structural,
-              );
-            }
-          }
-        }
-      }
-      final toc = doc.querySelectorAll('nav').where(isToc).firstOrNull;
-      final list = toc?.querySelector('ol');
-      if (list != null) navigation = _nav(list, path, 0);
-      if (navigation.isEmpty) {
-        _diagnostics.add(EpubDiagnosticCode.unusableNavigation);
-      }
+      toc.readNav(path, _html(path));
     } else if (navItem != null) {
       _diagnostics.add(EpubDiagnosticCode.missingNavigation);
     }
-    if (navigation.isEmpty) {
+    if (toc.isEmpty) {
       final ncx =
           items[attr(spine, 'toc')] ??
           items.values
@@ -592,47 +550,16 @@ class EpubParser {
           // A malformed optional TOC must not discard valid spine content.
           // ZIP integrity, entity and budget errors deliberately propagate.
         }
-        if (ncxRoot != null &&
-            ncxRoot.name.local == 'ncx' &&
-            (ncxRoot.name.namespaceUri == null ||
-                ncxRoot.name.namespaceUri ==
-                    'http://www.daisy.org/z3986/2005/ncx/')) {
-          final map = packageChildren(ncxRoot, 'navMap').firstOrNull;
-          if (map != null) navigation = _ncx(map, path, 0);
-        }
-        if (navigation.isEmpty) {
-          _diagnostics.add(EpubDiagnosticCode.unusableNavigation);
-        }
+        toc.readNcx(path, ncxRoot);
       } else if (ncx != null) {
         _diagnostics.add(EpubDiagnosticCode.missingNavigation);
       }
     }
-    if (navigation.isEmpty) {
-      _diagnostics.add(EpubDiagnosticCode.syntheticNavigation);
-      navigation = [
-        for (final c in chapters)
-          LocalNavigationEntry(title: c.title, chapterKey: c.key),
-      ];
-    } else {
-      // Structural references name a source file, including every EPUB 3
-      // occurrence of that file in the spine.
-      for (final chapter in chapters) {
-        final matter = structural[byPath[chapterPaths[chapter.key]]?.key];
-        if (matter != null) {
-          structural.putIfAbsent(chapter.key, () => matter);
-        }
-      }
-      navigation = supplementEpubFrontMatter(
-        chapters: chapters,
-        navigation: navigation,
-        readingOrder: primary,
-        documents: _frontMatter,
-        structural: structural,
-        onAdd: () {
-          if (++navCount > 10000) zipLimit();
-        },
-      );
-    }
+    final navigation = toc.finish(
+      chapters: chapters,
+      readingOrder: primary,
+      frontMatter: _frontMatter,
+    );
     MediaRef? cover;
     final coverMeta = metadataElements(
       'meta',
@@ -686,7 +613,7 @@ class EpubParser {
       final chapter = chapters[i];
       final images = chapter.blocks.whereType<ImageBlock>().toList();
       final matter =
-          structural[chapter.key] ?? _frontMatter[chapter.key]?.matter;
+          toc.structural[chapter.key] ?? _frontMatter[chapter.key]?.matter;
       if (images.length != 1 ||
           chapter.blocks.any(
             (b) =>
@@ -721,9 +648,7 @@ class EpubParser {
         ),
       );
       chapters[i] = updated;
-      if (byPath[chapterPaths[chapter.key]]?.key == chapter.key) {
-        byPath[chapterPaths[chapter.key]!] = updated;
-      }
+      _documents.updateFirst(updated);
     }
     final content = LocalBookContent(
       auxiliaryChapters: auxiliary,
@@ -773,18 +698,17 @@ class EpubParser {
     for (final entry in _presentationInputs.entries) {
       final doc = entry.value, path = entry.key;
       final hotspots = <EpubSvgHotspot>[];
-      final anchors = doc.body!.querySelectorAll('a[href]');
-      final ids = {for (var i = 0; i < anchors.length; i++) anchors[i]: i};
+      final ids = _presentationAnchorIds(doc);
       final html = _renderPresentation(doc, path, hotspots, ids);
       if (html != null) {
         presentations[byPath[path]!.key.chapterId] = html;
       }
-      _appendSvgHotspots(path, hotspots);
+      _links.addHotspots(path, hotspots);
     }
     _parseAuxiliary();
     final orderedPresentations = <String, String>{};
     for (final entry in chapterPaths.entries) {
-      if (_fixedChapters.contains(entry.key)) continue;
+      if (_documents.fixed.contains(entry.key)) continue;
       final original = byPath[entry.value];
       if (presentations[original?.key.chapterId] case final html?) {
         orderedPresentations[entry.key.chapterId] = html;
@@ -829,7 +753,7 @@ class EpubParser {
     linkId: (node) => epubNoteref(node) ? null : ids[node],
   );
 
-  Set<String> get _manifestText => items.values
+  late final _manifestText = items.values
       .where(
         (i) =>
             i.path != null &&
@@ -839,13 +763,14 @@ class EpubParser {
       .toSet();
 
   void _parseAuxiliary() {
-    final manifestText = _manifestText;
+    // Parsing an auxiliary chapter may enqueue more targets. Deferred SVG
+    // rendering can also extend the same queue after the initial pass.
     for (var i = 0; i < requestedPaths.length; i++) {
       final path = requestedPaths[i];
       if (byPath.containsKey(path) ||
           skippedEmptyPaths.contains(path) ||
           !_auxiliaryAttempted.add(path) ||
-          !manifestText.contains(path) ||
+          !_manifestText.contains(path) ||
           !zip.entries.containsKey(path)) {
         continue;
       }
@@ -861,101 +786,28 @@ class EpubParser {
     }
   }
 
-  List<LocalContentLink> _resolveLinks() {
-    final manifestText = _manifestText;
-    final links = <LocalContentLink>[];
-    for (final source in [...chapters, ...auxiliary]) {
-      if (_fixedChapters.contains(source.key)) continue;
-      final path = chapterPaths[source.key]!;
-      final pending = _linksByPath[path];
-      if (pending == null) continue;
-      for (final note in pending.notes) {
-        if (note.blockIndex >= source.blocks.length) continue;
-        final sourceBlock = source.blocks[note.blockIndex];
-        final text = switch (sourceBlock) {
-          ParagraphBlock(:final text) || HeadingBlock(:final text) => text,
-          _ => '',
-        };
-        final offset = text.indexOf(note.marker);
-        if (offset < 0) continue;
-        links.add(
-          LocalContentLink(
-            source: source.key,
-            sourceBlockKey: sourceBlock.blockKey,
-            label: note.marker,
-            sourceOffset: text.substring(0, offset).runes.length,
-            footnoteText: note.text,
-            target: note.unavailable == null ? source.key : null,
-            unavailable: note.unavailable,
-          ),
-        );
-        if (links.length > 10000) zipLimit();
-      }
-      for (final raw in pending.links) {
-        if (raw.blockIndex >= source.blocks.length) continue;
-        var unavailable = raw.unavailable;
-        final destination = raw.path == path ? source : byPath[raw.path];
-        (String, int)? anchor;
-        if (unavailable == null) {
-          if (destination == null) {
-            unavailable = manifestText.contains(raw.path)
-                ? LocalLinkUnavailable.missingDocument
-                : LocalLinkUnavailable.unsupported;
-          } else if (raw.fragment?.isNotEmpty == true) {
-            anchor = fragments[raw.path]?[raw.fragment];
-            if (anchor == null) {
-              unavailable = LocalLinkUnavailable.missingAnchor;
-            }
-          }
-        }
-        if (unavailable != null) {
-          _diagnostics.add(EpubDiagnosticCode.unusableLinkTarget);
-        }
-        links.add(
-          LocalContentLink(
-            source: source.key,
-            sourceBlockKey: source.blocks[raw.blockIndex].blockKey,
-            label: raw.label,
-            region: raw.region,
-            presentationId: raw.presentationId,
-            sourceOffset: raw.range?.offset,
-            sourceLength: raw.range?.length,
-            target: unavailable == null ? destination?.key : null,
-            targetBlockKey: unavailable == null ? anchor?.$1 : null,
-            targetOffset: unavailable == null ? anchor?.$2 : null,
-            unavailable: unavailable,
-          ),
-        );
-        if (links.length > 10000) zipLimit();
-      }
-    }
-    return links;
-  }
+  List<LocalContentLink> _resolveLinks() => _resolveContentLinks(
+    sources: chapters.followedBy(auxiliary),
+    index: _documents,
+    collected: _links.byPath,
+    manifestText: _manifestText,
+    diagnostics: _diagnostics,
+  );
 
-  void _appendSvgHotspots(String path, List<EpubSvgHotspot> svgHotspots) {
-    for (final hotspot in svgHotspots) {
-      if (++linkCount > 10000) zipLimit();
-      (String, String?)? ref;
-      LocalLinkUnavailable? unavailable;
-      try {
-        ref = epubReference(path, hotspot.href);
-        if (ref == null) unavailable = LocalLinkUnavailable.external;
-      } on FormatException {
-        unavailable = LocalLinkUnavailable.unsupported;
-      }
-      final pending = _linksByPath.putIfAbsent(path, _DocumentLinks.new);
-      pending.links.add(
-        _PendingLink(
-          blockIndex: 0,
-          label: hotspot.label,
-          path: ref?.$1,
-          fragment: ref?.$2,
-          unavailable: unavailable,
-          region: hotspot.region,
-        ),
-      );
-      if (ref != null) requestedPaths.add(ref.$1);
+  Map<String, dom.Element>? _externalNotes(String path) {
+    if (!_manifestText.contains(path) || !zip.entries.containsKey(path)) {
+      return null;
     }
+    return _noteDocuments.putIfAbsent(path, () {
+      // putIfAbsent calls this before inserting; invalid documents count too.
+      if (_noteDocuments.length >= 64) zipLimit();
+      try {
+        return epubNoteTargets(_html(path));
+      } on LocalParseException catch (error) {
+        if (error.problem != LocalParseProblem.invalid) rethrow;
+        return null;
+      }
+    });
   }
 
   dom.Document _html(String path) {
@@ -1026,7 +878,6 @@ class EpubParser {
         ),
       ],
     );
-    _fixedChapters.add(chapter.key);
     _frontMatter[chapter.key] = inspectEpubFrontMatter(
       doc,
       chapter,
@@ -1035,19 +886,7 @@ class EpubParser {
     );
     trace?.record('document.output', path, reason: 'fixed_image');
     chapters.add(chapter);
-    chapterPaths[chapter.key] = path;
-    if (!byPath.containsKey(path)) {
-      byPath[path] = chapter;
-      // Only the image and its containers are navigable anchors. Discarded
-      // hotspot geometry must not create prose links or auxiliary chapters.
-      final anchors = <String, (String, int)>{};
-      for (dom.Element? e = node; e != null; e = e.parent) {
-        if (e.id.isNotEmpty) {
-          anchors.putIfAbsent(e.id, () => (chapter.blocks.single.blockKey, 0));
-        }
-      }
-      fragments[path] = anchors;
-    }
+    _documents.registerFixed(path, chapter, node);
   }
 
   _ResolvedImage? _resolveDocumentImage(String path, dom.Element node) {
@@ -1068,12 +907,6 @@ class EpubParser {
 
   void _chapter(String path) {
     final doc = _html(path);
-    var noteNumber = 0;
-    final noteTargets = epubNoteTargets(doc);
-    final authoredMarkers = RegExp(r'⁽[⁰¹²³⁴⁵⁶⁷⁸⁹]+⁾')
-        .allMatches(doc.documentElement?.text ?? '')
-        .map((match) => match.group(0)!)
-        .toSet();
     final sheets = epubDocumentStylesheets(
       doc,
       path,
@@ -1124,12 +957,7 @@ class EpubParser {
     final native = NativeProseLayout(doc, styles, richStyles);
     final tables = _DocumentTables(native);
     final svgHotspots = <EpubSvgHotspot>[];
-    final anchorNodes =
-        doc.body?.querySelectorAll('a[href]') ?? <dom.Element>[];
-    if (anchorNodes.length > 10000) zipLimit();
-    final anchorIds = {
-      for (var i = 0; i < anchorNodes.length; i++) anchorNodes[i]: i,
-    };
+    final anchorIds = _presentationAnchorIds(doc);
     final presentation =
         (includePresentations || _renderingForImport) &&
             !native.hasNativeAudio(doc.body ?? doc.documentElement)
@@ -1151,115 +979,20 @@ class EpubParser {
 
     final blocks = <ContentBlock>[];
     final anchors = <String, (int, int)>{};
-    late final pending = _linksByPath.putIfAbsent(path, _DocumentLinks.new);
+    final references = _DocumentLinkCollector(
+      book: _links,
+      path: path,
+      document: doc,
+      anchorIds: anchorIds,
+      externalNotes: _externalNotes,
+    );
     final builder = _ParagraphBuilder(
       native: native,
       background: background,
       onAnchor: (id, offset) => anchors[id] = (blocks.length, offset),
-      onLink: (index, offset, length) {
-        final original = pending.links[index];
-        final range = original.inBlock(
-          blocks.length,
-          offset: offset,
-          length: length,
-        );
-        if (original.range == null) {
-          pending.links[index] = range;
-        } else {
-          pending.links.add(range);
-          if (++linkCount > 10000) zipLimit();
-        }
-      },
+      onLink: (index, offset, length) =>
+          references.recordRange(blocks.length, index, offset, length),
     );
-    // A note replaces its anchor with a marker. A normal link leaves the
-    // children for the walker and records their ranges during paragraph flush.
-    bool consumeLink(dom.Element node) {
-      if (!node.attributes.containsKey('href') ||
-          presentation != null &&
-              node.namespaceUri == 'http://www.w3.org/2000/svg') {
-        return false;
-      }
-      if (++linkCount > 10000) zipLimit();
-      (String, String?)? ref;
-      LocalLinkUnavailable? unavailable;
-      try {
-        ref = epubReference(path, node.attributes['href']!);
-        if (ref == null) unavailable = LocalLinkUnavailable.external;
-      } on FormatException {
-        unavailable = LocalLinkUnavailable.unsupported;
-      }
-      if (epubNoteref(node)) {
-        String? noteText;
-        if (ref != null) {
-          Map<String, dom.Element>? target;
-          if (ref.$1 == path) {
-            target = noteTargets;
-          } else if (items.values.any(
-                (item) =>
-                    item.path == ref!.$1 &&
-                    {'application/xhtml+xml', 'text/html'}.contains(item.type),
-              ) &&
-              zip.entries.containsKey(ref.$1)) {
-            if (!_noteDocuments.containsKey(ref.$1)) {
-              if (_noteDocuments.length >= 64) zipLimit();
-              try {
-                _noteDocuments[ref.$1] = epubNoteTargets(_html(ref.$1));
-              } on LocalParseException catch (error) {
-                if (error.problem != LocalParseProblem.invalid) rethrow;
-                _noteDocuments[ref.$1] = null;
-              }
-            }
-            target = _noteDocuments[ref.$1];
-          }
-          final element = ref.$2 == null ? null : target?[ref.$2];
-          if (target == null) {
-            unavailable = LocalLinkUnavailable.missingDocument;
-          } else if (element == null) {
-            unavailable = LocalLinkUnavailable.missingAnchor;
-          } else if (!epubFootnote(element)) {
-            unavailable = LocalLinkUnavailable.unsupported;
-          } else {
-            noteText = epubFootnoteText(element);
-            if (noteText == null) {
-              unavailable = LocalLinkUnavailable.unsupported;
-            }
-          }
-        }
-        String marker;
-        do {
-          if (++noteNumber > 10000) zipLimit();
-          marker = epubFootnoteMarker(noteNumber);
-        } while (authoredMarkers.contains(marker));
-        _noteChars += noteText?.length ?? 0;
-        if (_noteChars > 1024 * 1024) zipLimit();
-        pending.notes.add((
-          blockIndex: blocks.length,
-          marker: marker,
-          text: noteText,
-          unavailable: unavailable,
-        ));
-        builder.paragraph.text.write(marker);
-        return true;
-      }
-      final label = node.text.trim();
-      builder.paragraph.activeLink = pending.links.length;
-      pending.links.add(
-        _PendingLink(
-          blockIndex: blocks.length,
-          label: label.isEmpty
-              ? '↗'
-              : String.fromCharCodes(label.runes.take(200)),
-          path: ref?.$1,
-          fragment: ref?.$2,
-          unavailable: unavailable,
-          presentationId: anchorIds[node],
-        ),
-      );
-      if (ref != null) requestedPaths.add(ref.$1);
-
-      return false;
-    }
-
     final mediaNodes = _DocumentMedia(
       native: native,
       resolveImage: (node) => _resolveDocumentImage(path, node),
@@ -1273,7 +1006,12 @@ class EpubParser {
       media: mediaNodes,
       blocks: blocks,
       anchors: anchors,
-      consumeLink: consumeLink,
+      consumeLink: (node) => references.consume(
+        node,
+        blockIndex: blocks.length,
+        hasPresentation: presentation != null,
+        paragraph: builder.paragraph,
+      ),
       diagnostics: _diagnostics,
       trace: trace,
     ).run(doc.body!);
@@ -1382,10 +1120,9 @@ class EpubParser {
         !native.hasNativeAudio(doc.body)) {
       _presentationInputs[path] = doc;
     }
-    _appendSvgHotspots(path, svgHotspots);
+    _links.addHotspots(path, svgHotspots);
     chapters.add(chapter);
-    chapterPaths[chapter.key] = path;
-    byPath[path] = chapter;
+    _documents.register(path, chapter, anchors);
     _frontMatter[chapter.key] = inspectEpubFrontMatter(
       doc,
       chapter,
@@ -1399,127 +1136,6 @@ class EpubParser {
           ? 'native'
           : 'presentation_with_native_fallback',
     );
-    fragments[path] = {
-      for (final e in anchors.entries)
-        if (e.value.$1 < chapter.blocks.length)
-          e.key: (chapter.blocks[e.value.$1].blockKey, e.value.$2),
-    };
-  }
-
-  int navCount = 0;
-  void _frontMatterTarget(
-    String base,
-    String href,
-    EpubFrontMatter matter,
-    Map<ChapterKey, EpubFrontMatter> structural,
-  ) {
-    (String, String?)? ref;
-    try {
-      ref = href.isEmpty ? null : epubReference(base, href);
-    } on LocalParseException catch (error) {
-      if (error.problem != LocalParseProblem.invalid) rethrow;
-      return;
-    } on FormatException {
-      return;
-    }
-    final chapter = ref == null ? null : byPath[ref.$1];
-    if (chapter == null) return;
-    // A landmark inside mixed chapter content is not a whole front-matter page.
-    if (ref!.$2?.isNotEmpty == true &&
-        fragments[ref.$1]?[ref.$2]?.$1 != chapter.blocks.first.blockKey) {
-      return;
-    }
-    structural.putIfAbsent(chapter.key, () => matter);
-  }
-
-  LocalNavigationEntry? _target(
-    String base,
-    String href,
-    String title,
-    List<LocalNavigationEntry> children,
-  ) {
-    if (++navCount > 10000) zipLimit();
-    final ref = href.isEmpty ? null : epubReference(base, href);
-    final chapter = ref == null ? null : byPath[ref.$1];
-    if (chapter == null) {
-      if (href.isNotEmpty) {
-        _diagnostics.add(EpubDiagnosticCode.missingNavigationTarget);
-      }
-      if (children.isEmpty) return null;
-      return LocalNavigationEntry(
-        title: title.trim().isEmpty ? children.first.title : title.trim(),
-        chapterKey: children.first.chapterKey,
-        blockKey: children.first.blockKey,
-        children: children,
-      );
-    }
-    if (ref!.$2?.isNotEmpty == true && fragments[ref.$1]?[ref.$2] == null) {
-      _diagnostics.add(EpubDiagnosticCode.missingFragment);
-    }
-    return LocalNavigationEntry(
-      title: title.trim().isEmpty ? chapter.title : title.trim(),
-      chapterKey: chapter.key,
-      blockKey: fragments[ref.$1]?[ref.$2]?.$1,
-      children: children,
-    );
-  }
-
-  // XML whitespace only: preserve intentional NBSP and ideographic spaces.
-  static String _labelWhitespace(String value) => value
-      .replaceAll(RegExp(r'[ \t\r\n]+'), ' ')
-      .replaceAll(RegExp(r'^ | $'), '');
-
-  static String _navigationLabel(dom.Node node) {
-    if (node is dom.Text) return node.data;
-    if (node is dom.Element) {
-      final accessible = node.attributes['aria-label'];
-      if (accessible != null && _labelWhitespace(accessible).isNotEmpty) {
-        return _labelWhitespace(accessible);
-      }
-      if (node.localName == 'img') return node.attributes['alt'] ?? '';
-      if (node.localName == 'br') return ' ';
-      if (node.localName == 'script' || node.localName == 'style') return '';
-    }
-    return node.nodes.map(_navigationLabel).join();
-  }
-
-  List<LocalNavigationEntry> _nav(dom.Element ol, String base, int depth) {
-    if (depth > 32) zipLimit();
-    final result = <LocalNavigationEntry>[];
-    for (final li in ol.children.where((e) => e.localName == 'li')) {
-      final a = li.children
-          .where((e) => e.localName == 'a' || e.localName == 'span')
-          .firstOrNull;
-      final nested = li.children.where((e) => e.localName == 'ol').firstOrNull;
-      final children = nested == null
-          ? <LocalNavigationEntry>[]
-          : _nav(nested, base, depth + 1);
-      final entry = _target(
-        base,
-        a?.attributes['href'] ?? '',
-        a == null ? '' : _labelWhitespace(_navigationLabel(a)),
-        children,
-      );
-      if (entry != null) result.add(entry);
-    }
-    return result;
-  }
-
-  List<LocalNavigationEntry> _ncx(XmlElement node, String base, int depth) {
-    if (depth > 32) zipLimit();
-    final result = <LocalNavigationEntry>[];
-    for (final point in packageChildren(node, 'navPoint')) {
-      final label = packageChildren(point, 'navLabel').firstOrNull;
-      final source = packageChildren(point, 'content').firstOrNull;
-      final entry = _target(
-        base,
-        source == null ? '' : attr(source, 'src') ?? '',
-        _labelWhitespace(label?.innerText ?? ''),
-        _ncx(point, base, depth + 1),
-      );
-      if (entry != null) result.add(entry);
-    }
-    return result;
   }
 }
 
