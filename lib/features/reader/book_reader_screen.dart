@@ -177,6 +177,28 @@ class _BookReaderScreenState extends State<BookReaderScreen>
 
   late ReaderController _reader;
   final _viewports = <ReaderController, PagedReaderController>{};
+  ChapterEndSnapshot? _previousEnd;
+
+  void _forgetPreviousEnd() => _previousEnd = null;
+
+  ChapterEndSnapshot? _endForCandidate() {
+    final operation = _operation;
+    if (operation == null ||
+        operation.direction != -1 ||
+        operation.locationIntent != _LocationIntent.sequential ||
+        !(operation.passive || operation.pageTurn) ||
+        !_nativePair(operation) ||
+        _adjacent(-1) != operation.target.chapter) {
+      return null;
+    }
+    // A fast forward turn can already be leaving the first page. Keep the
+    // normal incremental path instead of rebuilding a hidden page mid-turn.
+    if (operation.passive && _viewports[_reader]?.isTurning == true) {
+      return null;
+    }
+    return _previousEnd;
+  }
+
   StreamSubscription<NovelKey>? _invalidation;
   StreamSubscription<NovelKey>? _removal;
   bool _onlineRemoved = false;
@@ -870,6 +892,8 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   @override
   void initState() {
     super.initState();
+    // A system font change can happen between the two viewport lifetimes.
+    PaintingBinding.instance.systemFonts.addListener(_forgetPreviousEnd);
     _chrome.addListener(_chromeChanged);
     _initReturns();
     _initSearch();
@@ -1121,6 +1145,8 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   // but keep visual objects alive until the route actually unmounts.
   void _retireRoute() {
     if (_routeCancellation.token.isCancelled) return;
+    PaintingBinding.instance.systemFonts.removeListener(_forgetPreviousEnd);
+    _forgetPreviousEnd();
     _routeCancellation.cancel();
     _navigationGeneration++;
     WidgetsBinding.instance.removeObserver(this);
@@ -1772,6 +1798,16 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     final reader = operation.target;
     final previous = _reader;
+    // Publish only after the final commit check. The old session still closes
+    // normally; a reverse candidate must load and verify its own content.
+    _previousEnd =
+        operation.pageTurn &&
+            operation.locationIntent == _LocationIntent.sequential &&
+            operation.direction == 1 &&
+            _nativePair(operation) &&
+            _adjacent(1) == reader.chapter
+        ? _viewports[previous]?.snapshotEnd()
+        : null;
     setState(() {
       _reader = reader;
       _completion = null;
@@ -2671,6 +2707,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       _order = (source, previous, index);
       return (previous, index);
     }
+    _forgetPreviousEnd();
     // First occurrence wins, matching the previous indexOf lookup.
     final index = <ChapterKey, int>{};
     for (final (i, key) in order.indexed) {
@@ -2877,7 +2914,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       session: reader,
       viewportController: _viewports.putIfAbsent(
         reader,
-        PagedReaderController.new,
+        () => PagedReaderController(
+          previousEnd: reader.startAtEnd ? _endForCandidate : null,
+        ),
       ),
       initialPosition: reader.initialPosition,
       articleContents: !_local,

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/reader/reader_linked_text.dart';
+import 'package:shiori/features/reader/viewport/page_boundaries.dart';
 import 'package:shiori/features/reader/viewport/page_layout.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/features/reader/viewport/render_chunk.dart';
@@ -23,8 +24,13 @@ ChapterContent chapter(bool headings, {int count = 52}) => ChapterContent(
     ],
   ],
 );
-PageLayout layout(ChapterContent content, {double height = 200}) => PageLayout(
+PageLayout layout(
+  ChapterContent content, {
+  double height = 200,
+  int columns = 1,
+}) => PageLayout(
   index: ChunkIndex(content),
+  columns: columns,
   width: 300,
   height: height,
   style: style,
@@ -49,6 +55,7 @@ Widget view(
   bool end = false,
   ReaderPosition? initial,
   double height = 200,
+  Map<MediaRef, double> imageHeights = const {},
   void Function(ReaderPosition, bool)? onPosition,
   VoidCallback? onRestoreStart,
 }) => MaterialApp(
@@ -60,6 +67,7 @@ Widget view(
         content: content,
         controller: controller,
         startAtEnd: end,
+        imageHeights: imageHeights,
         initialPosition: initial,
         textStyle: style,
         paragraphSpacing: 0,
@@ -86,6 +94,155 @@ Future<void> turn(
 }
 
 void main() {
+  testWidgets('a chain above the handoff limit is discarded, not truncated', (
+    tester,
+  ) async {
+    final content = ChapterContent(
+      key: fixtureChapterKey(FixtureScenario.longChapter),
+      title: 'Page breaks',
+      blocks: List.filled(2049, ParagraphBlock(text: 'x')),
+      pageBreakBefore: List.generate(2048, (i) => i + 1),
+    );
+    final book = PageBoundaries(layout(content));
+    var page = book.forward(const PageCursor(0, 0))!;
+    for (var i = 1; i < 2049; i++) {
+      page = book.forward(page.end)!;
+    }
+    expect(page.end.unit, 2049);
+    expect(book.snapshotEnd(page), isNull);
+  });
+
+  testWidgets(
+    'an equal TXT layout resumes on the visible line and invalidates on resize',
+    (tester) async {
+      final content = ChapterContent(
+        key: fixtureChapterKey(FixtureScenario.longChapter),
+        title: 'Lines',
+        lineSeparated: true,
+        blocks: [
+          for (var i = 0; i < 206; i++)
+            ParagraphBlock(text: i % 5 == 0 ? '  ' : 'line $i'),
+        ],
+      );
+      final source = PagedReaderController();
+      await tester.pumpWidget(view(content, source, end: true));
+      await tester.pumpAndSettle();
+      final snapshot = source.snapshotEnd()!;
+      final anchor = source.capture();
+      final last = visible(tester);
+      await tester.pumpWidget(const SizedBox());
+      final target = PagedReaderController(previousEnd: () => snapshot);
+      await tester.pumpWidget(view(content, target, end: true));
+      await tester.pumpAndSettle();
+      expect(target.measuredChunks, lessThan(30));
+      expect(target.capture(), anchor);
+      expect(visible(tester), last);
+      await tester.pumpWidget(view(content, target, end: true, height: 120));
+      expect(target.isRestoring, isTrue);
+      await tester.pumpAndSettle();
+      final resized = layout(content, height: 120);
+      expect(
+        target.capture(),
+        resized.position(canonical(resized).last.visibleStart),
+      );
+    },
+  );
+
+  testWidgets(
+    'handed-off spreads retain every canonical predecessor without a prefix scan',
+    (tester) async {
+      final content = chapter(true, count: 500);
+      PageBoundaries fresh() => PageBoundaries(layout(content, columns: 2));
+      final source = fresh();
+      final pages = <ReaderPage>[];
+      var cursor = const PageCursor(0, 0);
+      while (cursor.unit < source.layout.index.chunks.length) {
+        final page = source.forward(cursor)!;
+        pages.add(page);
+        cursor = page.end;
+      }
+      final incomplete = fresh();
+      final end = incomplete.forward(pages.last.start)!;
+      expect(incomplete.snapshotEnd(end), isNull);
+      final snapshot = source.snapshotEnd(pages.last)!;
+      final restored = fresh();
+      var page = restored.restoreEnd(snapshot)!;
+      for (final original in pages.reversed) {
+        expect(expected(page), expected(original));
+        expect(page.columnBreak, original.columnBreak);
+        expect(
+          restored.layout.position(page.visibleStart),
+          source.layout.position(original.visibleStart),
+        );
+        if (original == pages.first) break;
+        final measured = restored.layout.measuredChunks;
+        page = restored.backward(page.start)!;
+        expect(restored.layout.measuredChunks - measured, lessThan(50));
+      }
+    },
+  );
+
+  testWidgets(
+    'end handoff rejects equal revisions with new page breaks, geometry or image heights',
+    (tester) async {
+      final ref = fixtureMediaRef(0);
+      final base = chapter(false, count: 253);
+      ChapterContent make(List<int> breaks) => ChapterContent(
+        key: base.key,
+        title: base.title,
+        blocks: [
+          ImageBlock(media: ref),
+          ...base.blocks,
+        ],
+        pageBreakBefore: breaks,
+      );
+      final original = make([]);
+      final source = PagedReaderController();
+      await tester.pumpWidget(
+        view(original, source, end: true, imageHeights: {ref: 40}),
+      );
+      await tester.pumpAndSettle();
+      final snapshot = source.snapshotEnd()!;
+      for (final (content, height, image) in [
+        (make([2]), 200.0, 40.0),
+        (original, 180.0, 40.0),
+        (original, 200.0, 120.0),
+      ]) {
+        expect(content.contentRevision, original.contentRevision);
+        await tester.pumpWidget(const SizedBox());
+        final cold = PagedReaderController();
+        await tester.pumpWidget(
+          view(
+            content,
+            cold,
+            end: true,
+            height: height,
+            imageHeights: {ref: image},
+          ),
+        );
+        await tester.pumpAndSettle();
+        final coldAnchor = cold.capture();
+        final coldText = visible(tester);
+        await tester.pumpWidget(const SizedBox());
+        final retry = PagedReaderController(previousEnd: () => snapshot);
+        await tester.pumpWidget(
+          view(
+            content,
+            retry,
+            end: true,
+            height: height,
+            imageHeights: {ref: image},
+          ),
+        );
+        expect(retry.isRestoring, isTrue);
+        await tester.pumpAndSettle();
+        expect(retry.measuredChunks, greaterThan(200));
+        expect(retry.capture(), coldAnchor);
+        expect(visible(tester), coldText);
+      }
+    },
+  );
+
   testWidgets(
     'font invalidation cancels an indented end seek and releases the old layout',
     (tester) async {

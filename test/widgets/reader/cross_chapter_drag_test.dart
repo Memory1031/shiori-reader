@@ -324,6 +324,112 @@ Future<TestGesture> drag(
 }
 
 void main() {
+  testWidgets(
+    'returning to the previous chapter reuses boundaries, not its session',
+    (tester) async {
+      final h = Harness();
+      ChapterContent content(int i) => ChapterContent(
+        key: h.key(i),
+        title: 'Chapter $i',
+        blocks: [for (var j = 0; j < 400; j++) ParagraphBlock(text: 'Line $j')],
+      );
+      final original = content(0);
+      h.repository.contents[h.key(0)] = original;
+      h.repository.contents[h.key(1)] = content(1);
+      await h.open(tester);
+      final source = active(tester);
+      final old = source.viewportController!;
+      Future<void> step(bool forward) async {
+        final viewport = active(tester).viewportController!;
+        final turn = forward ? viewport.next() : viewport.previous();
+        await tester.pumpAndSettle();
+        await turn;
+      }
+
+      old.restore(
+        ReaderPosition(
+          contentRevision: original.contentRevision,
+          blockKey: original.blocks[340].blockKey,
+          blockIndex: 340,
+          blockFraction: 0,
+          chapterFraction: .85,
+        ),
+      );
+      await tester.pumpAndSettle();
+      while (!source.session!.currentPageIsLast) {
+        final fraction = old.capture()!.chapterFraction;
+        await step(true);
+        expect(old.capture()!.chapterFraction, greaterThan(fraction));
+      }
+      final last = old.capture();
+      await step(false);
+      final before = old.capture();
+      await step(true);
+      expect(old.measuredChunks, greaterThanOrEqualTo(400));
+      // The repository may decode the same chapter into a different object.
+      h.repository.contents[h.key(0)] = content(0);
+      await step(true);
+      expect(active(tester).content.key, h.key(1));
+      expect(source.session!.isClosed, isTrue);
+      expect(old.inspectDisplayedPage(), isNull);
+      ReaderContentView previous() => tester
+          .widgetList<ReaderContentView>(
+            find.byType(ReaderContentView, skipOffstage: false),
+          )
+          .singleWhere((v) => v.content.key == h.key(0));
+      final candidate = previous();
+      expect(candidate.content, isNot(same(original)));
+      expect(candidate.viewportController!.measuredChunks, lessThan(50));
+      expect(candidate.viewportController!.capture(), last);
+      final sessions = h.library.sessions;
+      final gesture = await drag(tester, -1);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(h.library.sessions, sessions);
+      expect(active(tester).content.key, h.key(1));
+      await step(false);
+      final back = active(tester).viewportController!;
+      expect(back.capture(), last);
+      expect(back.measuredChunks, lessThan(50));
+      await step(false);
+      expect(back.capture(), before);
+      await step(true);
+      expect(back.capture(), last);
+
+      // A passive load finishing mid-turn must not synchronously mount the
+      // old last page under the foreground animation.
+      final held = Completer<Result<LoadResult<ChapterContent>>>();
+      h.repository.holds[h.key(0)] = held;
+      await step(true);
+      final moving = active(tester).viewportController!.next();
+      await tester.pump();
+      h.repository.holds.remove(h.key(0));
+      held.complete(h.repository.result(h.key(0)));
+      await tester.pump();
+      await tester.pump();
+      expect(active(tester).viewportController!.isTurning, isTrue);
+      expect(previous().viewportController!.isRestoring, isTrue);
+      await tester.pumpAndSettle();
+      await moving;
+
+      // A font change while only B is mounted must invalidate A's old chain,
+      // even though both instances of A start their font counter at zero.
+      expect(
+        find.byType(ReaderContentView, skipOffstage: false),
+        findsOneWidget,
+      );
+      await tester.binding.handleSystemMessage({'type': 'fontsChange'});
+      await tester.pumpAndSettle();
+      await step(false);
+      expect(
+        previous().viewportController!.measuredChunks,
+        greaterThanOrEqualTo(400),
+      );
+      expect(previous().viewportController!.capture(), last);
+      await h.close(tester);
+    },
+  );
+
   for (final direction in [1, -1]) {
     testWidgets(
       'held native boundary $direction shows real target without activation and cancels',

@@ -33,8 +33,41 @@ final class ReaderTurnPreview {
   final bool discrete;
 }
 
+/// A revision alone does not cover styling, forced breaks or TXT line rules.
+/// Allow a newly decoded equal chapter, without pinning the old chapter.
+final class ChapterEndSnapshot {
+  ChapterEndSnapshot._(
+    ChapterContent content,
+    this._geometry,
+    this._images,
+    this._chain,
+  ) : _content = WeakReference(content);
+
+  final WeakReference<ChapterContent> _content;
+  final Object _geometry;
+  final List<double> _images;
+  final ForwardPageChain _chain;
+
+  ReaderPage? _restore(
+    PageBoundaries boundaries,
+    Object geometry,
+    List<double> images,
+  ) {
+    if (_geometry != geometry ||
+        !listEquals(_images, images) ||
+        _content.target != boundaries.layout.index.content) {
+      return null;
+    }
+    return boundaries.restoreEnd(_chain);
+  }
+}
+
 class PagedReaderController {
+  PagedReaderController({this.previousEnd});
+
+  final ValueGetter<ChapterEndSnapshot?>? previousEnd;
   _PagedReaderViewportState? _state;
+  ChapterEndSnapshot? snapshotEnd() => _state?._snapshotEnd();
   ReaderPosition? capture() => _state?._position;
   void restore(ReaderPosition position) => _state?._restore(position);
 
@@ -418,7 +451,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
   bool _seeking = false;
   Widget? _lastReadyPage;
   Widget? _seekPreview;
-  Object? _signature;
+  ({int fonts, Object geometry, ChapterContent content})? _signature;
   ReaderPosition? _position;
   ReaderPosition? _restoreAnchor;
   int _restorePage = 0;
@@ -448,6 +481,27 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
 
   void _fontsChanged() {
     if (mounted) setState(() => _fontGeneration++);
+  }
+
+  ChapterEndSnapshot? _snapshotEnd() {
+    final signature = _signature;
+    final page = _pages[_current];
+    if (_restoring ||
+        _userScrolling ||
+        _deferredLayout ||
+        page == null ||
+        signature == null ||
+        signature.fonts != _fontGeneration) {
+      return null;
+    }
+    final chain = _boundaries?.snapshotEnd(page);
+    if (chain == null) return null;
+    return ChapterEndSnapshot._(
+      signature.content,
+      signature.geometry,
+      _imageGeometry!,
+      chain,
+    );
   }
 
   bool _visualQueued = false;
@@ -905,8 +959,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       final standaloneImageAt = PageLayout.standaloneImageBlockIndex(
         widget.content,
       );
-      final signature = (
-        _fontGeneration,
+      final geometry = (
         constraints.maxWidth,
         constraints.maxHeight,
         scaler,
@@ -917,12 +970,16 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
         ),
         locale,
         heightBehavior,
-        widget.content,
         widget.maxChunkCodePoints,
         widget.paragraphSpacing,
         widget.content.lineSeparated ? widget.txtBlankLines : null,
         widget.columns,
         widget.columnGap,
+      );
+      final signature = (
+        fonts: _fontGeneration,
+        geometry: geometry,
+        content: widget.content,
       );
       final imageGeometry = [
         for (final (blockIndex, block) in widget.content.blocks.indexed)
@@ -947,6 +1004,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       if (changed || _positionReset) _endPreview();
       if (changed && _userScrolling) _deferredLayout = true;
       if ((changed && !_userScrolling) || _positionReset) {
+        final enteringEnd = _layout == null && _anchorAtEnd;
         // A seek may remove the recognizer before it receives end/cancel.
         // Retire its handle now; notify the host outside layout so cancellation
         // can safely rebuild ancestors. Repeated retirement is a no-op.
@@ -1026,12 +1084,22 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
           _last = null;
           // A known forward boundary may already contain the target. Resolve
           // that one page now instead of flashing the seek UI for one frame.
-          final first = target == null ? null : _boundaries!.forward(start);
+          final first = target != null
+              ? _boundaries!.forward(start)
+              : enteringEnd
+              ? widget.controller.previousEnd?.call()?._restore(
+                  _boundaries!,
+                  geometry,
+                  imageGeometry,
+                )
+              : null;
           if (first != null &&
-              (PageBoundaries.compare(target!, first.end) < 0 ||
+              (target == null ||
+                  PageBoundaries.compare(target, first.end) < 0 ||
                   first.end.unit >= _layout!.index.chunks.length)) {
             _seeking = false;
             _pages[0] = first;
+            if (target == null) _last = 0;
             _position = _layout!.position(first.visibleStart);
             _readyAfterFrame(epoch);
           } else {
