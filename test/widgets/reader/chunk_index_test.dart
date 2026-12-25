@@ -33,6 +33,45 @@ void main() {
     },
   );
 
+  test('successive cuts respect independent, overlapping inline ranges', () {
+    final text =
+        (List.filled(124, '字')
+              ..[0] = '😀'
+              ..[16] = '\n'
+              ..[36] = '\n')
+            .join();
+    final block = ParagraphBlock(
+      text: text,
+      inlineStacks: [
+        InlineStack(start: 14, length: 5, separator: 16),
+        InlineStack(start: 34, length: 5, separator: 36),
+      ],
+      inlineRuby: [
+        InlineRuby(start: 5, length: 2, annotation: 'じ'),
+        InlineRuby(start: 54, length: 3, annotation: 'じ'),
+      ],
+      inlineStyles: [
+        InlineTextStyle(start: 0, length: 50, bold: true),
+        InlineTextStyle(start: 56, length: 4, superscript: true),
+        InlineTextStyle(start: 76, length: 3, superscript: true),
+        InlineTextStyle(start: 84, length: 17, superscript: true),
+        InlineTextStyle(start: 104, length: 16, superscript: true),
+      ],
+    );
+    final chapter = ChapterContent(
+      key: fixtureChapterKey(FixtureScenario.typography),
+      title: 'Mixed inline ranges',
+      blocks: [block],
+    );
+    final index = ChunkIndex(chapter, maxCodePoints: 16);
+    // Ruby defers 55 to 57, then the overlapping superscript defers it to 60.
+    // A cut at a range start or inside a long (>16) superscript stays legal.
+    expect(index.chunks.map((c) => c.end), [19, 39, 60, 76, 92, 120, 124]);
+    expect(index.chunks.map((c) => c.text).join(), text);
+    expect(index.resolve(index.position(0, 59 / 124)).chunk, 2);
+    expect(index.resolve(index.position(0, 60 / 124)).chunk, 3);
+  });
+
   test('rechunking resolves the same full-paragraph code-point anchor', () {
     final chapter = const FixtureData().content(
       FixtureScenario.extremeParagraph,

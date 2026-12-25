@@ -36,7 +36,7 @@ final class ChunkIndex {
       };
       final total = text?.runes.length ?? 0;
       if (text == null ||
-          total == 0 ||
+          total <= maxCodePoints ||
           content.lineSeparated && text.trim().isEmpty) {
         result.add(
           RenderChunk(
@@ -70,41 +70,48 @@ final class ChunkIndex {
         buffer = StringBuffer();
       }
 
-      var rubyIndex = 0;
-      for (final grapheme in text.characters) {
-        final count = grapheme.runes.length;
-        while (rubyIndex < block.inlineRuby.length &&
-            block.inlineRuby[rubyIndex].end <= start + length) {
+      // TextBlock validates each list as ordered and disjoint. Cuts move
+      // forward, but different lists can protect overlapping ranges.
+      var rubyIndex = 0, stackIndex = 0, styleIndex = 0;
+      bool canSplitAt(int offset) {
+        while (rubyIndex < block.inlineRuby.length) {
+          final ruby = block.inlineRuby[rubyIndex];
+          if (ruby.start >= offset) break;
+          if (ruby.end > offset) return false;
           rubyIndex++;
         }
-        final insideRuby =
-            rubyIndex < block.inlineRuby.length &&
-            block.inlineRuby[rubyIndex].start < start + length;
-        final insideStack = block.inlineStacks.any(
-          (s) => s.start < start + length && start + length < s.end,
-        );
-        final insideSuperscript = block.inlineStyles.any(
-          (s) =>
-              s.superscript &&
-              s.length <= 16 &&
-              s.start < start + length &&
-              start + length < s.start + s.length,
-        );
-        final insideLabel =
-            block is ParagraphBlock &&
-            block.trailingLabelStart != null &&
-            start + length > block.trailingLabelStart!;
-        final insideTableHead =
-            block is ParagraphBlock &&
-            block.tableRow != null &&
-            start + length <= block.tableRow!.rightStart;
+        while (stackIndex < block.inlineStacks.length) {
+          final stack = block.inlineStacks[stackIndex];
+          if (stack.start >= offset) break;
+          if (stack.end > offset) return false;
+          stackIndex++;
+        }
+        while (styleIndex < block.inlineStyles.length) {
+          final style = block.inlineStyles[styleIndex];
+          if (style.start >= offset) break;
+          if (style.superscript &&
+              style.length <= 16 &&
+              style.start + style.length > offset) {
+            return false;
+          }
+          styleIndex++;
+        }
+        if (block is ParagraphBlock) {
+          if (block.trailingLabelStart case final start? when offset > start) {
+            return false;
+          }
+          if (block.tableRow case final row? when offset <= row.rightStart) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      for (final grapheme in text.characters) {
+        final count = grapheme.runes.length;
         if (length + count > maxCodePoints &&
             !(content.lineSeparated && grapheme == '\n') &&
-            !insideRuby &&
-            !insideSuperscript &&
-            !insideStack &&
-            !insideLabel &&
-            !insideTableHead) {
+            canSplitAt(start + length)) {
           flush();
         }
         buffer.write(grapheme);
