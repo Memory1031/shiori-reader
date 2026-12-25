@@ -34,6 +34,8 @@ import 'epub_trace.dart';
 import 'epub_native_assets.dart';
 import 'epub_front_matter.dart';
 
+part 'epub_parse_state.dart';
+
 final class ParsedEpub {
   ParsedEpub(this.content, this.media, this.diagnostics);
   final EpubDiagnostics diagnostics;
@@ -156,16 +158,8 @@ class EpubParser {
   final _fixedChapters = <ChapterKey>{};
   final chapterPaths = <ChapterKey, String>{};
   final requestedPaths = <String>[];
-  final rawLinks =
-      <
-        String,
-        List<(int, String, String?, String?, LocalLinkUnavailable?, int?, int?)>
-      >{};
+  final _linksByPath = <String, _DocumentLinks>{};
   var linkCount = 0;
-  final _linkRegions = <String, Map<int, LocalLinkRegion>>{};
-  final _presentationLinkIds = <String, Map<int, int>>{};
-  final _footnotes =
-      <String, List<(int, String, String?, LocalLinkUnavailable?)>>{};
   final _noteDocuments = <String, Map<String, dom.Element>?>{};
   var _noteChars = 0;
   final presentations = <String, String>{};
@@ -869,56 +863,42 @@ class EpubParser {
     for (final source in [...chapters, ...auxiliary]) {
       if (_fixedChapters.contains(source.key)) continue;
       final path = chapterPaths[source.key]!;
-      for (final note
-          in _footnotes[path] ??
-              <(int, String, String?, LocalLinkUnavailable?)>[]) {
-        if (note.$1 >= source.blocks.length) continue;
-        final sourceBlock = source.blocks[note.$1];
+      final pending = _linksByPath[path];
+      if (pending == null) continue;
+      for (final note in pending.notes) {
+        if (note.blockIndex >= source.blocks.length) continue;
+        final sourceBlock = source.blocks[note.blockIndex];
         final text = switch (sourceBlock) {
           ParagraphBlock(:final text) || HeadingBlock(:final text) => text,
           _ => '',
         };
-        final offset = text.indexOf(note.$2);
+        final offset = text.indexOf(note.marker);
         if (offset < 0) continue;
         links.add(
           LocalContentLink(
             source: source.key,
             sourceBlockKey: sourceBlock.blockKey,
-            label: note.$2,
+            label: note.marker,
             sourceOffset: text.substring(0, offset).runes.length,
-            footnoteText: note.$3,
-            target: note.$4 == null ? source.key : null,
-            unavailable: note.$4,
+            footnoteText: note.text,
+            target: note.unavailable == null ? source.key : null,
+            unavailable: note.unavailable,
           ),
         );
         if (links.length > 10000) zipLimit();
       }
-      var rawIndex = -1;
-      for (final raw
-          in rawLinks[path] ??
-              <
-                (
-                  int,
-                  String,
-                  String?,
-                  String?,
-                  LocalLinkUnavailable?,
-                  int?,
-                  int?,
-                )
-              >[]) {
-        rawIndex++;
-        if (raw.$1 >= source.blocks.length) continue;
-        var unavailable = raw.$5;
-        final destination = raw.$3 == path ? source : byPath[raw.$3];
+      for (final raw in pending.links) {
+        if (raw.blockIndex >= source.blocks.length) continue;
+        var unavailable = raw.unavailable;
+        final destination = raw.path == path ? source : byPath[raw.path];
         (String, int)? anchor;
         if (unavailable == null) {
           if (destination == null) {
-            unavailable = manifestText.contains(raw.$3)
+            unavailable = manifestText.contains(raw.path)
                 ? LocalLinkUnavailable.missingDocument
                 : LocalLinkUnavailable.unsupported;
-          } else if (raw.$4?.isNotEmpty == true) {
-            anchor = fragments[raw.$3]?[raw.$4];
+          } else if (raw.fragment?.isNotEmpty == true) {
+            anchor = fragments[raw.path]?[raw.fragment];
             if (anchor == null) {
               unavailable = LocalLinkUnavailable.missingAnchor;
             }
@@ -930,12 +910,12 @@ class EpubParser {
         links.add(
           LocalContentLink(
             source: source.key,
-            sourceBlockKey: source.blocks[raw.$1].blockKey,
-            label: raw.$2,
-            region: _linkRegions[path]?[rawIndex],
-            presentationId: _presentationLinkIds[path]?[rawIndex],
-            sourceOffset: raw.$6,
-            sourceLength: raw.$7,
+            sourceBlockKey: source.blocks[raw.blockIndex].blockKey,
+            label: raw.label,
+            region: raw.region,
+            presentationId: raw.presentationId,
+            sourceOffset: raw.range?.offset,
+            sourceLength: raw.range?.length,
             target: unavailable == null ? destination?.key : null,
             targetBlockKey: unavailable == null ? anchor?.$1 : null,
             targetOffset: unavailable == null ? anchor?.$2 : null,
@@ -959,17 +939,17 @@ class EpubParser {
       } on FormatException {
         unavailable = LocalLinkUnavailable.unsupported;
       }
-      final records = rawLinks[path] ??= [];
-      (_linkRegions[path] ??= {})[records.length] = hotspot.region;
-      records.add((
-        0,
-        hotspot.label,
-        ref?.$1,
-        ref?.$2,
-        unavailable,
-        null,
-        null,
-      ));
+      final pending = _linksByPath.putIfAbsent(path, _DocumentLinks.new);
+      pending.links.add(
+        _PendingLink(
+          blockIndex: 0,
+          label: hotspot.label,
+          path: ref?.$1,
+          fragment: ref?.$2,
+          unavailable: unavailable,
+          region: hotspot.region,
+        ),
+      );
       if (ref != null) requestedPaths.add(ref.$1);
     }
   }
@@ -1152,14 +1132,9 @@ class EpubParser {
       return false;
     }
 
-    dom.Element? activeCell;
-    final cellSpans = <dom.Element, (int, int)>{};
     final pendingTableLayouts = <int, TableRowLayout>{};
-    var activeStyle = const EpubRichStyle();
     final native = NativeProseLayout(doc, styles, richStyles);
     final emittedBlankBorders = <dom.Element>{};
-    dom.Element? activeFloat;
-    final floatSpans = <dom.Element, (int, int)>{};
     dom.Element? paragraphOwner;
     BlockBox? blankBorder(bool visible) {
       final owner = paragraphOwner;
@@ -1279,35 +1254,9 @@ class EpubParser {
 
     final blocks = <ContentBlock>[];
     final anchors = <String, (int, int)>{};
-    final pendingAnchors = <String>[];
-    int? activeLink;
-    final spans = <(int, int, int)>[];
-    final inlineImages = <InlineImage>[];
-    final rubyRanges = ProseRubyRanges();
-    final stackSpans =
-        <(int, int, double?, double?, double, double, bool, bool)>[];
-    var explicitGapEm = 0.0;
-    final buffer = ProseTextBuffer(
-      onWrite: (start, end) {
-        if (activeCell case final cell?) {
-          cellSpans[cell] = (cellSpans[cell]?.$1 ?? start, end);
-        }
-        if (activeFloat case final node?) {
-          floatSpans[node] = (floatSpans[node]?.$1 ?? start, end);
-        }
-        native.record(activeStyle, start, end);
-        final link = activeLink;
-        if (link == null) return;
-        if (spans.isNotEmpty &&
-            spans.last.$1 == link &&
-            spans.last.$3 == start) {
-          final last = spans.removeLast();
-          spans.add((link, last.$2, end));
-        } else {
-          spans.add((link, start, end));
-        }
-      },
-    );
+    late final pending = _linksByPath.putIfAbsent(path, _DocumentLinks.new);
+    final paragraph = _ParagraphBuffer(native.record);
+    final buffer = paragraph.text;
     var whitespace = ProseWhiteSpace.normal;
     var visible = true;
     void flush({int? heading}) {
@@ -1316,11 +1265,11 @@ class EpubParser {
       final rawText = buffer.rawText;
       final value = buffer.take();
       final trimStart = rawText.indexOf(value);
-      final ruby = rubyRanges.take(rawText, value);
+      final ruby = paragraph.rubyRanges.take(rawText, value);
       final stacks = <InlineStack>[];
-      for (final span in stackSpans) {
-        final start = (span.$1 - trimStart).clamp(0, value.length),
-            end = (span.$2 - trimStart).clamp(0, value.length);
+      for (final span in paragraph.stackSpans) {
+        final start = (span.start - trimStart).clamp(0, value.length),
+            end = (span.end - trimStart).clamp(0, value.length);
         final source = value.substring(start, end);
         final cpStart = value.substring(0, start).runes.length;
         final separator = source.indexOf('\n');
@@ -1339,12 +1288,12 @@ class EpubParser {
             start: cpStart,
             length: source.runes.length,
             separator: cpStart + source.substring(0, separator).runes.length,
-            upperLineHeightEm: span.$3,
-            lowerLineHeightEm: span.$4,
-            upperLineHeightBasisEm: span.$5,
-            lowerLineHeightBasisEm: span.$6,
-            upperLineHeightFromReader: span.$7,
-            lowerLineHeightFromReader: span.$8,
+            upperLineHeightEm: span.style.upper,
+            lowerLineHeightEm: span.style.lower,
+            upperLineHeightBasisEm: span.style.upperBasis,
+            lowerLineHeightBasisEm: span.style.lowerBasis,
+            upperLineHeightFromReader: span.style.upperFromReader,
+            lowerLineHeightFromReader: span.style.lowerFromReader,
           );
           validateInlineStacks(value, [
             ...stacks,
@@ -1355,14 +1304,14 @@ class EpubParser {
           /* Keep the ordinary source-text fallback. */
         }
       }
-      stackSpans.clear();
+      paragraph.stackSpans.clear();
       final flow = native.paragraphFlow(
         paragraphOwner,
         value,
         heading,
-        floatSpans.keys,
+        paragraph.floatSpans.keys,
       );
-      final labelRange = floatSpans[flow.label];
+      final labelRange = paragraph.floatSpans[flow.label];
       final labelStart = labelRange == null
           ? null
           : epubTrailingLabelStart(
@@ -1370,10 +1319,11 @@ class EpubParser {
               (labelRange.$1 - trimStart).clamp(0, value.length),
               (labelRange.$2 - trimStart).clamp(0, value.length),
             );
-      floatSpans.clear();
+      paragraph.floatSpans.clear();
       TableRowLayout? tableLayout;
       if (tableRows[paragraphOwner] case final row?) {
-        final l = cellSpans[row.left], r = cellSpans[row.right];
+        final l = paragraph.cellSpans[row.left],
+            r = paragraph.cellSpans[row.right];
         if (l != null && r != null && value.isNotEmpty) {
           final leftEnd = value
               .substring(0, (l.$2 - trimStart).clamp(0, value.length))
@@ -1404,42 +1354,34 @@ class EpubParser {
           }
         }
       }
-      cellSpans.clear();
+      paragraph.cellSpans.clear();
       // Normalize against the emitted block, then convert UTF-16 to code points.
-      for (final id in pendingAnchors) {
+      for (final id in paragraph.pendingAnchors) {
         final anchor = anchors[id]!;
         final offset = (anchor.$2 - trimStart).clamp(0, value.length);
         anchors[id] = (anchor.$1, value.substring(0, offset).runes.length);
       }
-      pendingAnchors.clear();
-      for (final span in spans) {
-        final start = (span.$2 - trimStart).clamp(0, value.length);
-        final end = (span.$3 - trimStart).clamp(0, value.length);
+      paragraph.pendingAnchors.clear();
+      for (final span in paragraph.linkSpans) {
+        final start = (span.start - trimStart).clamp(0, value.length);
+        final end = (span.end - trimStart).clamp(0, value.length);
         if (end <= start || value.substring(start, end).trim().isEmpty) {
           continue;
         }
-        final records = rawLinks[path]!;
-        final original = records[span.$1];
-        final range = (
+        final original = pending.links[span.linkIndex];
+        final range = original.inBlock(
           blocks.length,
-          original.$2,
-          original.$3,
-          original.$4,
-          original.$5,
-          value.substring(0, start).runes.length,
-          value.substring(start, end).runes.length,
+          offset: value.substring(0, start).runes.length,
+          length: value.substring(start, end).runes.length,
         );
-        if (original.$6 == null) {
-          records[span.$1] = range;
+        if (original.range == null) {
+          pending.links[span.linkIndex] = range;
         } else {
-          if (_presentationLinkIds[path]?[span.$1] case final id?) {
-            _presentationLinkIds[path]![records.length] = id;
-          }
-          records.add(range);
+          pending.links.add(range);
           if (++linkCount > 10000) zipLimit();
         }
       }
-      final images = inlineImages
+      final images = paragraph.inlineImages
           .map(
             (image) => InlineImage(
               offset:
@@ -1460,9 +1402,9 @@ class EpubParser {
           .toList();
       final textStyles = <InlineTextStyle>[];
       final wholeLink =
-          spans.length == 1 &&
-          spans.single.$2 <= trimStart &&
-          spans.single.$3 >= trimStart + value.length;
+          paragraph.linkSpans.length == 1 &&
+          paragraph.linkSpans.single.start <= trimStart &&
+          paragraph.linkSpans.single.end >= trimStart + value.length;
       var decoration =
           heading == null &&
               wholeLink &&
@@ -1490,10 +1432,10 @@ class EpubParser {
               decoration != null,
         ),
       );
-      inlineImages.clear();
-      spans.clear();
-      final gap = explicitGapEm;
-      explicitGapEm = 0;
+      paragraph.inlineImages.clear();
+      paragraph.linkSpans.clear();
+      final gap = paragraph.explicitGapEm;
+      paragraph.explicitGapEm = 0;
       if (value.trim().isEmpty) {
         if (gap > 0) {
           final border = blankBorder(visible);
@@ -1631,12 +1573,13 @@ class EpubParser {
     late void Function(dom.Node) walk;
     void visit(dom.Node node) {
       if (node is dom.Text) {
-        activeStyle = richStyles[node.parent] ?? const EpubRichStyle();
+        paragraph.activeStyle =
+            richStyles[node.parent] ?? const EpubRichStyle();
         if (visible) buffer.text(node.text, whitespace);
         return;
       }
       if (node is! dom.Element) return;
-      activeStyle = richStyles[node] ?? const EpubRichStyle();
+      paragraph.activeStyle = richStyles[node] ?? const EpubRichStyle();
       final tag = node.localName ?? '';
       if (excluded(node)) return;
       final heading = proseHeadingLevel(tag);
@@ -1661,7 +1604,7 @@ class EpubParser {
         return;
       }
       final previousOwner = paragraphOwner;
-      final previousLink = activeLink;
+      final previousLink = paragraph.activeLink;
       if (tag == 'audio') {
         if (node.attributes.containsKey('controls')) {
           flush();
@@ -1731,7 +1674,7 @@ class EpubParser {
       if (id != null && id.isNotEmpty && visible) {
         if (!anchors.containsKey(id)) {
           anchors[id] = (blocks.length, buffer.length);
-          pendingAnchors.add(id);
+          paragraph.pendingAnchors.add(id);
         }
       }
       if (tag == 'a' &&
@@ -1795,11 +1738,11 @@ class EpubParser {
           } while (authoredMarkers.contains(marker));
           _noteChars += noteText?.length ?? 0;
           if (_noteChars > 1024 * 1024) zipLimit();
-          (_footnotes[path] ??= []).add((
-            blocks.length,
-            marker,
-            noteText,
-            unavailable,
+          pending.notes.add((
+            blockIndex: blocks.length,
+            marker: marker,
+            text: noteText,
+            unavailable: unavailable,
           ));
           buffer.write(marker);
           whitespace = previousWhitespace;
@@ -1808,19 +1751,19 @@ class EpubParser {
           return;
         }
         final label = node.text.trim();
-        activeLink = (rawLinks[path] ??= []).length;
-        if (anchorIds[node] case final id?) {
-          (_presentationLinkIds[path] ??= {})[activeLink!] = id;
-        }
-        (rawLinks[path] ??= []).add((
-          blocks.length,
-          label.isEmpty ? '↗' : String.fromCharCodes(label.runes.take(200)),
-          ref?.$1,
-          ref?.$2,
-          unavailable,
-          null,
-          null,
-        ));
+        paragraph.activeLink = pending.links.length;
+        pending.links.add(
+          _PendingLink(
+            blockIndex: blocks.length,
+            label: label.isEmpty
+                ? '↗'
+                : String.fromCharCodes(label.runes.take(200)),
+            path: ref?.$1,
+            fragment: ref?.$2,
+            unavailable: unavailable,
+            presentationId: anchorIds[node],
+          ),
+        );
         if (ref != null) requestedPaths.add(ref.$1);
       }
       if (tag == 'img' || tag == 'image') {
@@ -1862,7 +1805,7 @@ class EpubParser {
             final w = authoredWidth ?? h * size.width / size.height;
             if (h > 0 && h <= 4 && w > 0 && w <= 8) {
               buffer.write('\uFFFC');
-              inlineImages.add(
+              paragraph.inlineImages.add(
                 InlineImage(
                   offset: buffer.rawText.runes.length - 1,
                   media: img,
@@ -1948,7 +1891,8 @@ class EpubParser {
         return;
       }
       if (tag == 'br') {
-        explicitGapEm += (richStyles[node] ?? const EpubRichStyle()).scale;
+        paragraph.explicitGapEm +=
+            (richStyles[node] ?? const EpubRichStyle()).scale;
         whitespace = previousWhitespace;
         visible = previousVisible;
         buffer.write('\n');
@@ -1967,9 +1911,9 @@ class EpubParser {
             for (final child in pair.base) {
               walk(child);
             }
-            rubyRanges.add(start, buffer.length, pair.annotation);
+            paragraph.rubyRanges.add(start, buffer.length, pair.annotation);
           }
-          activeLink = previousLink;
+          paragraph.activeLink = previousLink;
           paragraphOwner = previousOwner;
           whitespace = previousWhitespace;
           visible = previousVisible;
@@ -1991,7 +1935,9 @@ class EpubParser {
         return;
       }
       final stackStyle =
-          !boundary && activeLink == null && stackSpans.length < 64
+          !boundary &&
+              paragraph.activeLink == null &&
+              paragraph.stackSpans.length < 64
           ? epubInlineStack(node, styles, richStyles, previousVisible)
           : null;
       final stackStart = buffer.length;
@@ -1999,19 +1945,14 @@ class EpubParser {
         walk(child);
       }
       if (stackStyle != null) {
-        stackSpans.add((
-          stackStart,
-          buffer.length,
-          stackStyle.upper,
-          stackStyle.lower,
-          stackStyle.upperBasis,
-          stackStyle.lowerBasis,
-          stackStyle.upperFromReader,
-          stackStyle.lowerFromReader,
+        paragraph.stackSpans.add((
+          start: stackStart,
+          end: buffer.length,
+          style: stackStyle,
         ));
       }
       if (boundary) flush(heading: heading);
-      activeLink = previousLink;
+      paragraph.activeLink = previousLink;
       paragraphOwner = previousOwner;
       whitespace = previousWhitespace;
       visible = previousVisible;
@@ -2085,19 +2026,19 @@ class EpubParser {
               ),
             )
           : null;
-      final previousFloat = activeFloat;
+      final previousFloat = paragraph.activeFloat;
       if (node is dom.Element &&
           !{null, 'none', 'initial'}.contains(styles[node]?['float'])) {
-        activeFloat = node;
+        paragraph.activeFloat = node;
       }
-      final previousCell = activeCell;
+      final previousCell = paragraph.activeCell;
       if (node is dom.Element) {
         if (contentsRows[node.parent]?.right == node &&
             contentsCells.contains(node)) {
           buffer.write(' ');
         }
         if (node.localName == 'td' || contentsCells.contains(node)) {
-          activeCell = node;
+          paragraph.activeCell = node;
         }
       }
       visit(node);
@@ -2125,8 +2066,8 @@ class EpubParser {
           );
         }
       }
-      activeCell = previousCell;
-      activeFloat = previousFloat;
+      paragraph.activeCell = previousCell;
+      paragraph.activeFloat = previousFloat;
       if (scope != null) native.restore(scope);
     };
     walk(doc.body!);

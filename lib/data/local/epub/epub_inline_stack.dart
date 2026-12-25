@@ -2,17 +2,18 @@ import 'package:html/dom.dart' as dom;
 import 'epub_rich_styles.dart';
 import 'epub_paragraph_layout.dart';
 
-/// Structural admission only; the existing prose walker owns normalized text.
-/// No class names or text/language heuristics participate in recognition.
-({
+typedef EpubInlineStackStyle = ({
   double? upper,
   double? lower,
   double upperBasis,
   double lowerBasis,
   bool upperFromReader,
   bool lowerFromReader,
-})?
-epubInlineStack(
+});
+
+/// Structural admission only; the existing prose walker owns normalized text.
+/// No class names or text/language heuristics participate in recognition.
+EpubInlineStackStyle? epubInlineStack(
   dom.Element owner,
   Map<dom.Element, Map<String, String>> styles,
   Map<dom.Element, EpubRichStyle> rich,

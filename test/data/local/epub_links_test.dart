@@ -41,6 +41,37 @@ Map<String, List<int>> linkedEpub({bool repeated = false}) {
 }
 
 void main() {
+  test('paragraph ranges and local targets stay with their document', () {
+    final files = epubFiles();
+    for (final id in ['a', 'b']) {
+      files['OPS/text/$id.xhtml'] = utf8.encode('''
+<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+<p>😀<a href="#target"><b>$id</b>链接</a><a epub:type="noteref" href="#note">1</a></p>
+<p>正文$id</p><p>前😀<span id="target">目标$id</span></p>
+<aside hidden epub:type="footnote" id="note"><p>注释$id</p></aside>
+</body></html>''');
+    }
+    final content = EpubParser(
+      zipFiles(files),
+      linkBookKey,
+      'book',
+    ).parse().content;
+    expect(content.links, hasLength(4));
+    for (final (i, chapter) in content.chapters.indexed) {
+      final id = ['a', 'b'][i];
+      final links = content.links.where((l) => l.source == chapter.key);
+      expect(links.map((l) => l.label), ['⁽¹⁾', '$id链接']);
+      expect(links.first.footnoteText, '注释$id');
+      expect(links.first.sourceOffset, 4);
+      expect(links.last.sourceOffset, 1);
+      expect(links.last.sourceLength, 3);
+      expect(links.last.target, chapter.key);
+      expect(links.last.targetBlockKey, chapter.blocks[2].blockKey);
+      expect(links.last.targetOffset, 2);
+      expect(chapter.blocks[1].inlineStyles, isEmpty);
+    }
+  });
+
   test(
     'fragment targets retain normalized code-point offsets and legacy JSON',
     () {
