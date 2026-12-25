@@ -416,8 +416,8 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
   }
 
-  ReaderController? _pending;
   _ChapterOperation? _operation;
+  ReaderController? get _pending => _operation?.target;
   CancellationSource? _awaitingOrder;
   late final ReaderPreferences _preferences;
   Future<void> get _preferencesReady => _preferences.ready;
@@ -530,7 +530,6 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       identical(_operation, operation) &&
       identical(_reader, operation.source) &&
       operation.source.content == operation.sourceContent &&
-      identical(_pending, operation.target) &&
       operation.intent != _ChapterIntent.cancelling &&
       !_invalidated &&
       (operation.search?.accepts() ?? true) &&
@@ -558,7 +557,6 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   late final AnimationController _chapterTurn;
   int _turnDirection = 1;
   bool _animateChapter = false;
-  bool _committing = false;
   Color _paper = ShioriReaderPaper.paper;
   PageTurnStyle _turnStyle = PageTurnStyle.curl;
   late final ImageRepository? _displayImages;
@@ -1173,14 +1171,8 @@ class _BookReaderScreenState extends State<BookReaderScreen>
   @override
   void dispose() {
     _disposeReturns();
-    if (_operation?.confirmation?.isCompleted == false) {
-      _operation!.confirmation!.complete((
-        committed: false,
-        reader: _operation!.target,
-      ));
-    }
+    _operation?.finish(committed: false);
     _disposed.complete();
-    _operation?.deadline?.cancel();
     _awaitingOrder?.cancel();
     if (_pending case final pending?) _close(pending);
     _retireRoute();
@@ -1404,7 +1396,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
             ? ReadMode.cacheOnly
             : ReadMode.cacheFirst;
         if (existing.target.status != ReaderStatus.ready) {
-          existing.ready = false;
+          existing.readiness = null;
           // A passive cache miss is absence of prepared data, not a failed
           // foreground request subject to a non-retryable Source policy.
           if (existing.target.failure?.context == FailureContext.cacheMiss) {
@@ -1435,25 +1427,17 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       basis: _readingSequence().$1,
     );
     _operation = operation;
-    _pending = target;
     _armDeadline(operation);
     return operation;
   }
 
   void _armDeadline(_ChapterOperation operation) {
     operation.deadline?.cancel();
-    if (operation.ready &&
-        (operation.intent != _ChapterIntent.confirmed || operation.saved)) {
-      return;
-    }
+    if (!operation.waiting) return;
     // Bounds layout readiness and the source save after a confirmed turn.
     operation.deadline = Timer(const Duration(seconds: 45), () {
-      if (!_valid(operation) ||
-          operation.ready &&
-              (operation.intent != _ChapterIntent.confirmed ||
-                  operation.saved)) {
-        return;
-      }
+      if (!_valid(operation)) return _cancelIfCurrent(operation);
+      if (!operation.waiting) return;
       _rejectPending(operation.target, timedOut: true);
     });
   }
@@ -1530,7 +1514,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       operation.source.pagePresentation == null &&
       operation.target.pagePresentation == null;
 
-  Future<void> _switch(
+  // Null means the request was not admitted. Once admitted, navigation
+  // waits for the operation's outcome, not for the lifetime of a DB write.
+  Future<_ChapterConfirmation?> _switch(
     ChapterKey chapter, {
     String? blockKey,
     int? blockOffset,
@@ -1544,7 +1530,6 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     ReaderReturnEntry? returning,
     _SearchNavigation? search,
     bool Function()? owner,
-    Completer<_ChapterConfirmation>? confirmation,
   }) async {
     if (!mounted ||
         _openingLink ||
@@ -1556,20 +1541,24 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         _viewports[_reader]?.isRestoring == true ||
         _viewports[_reader]?.isTurning == true ||
         returning != null && !identical(_returns.history.top, returning)) {
-      return;
+      return null;
     }
     _completionTurn?.invalidate();
-    if (_closingPanelForSwitch) return;
+    if (_closingPanelForSwitch) return null;
     if (_route?.isCurrent == false && owner?.call() != true) {
       final panel = _activePanel;
-      if (panel == null || !panel.isValid || !panel.route.isCurrent) return;
+      if (panel == null || !panel.isValid || !panel.route.isCurrent) {
+        return null;
+      }
       final source = _reader;
       _closingPanelForSwitch = true;
       panel.dismiss();
       WidgetsBinding.instance.scheduleFrame();
       await panel.completed;
       _closingPanelForSwitch = false;
-      if (!mounted || _reader != source || _route?.isCurrent == false) return;
+      if (!mounted || _reader != source || _route?.isCurrent == false) {
+        return null;
+      }
     }
     if (_changing ||
         _invalidated ||
@@ -1578,11 +1567,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
             !fromStart &&
             _completion == null ||
         chapter.novelKey != widget.chapter.novelKey) {
-      return;
+      return null;
     }
     if (!_canPrepare(chapter)) {
       _preparationBlocked();
-      return;
+      return null;
     }
     final (_, positions) = _readingSequence();
     final currentIndex = positions[_reader.chapter],
@@ -1605,7 +1594,6 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     );
     operation.returnTicket = _returns.history.version;
     operation.owner = owner;
-    operation.confirmation = confirmation;
     operation.search = search;
     operation.locationIntent = intent;
     operation.origin = origin ?? _captureAnchor();
@@ -1614,12 +1602,13 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     _animateChapter = fromStart || fromEnd;
     _turnDirection = direction;
     _turnGrip = pageTurnCentreGrip;
-    await _confirmChapter(operation);
+    unawaited(_confirmChapter(operation));
+    return operation.result;
   }
 
   Future<void> _confirmChapter(_ChapterOperation operation) async {
-    if (!_valid(operation) ||
-        operation.intent == _ChapterIntent.confirmed ||
+    if (!_valid(operation)) return _cancelIfCurrent(operation);
+    if (operation.intent == _ChapterIntent.confirmed ||
         operation.intent == _ChapterIntent.settling) {
       return;
     }
@@ -1635,14 +1624,14 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     _armDeadline(operation);
     final saved = await _save(operation);
-    if (!_valid(operation)) return;
+    if (!_valid(operation)) return _cancelIfCurrent(operation);
     if (!saved) {
       await _cancelChapter();
       return;
     }
     operation.saved = true;
     if (operation.ready) operation.deadline?.cancel();
-    await _commitPending(operation.target);
+    await _commitPending(operation);
   }
 
   void _targetReady(ReaderController reader) {
@@ -1680,7 +1669,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       }
       return;
     }
-    if (!_valid(operation) || operation.target != reader) return;
+    if (!_valid(operation) ||
+        operation.target != reader ||
+        operation.intent == _ChapterIntent.settling) {
+      return;
+    }
     if (operation.search case final search?
         when search.hit == null &&
             !_validAnchor(search.origin, reader.content!)) {
@@ -1711,19 +1704,18 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       return;
     }
     setState(() {
-      operation.ready = true;
-      operation.readyContent = reader.content;
-      operation.readyLayout = _viewports[reader]?.layoutGeneration;
-      if (operation.intent != _ChapterIntent.confirmed || operation.saved) {
-        operation.deadline?.cancel();
-      }
+      operation.readiness = (
+        content: reader.content!,
+        layout: _viewports[reader]?.layoutGeneration,
+      );
+      if (!operation.waiting) operation.deadline?.cancel();
       if (operation.intent == _ChapterIntent.dragging &&
           _nativePair(operation)) {
         operation.visible = true;
         _chapterTurn.value = operation.progress;
       }
     });
-    unawaited(_commitPending(reader));
+    unawaited(_commitPending(operation));
   }
 
   // Called during layout. Invalidate synchronously; defer mutations of the
@@ -1739,7 +1731,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     final operation = _operation;
     if (operation == null) return;
-    if (reader == operation.target) operation.ready = false;
+    if (reader == operation.target) operation.readiness = null;
     if (!operation.visible && reader != operation.source) return;
     // A source geometry change invalidates its boundary/width even while
     // waiting for an unready target. Candidate-only initial layout may proceed.
@@ -1752,22 +1744,28 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     });
   }
 
-  Future<void> _commitPending(ReaderController reader) async {
-    final operation = _operation;
-    if (operation == null ||
-        !_valid(operation) ||
-        operation.target != reader ||
-        operation.intent != _ChapterIntent.confirmed ||
-        !operation.ready ||
-        !operation.saved ||
-        operation.readyContent != reader.content ||
-        operation.readyLayout != _viewports[reader]?.layoutGeneration ||
-        _viewports[reader]?.isRestoring == true ||
-        _committing) {
+  bool _canCommit(_ChapterOperation operation) {
+    final ready = operation.readiness;
+    if (ready == null || !operation.saved || !_valid(operation)) return false;
+    final viewport = _viewports[operation.target];
+    return ready.content == operation.target.content &&
+        ready.layout == viewport?.layoutGeneration &&
+        viewport?.isRestoring != true;
+  }
+
+  void _cancelIfCurrent(_ChapterOperation operation) {
+    if (identical(_operation, operation) &&
+        operation.intent != _ChapterIntent.cancelling) {
+      unawaited(_cancelChapter(immediate: true));
+    }
+  }
+
+  Future<void> _commitPending(_ChapterOperation operation) async {
+    if (operation.intent != _ChapterIntent.confirmed || operation.waiting) {
       return;
     }
+    if (!_canCommit(operation)) return _cancelIfCurrent(operation);
     setState(() {
-      _committing = true;
       operation.intent = _ChapterIntent.settling;
       operation.visible = true;
     });
@@ -1782,31 +1780,17 @@ class _BookReaderScreenState extends State<BookReaderScreen>
             MediaQuery.disableAnimationsOf(context),
       );
     } on TickerCanceled {
-      if (identical(_operation, operation) &&
-          operation.intent != _ChapterIntent.cancelling) {
-        await _cancelChapter(immediate: true);
-      }
-      return;
+      return _cancelIfCurrent(operation);
     }
-    if (!_valid(operation) ||
-        !operation.ready ||
-        operation.readyContent != reader.content ||
-        operation.readyLayout != _viewports[reader]?.layoutGeneration ||
-        _viewports[reader]?.isRestoring == true) {
-      if (identical(_operation, operation) &&
-          operation.intent != _ChapterIntent.cancelling) {
-        await _cancelChapter(immediate: true);
-      }
-      return;
+    if (operation.intent != _ChapterIntent.settling || !_canCommit(operation)) {
+      return _cancelIfCurrent(operation);
     }
-    operation.deadline?.cancel();
+    final reader = operation.target;
     final previous = _reader;
     setState(() {
       _reader = reader;
       _completion = null;
-      _pending = null;
       _operation = null;
-      _committing = false;
       _chapterTurn.value = 0;
       _changing = false;
     });
@@ -1815,9 +1799,6 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     unawaited(_syncPrefetch());
     reader.readMode = _allowRemote ? ReadMode.cacheFirst : ReadMode.cacheOnly;
     reader.activateProgress();
-    if (operation.confirmation?.isCompleted == false) {
-      operation.confirmation!.complete((committed: true, reader: reader));
-    }
     setState(
       () => _commitLocation(
         operation.locationIntent,
@@ -1826,6 +1807,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         operation.returnTicket,
       ),
     );
+    operation.finish(committed: true);
   }
 
   Future<void> _cancelChapter({bool immediate = false}) {
@@ -1843,13 +1825,6 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (!immediate && operation.cancellation != null) {
       return operation.cancellation!;
     }
-    if (operation.confirmation?.isCompleted == false) {
-      operation.confirmation!.complete((
-        committed: false,
-        reader: operation.target,
-      ));
-    }
-    operation.search?.complete(ReaderSearchDestination.failed);
     final phase = ++operation.cancelPhase;
     return operation.cancellation = _cancelOperation(
       operation,
@@ -1888,12 +1863,11 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     setState(() {
       _operation = null;
-      _pending = null;
       if (operation.engaged) _changing = false;
-      _committing = false;
       _chapterTurn.value = 0;
     });
     _close(operation.target);
+    operation.finish(committed: false);
   }
 
   void _rejectPending(
@@ -1916,7 +1890,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     }
     if (operation.intent == _ChapterIntent.none ||
         operation.intent == _ChapterIntent.dragging) {
-      operation.ready = false;
+      operation.readiness = null;
       operation.deadline?.cancel();
       if (timedOut) unawaited(_cancelChapter(immediate: true));
       return;
@@ -3285,9 +3259,9 @@ typedef _ReturnAnchor = ReaderReturnPoint;
 
 enum _ChapterIntent { none, dragging, confirmed, cancelling, settling }
 
-/// Identity is the operation token; every async continuation checks it.
 typedef _ChapterConfirmation = ({bool committed, ReaderController reader});
 
+/// Identity is the operation token; every async continuation checks it.
 class _ChapterOperation {
   _ChapterOperation(
     this.source,
@@ -3298,8 +3272,7 @@ class _ChapterOperation {
   }) : sourceContent = source.content;
   final ReaderController source, target;
   final ChapterContent? sourceContent;
-  ChapterContent? readyContent;
-  int? readyLayout;
+  ({ChapterContent content, int? layout})? readiness;
   final int direction;
   List<ChapterKey> basis;
   bool passive;
@@ -3307,15 +3280,24 @@ class _ChapterOperation {
   bool pageTurn = false;
   _SearchNavigation? search;
   bool Function()? owner;
-  Completer<_ChapterConfirmation>? confirmation;
+  final _result = Completer<_ChapterConfirmation>();
+  Future<_ChapterConfirmation> get result => _result.future;
   _LocationIntent locationIntent = _LocationIntent.sequential;
   _ReturnAnchor? origin;
   ReaderReturnEntry? returning;
   int returnTicket = 0;
-  bool ready = false, saved = false, visible = false;
+  bool saved = false, visible = false;
   double progress = 0;
   _ChapterIntent intent = _ChapterIntent.none;
   Timer? deadline;
   Future<void>? cancellation;
   int cancelPhase = 0;
+
+  bool get ready => readiness != null;
+  bool get waiting => !ready || intent == _ChapterIntent.confirmed && !saved;
+
+  void finish({required bool committed}) {
+    deadline?.cancel();
+    _result.complete((committed: committed, reader: target));
+  }
 }

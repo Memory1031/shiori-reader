@@ -279,8 +279,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
           search: navigation,
           owner: owner,
         );
-        if (_operation?.search != navigation &&
-            !navigation.result.isCompleted) {
+        if (!navigation.result.isCompleted) {
           navigation.complete(ReaderSearchDestination.failed);
         }
       } else {

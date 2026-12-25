@@ -377,13 +377,23 @@ void main() {
       await t.pumpAndSettle();
     },
   );
-  for (final race in ['delete', 'background', 'close']) {
+  for (final race in ['delete', 'background', 'slow save', 'close']) {
     testWidgets(
       'uncommitted bookmark $race cancels a controlled candidate without a return layer',
       (t) async {
         final m = await mount(t), r = m.reader;
         await m.lookup(t, 'b');
         await r.back(t);
+        final controls = r.library.controls;
+        const saveDelay = Duration(seconds: 10);
+        late final int writes;
+        if (race == 'slow save') {
+          await r.view(t).session!.flushProgress();
+          writes = controls.calls[Operation.progressWrite] ?? 0;
+          controls.delays[Operation.progressWrite] = saveDelay;
+          unawaited(r.view(t).viewportController!.next());
+          await t.pumpAndSettle();
+        }
         final a = r.position(t);
         final gate = Completer<void>(), entered = Completer<void>();
         addTearDown(() {
@@ -417,6 +427,20 @@ void main() {
             ),
           );
           await t.pump();
+        } else if (race == 'slow save') {
+          expect(controls.calls[Operation.progressWrite], greaterThan(writes));
+          controls.delays.clear();
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+          await t.pump();
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await t.pump();
+          await t.pump();
+          // The bookmark panel must unlock before either pending task ends.
+          final row = t.widget<ListTile>(
+            find.byKey(const ValueKey('bookmark-b')),
+          );
+          expect(row.enabled, isTrue);
+          await t.pump(saveDelay);
         } else if (race == 'background') {
           t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
           await t.pump();

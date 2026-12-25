@@ -253,23 +253,16 @@ extension _BookReaderReturns on _BookReaderScreenState {
           returnTicket: ticket,
         );
       }
-    } else {
-      final confirmation = Completer<_ChapterConfirmation>();
-      await _switch(
-        anchor.chapter,
-        navigationPosition: anchor.position,
-        fromStart: true,
-        intent: _LocationIntent.returnLocation,
-        origin: origin,
-        returning: entry,
-        confirmation: confirmation,
-        owner: owner,
-      );
-      if (identical(_operation?.confirmation, confirmation) ||
-          confirmation.isCompleted) {
-        return (await confirmation.future).committed;
-      }
     }
-    return false;
+    final confirmed = await _switch(
+      anchor.chapter,
+      navigationPosition: anchor.position,
+      fromStart: true,
+      intent: _LocationIntent.returnLocation,
+      origin: origin,
+      returning: entry,
+      owner: owner,
+    );
+    return confirmed?.committed == true;
   }
 }

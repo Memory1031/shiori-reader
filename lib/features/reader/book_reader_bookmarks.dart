@@ -188,21 +188,15 @@ extension _BookReaderBookmarks on _BookReaderScreenState {
         );
       }
     } else {
-      final confirmation = Completer<_ChapterConfirmation>();
-      await _switch(
+      final confirmed = await _switch(
         b.chapter,
         bookmark: b,
         intent: _LocationIntent.bookmark,
         origin: origin,
         fromStart: true,
         owner: accepts,
-        confirmation: confirmation,
       );
-      if (!confirmation.isCompleted &&
-          !identical(_operation?.confirmation, confirmation)) {
-        return BookmarkOpenResult.failed;
-      }
-      final confirmed = await confirmation.future;
+      if (confirmed == null) return BookmarkOpenResult.failed;
       final target = confirmed.reader;
       opened = confirmed.committed;
       resolution = target.bookmarkResolution;

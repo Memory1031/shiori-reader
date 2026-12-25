@@ -1162,6 +1162,53 @@ void main() {
   );
 
   testWidgets(
+    'cancelling a search jump releases navigation while progress is saving',
+    (tester) async {
+      final reader = await f.mount(
+        tester,
+        reduceMotion: true,
+        repositoryFactory: ReaderSearchRepository.new,
+      );
+      final state = search(reader, tester);
+      final source = reader.view(tester).session!;
+      await source.flushProgress();
+      final controls = reader.library.controls;
+      final writes = controls.calls[Operation.progressWrite] ?? 0;
+      const delay = Duration(seconds: 10);
+      controls.delays[Operation.progressWrite] = delay;
+      try {
+        unawaited(reader.view(tester).viewportController!.next());
+        await tester.pumpAndSettle();
+        final origin = reader.position(tester);
+        await open(tester);
+        await submit(tester, state, 'later');
+        final index = List.generate(
+          state.loadedCount,
+          (i) => i,
+        ).firstWhere((i) => state.hitAt(i)?.chapter == reader.key('b'));
+        await select(tester, state, index);
+        expect(controls.calls[Operation.progressWrite], greaterThan(writes));
+        expect(state.navigating, isTrue);
+        await tester.tap(find.byKey(const ValueKey('cancel-chapter-turn')));
+        await tester.pumpAndSettle();
+        expect(state.navigating, isFalse);
+        expect(state.selectedIndex, isNull);
+        expect(state.canReturn.value, isFalse);
+        expect(reader.position(tester), origin);
+        await reader.link(tester, 'Same file');
+        expect(reader.position(tester), isNot(origin));
+      } finally {
+        controls.delays.clear();
+        await tester.pump(delay);
+        await tester.pumpAndSettle();
+      }
+      expect(reader.view(tester).session, same(source));
+      expect(state.highlight.value, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'failed target and invalidation during panel close cannot commit a search origin',
     (tester) async {
       final reader = await f.mount(

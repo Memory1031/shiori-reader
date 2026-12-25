@@ -774,6 +774,78 @@ void main() {
     );
   }
 
+  for (final timeout in [false, true]) {
+    testWidgets(
+      'cross-chapter return ${timeout ? "timeout" : "cancel"} unlocks navigation before the save finishes',
+      (tester) async {
+        final reader = await mount(tester, reduceMotion: true);
+        await reader.link(tester, 'B');
+        final source = reader.view(tester).session!;
+        await source.flushProgress();
+        final controls = reader.library.controls;
+        final writes = controls.calls[Operation.progressWrite] ?? 0;
+        // Only the timeout case should outlive the 45-second deadline.
+        final delay = Duration(seconds: timeout ? 60 : 10);
+        controls.delays[Operation.progressWrite] = delay;
+        if (timeout) {
+          controls.failNext(
+            AppFailure(
+              kind: FailureKind.database,
+              operation: Operation.progressWrite,
+            ),
+          );
+        }
+        try {
+          unawaited(reader.view(tester).viewportController!.next());
+          await tester.pumpAndSettle();
+          final b = reader.position(tester);
+          await reader.back(tester);
+          final cancel = find.byKey(const ValueKey('cancel-chapter-turn'));
+          expect(cancel, findsOneWidget);
+          expect(controls.calls[Operation.progressWrite], greaterThan(writes));
+          controls.delays.clear();
+          if (timeout) {
+            await tester.pump(const Duration(seconds: 46));
+          } else {
+            await tester.tap(cancel);
+          }
+          await tester.pumpAndSettle();
+          expect(cancel, findsNothing);
+          expect(reader.view(tester).session, same(source));
+          expect(reader.position(tester), b);
+          expect(reader.view(tester).actions.previousLocation, isNotNull);
+
+          if (timeout) {
+            await reader.link(tester, 'Same file');
+            final moved = reader.position(tester);
+            expect(moved, isNot(b));
+            await tester.pump(delay);
+            await tester.pumpAndSettle();
+            expect(reader.view(tester).session, same(source));
+            expect(reader.position(tester), moved);
+            expect(source.hasUnsavedProgress, isTrue);
+          } else {
+            // A new switch can start, but must still wait for the shared write.
+            await reader.link(tester, 'C');
+            expect(cancel, findsOneWidget);
+            expect(reader.view(tester).session, same(source));
+            await tester.pump(delay);
+            await tester.pumpAndSettle();
+            expect(reader.view(tester).content.key, reader.key('c'));
+            await reader.back(tester);
+            expect(reader.position(tester), b);
+            await reader.back(tester);
+            expect(reader.view(tester).content.key, reader.key('a'));
+          }
+        } finally {
+          controls.delays.clear();
+          await tester.pump(delay);
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+  }
+
   for (final invalid in [false, true]) {
     testWidgets(
       'failed return preserves record; changed revision discards it: $invalid',
