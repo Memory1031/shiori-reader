@@ -35,6 +35,7 @@ class SearchSession implements LocalSearchSession {
       cancels = 0;
   LocalSearchCursor? cursor;
   Completer<Result<LocalSearchPage>>? pending;
+  Completer<void>? cancelling;
   LocalSearchHit hit(int i) => LocalSearchBodyHit(
     snapshot: snapshot,
     chapter: ChapterKey(novelKey: book, chapterId: 'a'),
@@ -95,6 +96,7 @@ class SearchSession implements LocalSearchSession {
   Future<void> cancel() async {
     cancels++;
     cursor = null;
+    await cancelling?.future;
   }
 
   @override
@@ -134,6 +136,66 @@ void main() {
       expect(controller.error, isNull);
     },
   );
+  test(
+    'discarding a paged query releases its cursor but not the book',
+    () async {
+      final repo = SearchRepository();
+      final state = ReaderSearchController(repo, book);
+      addTearDown(state.dispose);
+      state.canReturn.value = true;
+      for (final clear in [true, false]) {
+        await state.submit('x');
+        final session = repo.sessions.single;
+        final cursor = session.cursor;
+        expect(cursor, isNotNull);
+        state.edit('');
+        await state.panelClosed();
+        expect(session.cursor, cursor);
+        expect(state.loadedCount, 64);
+        final cancels = session.cancels;
+        if (clear) {
+          await state.clear();
+        } else {
+          await state.submit('😀' * 129);
+        }
+        expect(session.cancels, cancels + 1);
+        expect(session.cursor, isNull);
+        expect(session.isValid, isTrue);
+        expect(state.error, clear ? isNull : ReaderSearchError.tooLong);
+        expect(state.retainedHits, 0);
+        expect(state.canContinue, isFalse);
+        final searches = session.searches;
+        await state.loadAt(0, resume: true);
+        expect(session.searches, searches);
+        expect(state.canReturn.value, isTrue);
+      }
+    },
+  );
+
+  test(
+    'a delayed clear cannot discard the next search or its cursor',
+    () async {
+      final repo = SearchRepository();
+      final state = ReaderSearchController(repo, book);
+      addTearDown(state.dispose);
+      await state.submit('old');
+      final session = repo.sessions.single;
+      final gate = session.cancelling = Completer<void>();
+      final clearing = state.clear();
+      await Future<void>.delayed(Duration.zero);
+      expect(session.cancels, 1);
+      expect(session.cursor, isNull);
+      final replacement = state.submit('new');
+      gate.complete();
+      await Future.wait([clearing, replacement]);
+      expect(state.submitted, 'new');
+      expect(session.cancels, 1);
+      await state.loadAt(64);
+      expect(state.loadedCount, 128);
+      expect(session.searches, 2);
+    },
+  );
+
   test(
     'bounded cache reaches all occurrences, replays evictions without cursor reuse',
     () async {

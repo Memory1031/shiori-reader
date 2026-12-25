@@ -17,6 +17,7 @@ class ReaderSearchController extends ChangeNotifier {
   final LocalBookSearchRepository repository;
   final NovelKey book;
   static const pageSize = 64, cachedPages = 4;
+  static const _queryLimit = 256;
   final highlight = ValueNotifier<LocalSearchBodyHit?>(null);
   final focusRequest = ValueNotifier(0);
   final _pages = <int, List<LocalSearchHit?>>{};
@@ -43,9 +44,10 @@ class ReaderSearchController extends ChangeNotifier {
   bool get isValid => !_closed && _session?.isValid == true;
   int get retainedHits =>
       _pages.values.fold(0, (n, p) => n + p.whereType<LocalSearchHit>().length);
+  bool get _canScan =>
+      !_closed && submitted.isNotEmpty && submitted.length <= _queryLimit;
   bool get canContinue =>
-      submitted.isNotEmpty &&
-      (totalMatches == null || loadedCount < totalMatches!);
+      _canScan && (totalMatches == null || loadedCount < totalMatches!);
   LocalSearchHit? hitAt(int index) =>
       _pages[index ~/ pageSize]?[index % pageSize];
   void _emit() {
@@ -86,6 +88,9 @@ class ReaderSearchController extends ChangeNotifier {
 
   void _clearResults() {
     _pages.clear();
+    _started = false;
+    _cursor = null;
+    _engineSeen = 0;
     loadedCount = 0;
     totalMatches = null;
     selectedIndex = null;
@@ -96,7 +101,7 @@ class ReaderSearchController extends ChangeNotifier {
     if (value != null) draft = value;
     final query = draft.trim();
     final ticket = ++generation;
-    await _stop();
+    await _stop(discardQuery: true);
     if (_closed || ticket != generation) return;
     _clearResults();
     scrollPosition = 0;
@@ -109,7 +114,7 @@ class ReaderSearchController extends ChangeNotifier {
       _emit();
       return;
     }
-    if (query.length > 256) {
+    if (query.length > _queryLimit) {
       error = ReaderSearchError.tooLong;
       _emit();
       return;
@@ -130,8 +135,7 @@ class ReaderSearchController extends ChangeNotifier {
   /// Absolute logical result index, independent of the four retained pages.
   /// A cache miss replays a fresh query and discards the skipped pages.
   Future<void> loadAt(int index, {bool resume = false}) async {
-    if (_closed ||
-        submitted.isEmpty ||
+    if (!_canScan ||
         navigating ||
         paused && !resume ||
         index < 0 ||
@@ -246,7 +250,7 @@ class ReaderSearchController extends ChangeNotifier {
     }
   }
 
-  Future<void> _stop() async {
+  Future<void> _stop({bool discardQuery = false}) async {
     ++_work;
     _request?.cancel();
     _request = null;
@@ -256,7 +260,9 @@ class ReaderSearchController extends ChangeNotifier {
     final wasLoading = loading;
     loading = false;
     navigating = false;
-    if (wasLoading) {
+    // A completed page can still own a live worker. Keep its continuation
+    // when hiding the panel, but not when replacing or clearing the query.
+    if (wasLoading || (discardQuery && _cursor != null)) {
       _cursor = null;
       _started = false;
       paused = submitted.isNotEmpty;
