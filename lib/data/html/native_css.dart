@@ -126,8 +126,7 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
       : <(String?, int)>[];
   final sheetPaths = stylesheetPaths?.iterator;
   // Utility sheets can define thousands of classes absent from this page.
-  // Only rule out a bare, unescaped class here; compound selectors still
-  // go through the normal bounded cascade and selector engine.
+  // Only bare, unescaped classes are filtered before the rule limit.
   final classes = {
     for (final e in doc.querySelectorAll('[class]')) ...e.classes,
   };
@@ -448,15 +447,23 @@ Map<dom.Element, Map<String, String>> epubTextStyles(
     }
   }
 
+  // A literal tag.class still counts toward the limit. If the class is
+  // absent, skip only the DOM lookup and keep the normal unmatched trace.
+  final tagClass = RegExp(
+    r'^[a-zA-Z][a-zA-Z0-9-]*\.([a-zA-Z_][a-zA-Z0-9_-]*)$',
+  );
   for (final i in order) {
     try {
       final selector = rules[i].$1;
+      final className = tagClass.firstMatch(selector)?.group(1);
       // html 0.15 counts raw nodes for nth-child. Resolve the two terminal
       // cell positions against element siblings, independent of source whitespace.
       final nth = RegExp(r':nth-child\(\s*([12])\s*\)$').firstMatch(selector);
-      final selected = doc.querySelectorAll(
-        nth == null ? selector : selector.substring(0, nth.start),
-      );
+      final selected = className != null && !classes.contains(className)
+          ? const <dom.Element>[]
+          : doc.querySelectorAll(
+              nth == null ? selector : selector.substring(0, nth.start),
+            );
       if (selected.isEmpty) {
         trace?.record(
           'css.selector',

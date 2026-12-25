@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:html/dom.dart' as dom;
+import 'package:shiori/data/html/native_css.dart';
 import 'package:shiori/data/local/epub/epub_parser.dart';
+import 'package:shiori/data/local/epub/epub_zip.dart';
 import 'package:shiori/domain/models/models.dart';
 
 import '../../test/data/local/support/epub_fixtures.dart';
@@ -188,6 +191,31 @@ Uint8List cssBook(String name) {
 
 ParsedEpub parseBook(Uint8List bytes) =>
     EpubParser(bytes, _book, 'demo.epub').parse(retainPresentationInputs: true);
+
+class _CountingDocument extends dom.Document {
+  int queries = 0;
+
+  @override
+  List<dom.Element> querySelectorAll(String selector) {
+    queries++;
+    return super.querySelectorAll(selector);
+  }
+}
+
+/// Replay only the native style pass outside the timed parse. Count all
+/// document queries, including class discovery, inline styles and images.
+int cssDocumentQueries(Uint8List bytes) {
+  final zip = EpubZip(bytes);
+  final sheet = utf8.decode(zip.read('OPS/s.css'));
+  var queries = 0;
+  for (var i = 0; i < chapterCount; i++) {
+    final page = dom.Document.html(utf8.decode(zip.read('OPS/c$i.xhtml')));
+    final doc = _CountingDocument()..append(page.documentElement!);
+    epubTextStyles(doc, [sheet]);
+    queries += doc.queries;
+  }
+  return queries;
+}
 
 void checkCss(String name, ParsedEpub result) {
   final chapters = result.content.chapters;

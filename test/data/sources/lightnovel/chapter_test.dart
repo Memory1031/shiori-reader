@@ -374,6 +374,22 @@ void main() {
       );
     },
   );
+  test('EPUB and online chapters preserve the mixed-selector cascade', () async {
+    const body =
+        '<style>'
+        '@media screen{p.absent,p.used{font-weight:bold!important;color:blue}}'
+        'p.used{font-weight:normal;color:red}'
+        '@media print{p.used{font-style:italic!important;color:green}}'
+        '</style><p class="other used">正文</p>';
+    data['body_snapshot']['body_html'] = body;
+    for (final chapter in [localChapter(body), await load()]) {
+      final style = chapter.blocks.single.inlineStyles.single;
+      expect(style.bold, isTrue);
+      expect(style.italic, isNot(isTrue));
+      expect(style.color, 0xffff0000);
+    }
+  });
+
   test('EPUB and online adapters agree on common prose semantics', () async {
     const body =
         '<h2>Heading</h2><p>A <span>B</span><br/>C</p><pre>  D\n E  </pre><p>tail</p>';

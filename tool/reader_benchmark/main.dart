@@ -187,6 +187,9 @@ void capture(Directory out) {
       },
     },
     'timings': {'chunks': indexTimes, 'css': parseTimes},
+    'cssDocumentQueries': books.map(
+      (name, bytes) => MapEntry(name, cssDocumentQueries(bytes)),
+    ),
   };
   File(
     '${out.path}/report.json',
@@ -254,6 +257,16 @@ void compare(Directory base, Directory candidate) {
     stdout.writeln(
       '${e.key}: ${e.value.toStringAsFixed(2)} -> ${after[e.key]!.toStringAsFixed(2)} ms',
     );
+  }
+  if ((a['cssDocumentQueries'], b['cssDocumentQueries']) case (
+    final Json beforeCounts,
+    final Json afterCounts,
+  )) {
+    for (final e in beforeCounts.entries) {
+      stdout.writeln(
+        'CSS DOM queries ${e.key}: ${e.value} -> ${afterCounts[e.key]}',
+      );
+    }
   }
   for (final e in (first['work'] as Json).entries) {
     stdout.writeln('${e.key}: ${e.value} -> ${second['work'][e.key]}');
