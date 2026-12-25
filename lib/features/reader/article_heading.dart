@@ -1,4 +1,11 @@
 bool isArticleHeading(String text) {
+  // A code point occupies one or two UTF-16 units. Only count runes when
+  // the string length alone cannot settle the limit.
+  const limit = 100;
+  if (text.length > 2 * limit ||
+      (text.length > limit && text.runes.length > limit)) {
+    return false;
+  }
   final numbered = RegExp(
     r'^第[0-9０-９一二三四五六七八九十百千零〇两兩]+[话話章节節幕](?:[\s　:：、.．—－-].*)?$',
   );
@@ -6,7 +13,6 @@ bool isArticleHeading(String text) {
     r'^(?:序章|序幕|后记|後記|尾声|尾聲|终章|終章|幕间|幕間|プロローグ|エピローグ)(?:[\s　:：、.．—－-].*)?$',
   );
   bool recognise(String text) {
-    if (text.runes.length > 100) return false;
     final lines = text
         .split('\n')
         .map((line) => line.trim())

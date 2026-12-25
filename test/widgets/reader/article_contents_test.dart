@@ -244,6 +244,28 @@ void main() {
       expect(entries.first.position.blockKey, content.blocks.first.blockKey);
     },
   );
+  test('heading limits count code points in both contents and layout', () {
+    for (final glyph in ['文', '𠀀', '😀']) {
+      final title = '第一章 ${glyph * 96}';
+      final atLimit = ParagraphBlock(text: title);
+      final overLimit = ParagraphBlock(text: '$title$glyph');
+      final content = ChapterContent(
+        key: sections.key,
+        title: 'Heading length',
+        blocks: [
+          atLimit,
+          overLimit,
+          ParagraphBlock(text: '【第二章】 ${glyph * 100000}'),
+        ],
+      );
+      final entry = articleContents(content).single;
+      expect(entry.title, title);
+      expect(entry.position.blockKey, atLimit.blockKey);
+      expect(readerBlockAlign(atLimit), TextAlign.center);
+      expect(readerBlockAlign(overLimit), TextAlign.start);
+      expect(readerBlockAlign(content.blocks.last), TextAlign.start);
+    }
+  });
   test('article headings retain opaque block positions and reject prose', () {
     final content = ChapterContent(
       key: fixtureChapterKey(FixtureScenario.shortChapter),
