@@ -13,6 +13,29 @@ List<ParagraphBlock> paragraphs(String body) {
 }
 
 void main() {
+  test(
+    'consumed subtrees do not leak visibility, whitespace or link ranges',
+    () {
+      final files = epubFiles();
+      files['OPS/text/a.xhtml'] = utf8.encode('''
+<html><body>
+<div style="visibility:hidden">hidden<p style="visibility:visible"><a href="#end"><ruby>星<rt>ほし</rt></ruby><br/>海</a>尾</p>hidden</div>
+<p>前<audio style="white-space:pre">ignored<b>fallback</b></audio>中   文<span hidden>hidden</span>后</p>
+<p style="break-before:page" id="end">终</p>
+</body></html>''');
+      final content = parse(files).content;
+      final chapter = content.chapters.first;
+      final blocks = chapter.blocks.cast<ParagraphBlock>();
+      expect(blocks.map((b) => b.text), ['星\n海尾', '前中 文后', '终']);
+      expect(blocks.first.inlineRuby.single.annotation, 'ほし');
+      expect(chapter.pageBreakBefore, [2]);
+      final link = content.links.single;
+      expect(link.sourceOffset, 0);
+      expect(link.sourceLength, 3);
+      expect(link.targetBlockKey, blocks.last.blockKey);
+    },
+  );
+
   test('invalid declarations do not override valid whitespace styles', () {
     expect(
       paragraphs(

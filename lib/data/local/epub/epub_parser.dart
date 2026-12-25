@@ -36,6 +36,9 @@ import 'epub_front_matter.dart';
 
 part 'epub_parse_state.dart';
 part 'epub_paragraph_builder.dart';
+part 'epub_dom_walker.dart';
+part 'epub_dom_media.dart';
+part 'epub_dom_tables.dart';
 
 final class ParsedEpub {
   ParsedEpub(this.content, this.media, this.diagnostics);
@@ -1047,6 +1050,22 @@ class EpubParser {
     }
   }
 
+  _ResolvedImage? _resolveDocumentImage(String path, dom.Element node) {
+    for (final href in epubImageCandidates(node).take(128)) {
+      final ref = epubReference(path, href);
+      if (ref == null) continue;
+      final media = image(ref.$1);
+      if (media != null) {
+        return (
+          media: media,
+          size: imageSizes[media],
+          displaySize: imageDisplaySizes[media],
+        );
+      }
+    }
+    return null;
+  }
+
   void _chapter(String path) {
     final doc = _html(path);
     var noteNumber = 0;
@@ -1102,24 +1121,8 @@ class EpubParser {
       );
     }
 
-    final tableRows = epubTableRows(doc, styles, richStyles);
-    final contentsRows = epubContentsRows(
-      doc,
-      styles,
-      tableRows.values.fold(
-        0,
-        (n, row) => row.layout.group >= n ? row.layout.group + 1 : n,
-      ),
-    );
-    tableRows.addAll(contentsRows);
-    final contentsCells = {
-      for (final row in contentsRows.values) ...[row.left, row.right],
-    };
-    final decorationTables = epubDecorationTables(doc, styles, richStyles);
-    final pendingTableLayouts = <int, TableRowLayout>{};
     final native = NativeProseLayout(doc, styles, richStyles);
-    final emittedBlankBorders = <dom.Element>{};
-    dom.Element? paragraphOwner;
+    final tables = _DocumentTables(native);
     final svgHotspots = <EpubSvgHotspot>[];
     final anchorNodes =
         doc.body?.querySelectorAll('a[href]') ?? <dom.Element>[];
@@ -1127,45 +1130,9 @@ class EpubParser {
     final anchorIds = {
       for (var i = 0; i < anchorNodes.length; i++) anchorNodes[i]: i,
     };
-    bool excluded(dom.Element node) =>
-        epubFootnote(node) ||
-        {
-          'script',
-          'style',
-          'noscript',
-          'iframe',
-          'object',
-          'embed',
-          'head',
-          'video',
-          'canvas',
-        }.contains(node.localName) ||
-        node.attributes.containsKey('hidden') ||
-        styles[node]?['display'] == 'none';
-    bool visibility(dom.Element node, bool inherited) =>
-        switch (styles[node]?['visibility']) {
-          'visible' || 'initial' => true,
-          'hidden' || 'collapse' => false,
-          _ => inherited,
-        };
-    // Match native traversal, including restored visibility and consumed audio
-    // subtrees. WebView deliberately has no independent playback lifecycle.
-    bool hasNativeAudio(dom.Element? node, [bool visible = true]) {
-      if (node == null || excluded(node)) return false;
-      visible = visibility(node, visible);
-      if (node.localName == 'audio') {
-        return visible && node.attributes.containsKey('controls');
-      }
-      if (!visible &&
-          {'img', 'image', 'hr', 'br', 'rp'}.contains(node.localName)) {
-        return false;
-      }
-      return node.children.any((child) => hasNativeAudio(child, visible));
-    }
-
     final presentation =
         (includePresentations || _renderingForImport) &&
-            !hasNativeAudio(doc.body ?? doc.documentElement)
+            !native.hasNativeAudio(doc.body ?? doc.documentElement)
         ? _renderPresentation(doc, path, svgHotspots, anchorIds)
         : null;
     if (presentation != null) {
@@ -1204,600 +1171,112 @@ class EpubParser {
         }
       },
     );
-    final paragraph = builder.paragraph;
-    final buffer = paragraph.text;
-    var whitespace = ProseWhiteSpace.normal;
-    var visible = true;
-    void flush({int? heading}) {
-      final result = builder.take(
-        paragraphOwner,
-        visible: visible,
-        heading: heading,
-        row: tableRows[paragraphOwner],
-        inDecorationCell:
-            decorationTables[native.boxOwner]?.content == paragraphOwner,
-      );
-      if (result == null) return;
-      final block = result.block;
-      if (result.table case final table?) {
-        pendingTableLayouts[blocks.length] = table;
+    // A note replaces its anchor with a marker. A normal link leaves the
+    // children for the walker and records their ranges during paragraph flush.
+    bool consumeLink(dom.Element node) {
+      if (!node.attributes.containsKey('href') ||
+          presentation != null &&
+              node.namespaceUri == 'http://www.w3.org/2000/svg') {
+        return false;
       }
-      blocks.add(block);
-      if (block.text.isEmpty) {
-        if (block.layout != null) emittedBlankBorders.add(paragraphOwner!);
-        if (blocks.length > 100000) invalidZip();
-        return;
+      if (++linkCount > 10000) zipLimit();
+      (String, String?)? ref;
+      LocalLinkUnavailable? unavailable;
+      try {
+        ref = epubReference(path, node.attributes['href']!);
+        if (ref == null) unavailable = LocalLinkUnavailable.external;
+      } on FormatException {
+        unavailable = LocalLinkUnavailable.unsupported;
       }
-      trace?.record(
-        'block.output',
-        path,
-        location: epubTraceLocation(paragraphOwner),
-        reason: 'emitted',
-        data: {
-          'blockKey': block.blockKey,
-          'fontSize': block.hasAuthoredFontSize,
-          'styles': block.inlineStyles.length,
-          'styleScales': block.inlineStyles
-              .map((s) => s.fontScale)
-              .take(8)
-              .toList(),
-          'box': block.box != null,
-          'layout': block.layout != null,
-          'linkDecoration':
-              block is ParagraphBlock && block.linkDecoration != null,
-          'table': result.table != null,
-          'hanging': block is ParagraphBlock && block.hangingIndentEm != null,
-          'label': block is ParagraphBlock && block.trailingLabelStart != null,
-          'ruby': block.inlineRuby.length,
-          'inlineImages': block.inlineImages.length,
-        },
-      );
-      if (blocks.length > 100000) zipLimit();
-    }
-
-    const containers = NativeProseLayout.containers,
-        paragraphs = NativeProseLayout.paragraphs;
-    late void Function(dom.Node) walk;
-    void visit(dom.Node node) {
-      if (node is dom.Text) {
-        paragraph.activeStyle =
-            richStyles[node.parent] ?? const EpubRichStyle();
-        if (visible) buffer.text(node.text, whitespace);
-        return;
-      }
-      if (node is! dom.Element) return;
-      paragraph.activeStyle = richStyles[node] ?? const EpubRichStyle();
-      final tag = node.localName ?? '';
-      if (excluded(node)) return;
-      final heading = proseHeadingLevel(tag);
-      final boundary =
-          tag == 'hr' ||
-          containers.contains(tag) ||
-          paragraphs.contains(tag) && !contentsCells.contains(node) ||
-          contentsRows.containsKey(node) ||
-          heading != null;
-      if (boundary) flush();
-      final previousWhitespace = whitespace;
-      final previousVisible = visible;
-      whitespace = proseWhiteSpace(
-        styles[node]?['white-space'],
-        tag == 'pre' ? ProseWhiteSpace.pre : whitespace,
-      );
-      visible = visibility(node, visible);
-      if (!visible &&
-          {'img', 'image', 'hr', 'br', 'rp', 'audio'}.contains(tag)) {
-        whitespace = previousWhitespace;
-        visible = previousVisible;
-        return;
-      }
-      final previousOwner = paragraphOwner;
-      final previousLink = paragraph.activeLink;
-      if (tag == 'audio') {
-        if (node.attributes.containsKey('controls')) {
-          flush();
-          final (media, format, unavailable) = audio(path, node);
-          if (node.id.isNotEmpty) {
-            anchors.putIfAbsent(node.id, () => (blocks.length, 0));
-          }
-          final label =
-              node.attributes['aria-label'] ?? node.attributes['title'];
-          String? audioAlignment;
-          for (
-            dom.Element? owner = node;
-            owner != null && audioAlignment == null;
-            owner = owner.parent
-          ) {
-            audioAlignment = styles[owner]?['text-align'];
-          }
-          blocks.add(
-            AudioBlock(
-              media: media,
-              format: format,
-              unavailable: unavailable,
-              alignment: switch (audioAlignment) {
-                'right' || 'end' => ParagraphAlignment.end,
-                'center' => ParagraphAlignment.center,
-                _ => ParagraphAlignment.start,
-              },
-              label: label == null
-                  ? null
-                  : String.fromCharCodes(label.runes.take(200)),
-              box: native.box,
-              layout: epubBlockBox(
-                // Native controls occupy a reader line. An author's small
-                // inline audio width must not shrink its alignment/tap target.
-                {
-                  for (final e
-                      in (styles[node] ?? const <String, String>{}).entries)
-                    if (e.key != 'width' && e.key != 'max-width')
-                      e.key: e.value,
-                },
-                0,
-                richStyles[node] ?? const EpubRichStyle(),
-                allowEdges: true,
-                edgesOnly: true,
-              ),
-            ),
-          );
-          trace?.record(
-            'audio.output',
-            path,
-            location: epubTraceLocation(node),
-            reason: unavailable?.name ?? 'native',
-            data: {if (media != null) 'hash': media.mediaId.split('/').last},
-          );
-        }
-        whitespace = previousWhitespace;
-        visible = previousVisible;
-        return;
-      }
-      if (paragraphs.contains(tag) && !contentsCells.contains(node) ||
-          contentsRows.containsKey(node) ||
-          containers.contains(tag) ||
-          heading != null) {
-        paragraphOwner = node;
-      }
-      final id = node.id.isNotEmpty ? node.id : node.attributes['name'];
-      if (id != null && id.isNotEmpty && visible && !anchors.containsKey(id)) {
-        paragraph.pendingAnchors.putIfAbsent(id, () => buffer.length);
-      }
-      if (tag == 'a' &&
-          visible &&
-          node.attributes.containsKey('href') &&
-          !(presentation != null &&
-              node.namespaceUri == 'http://www.w3.org/2000/svg')) {
-        if (++linkCount > 10000) zipLimit();
-        (String, String?)? ref;
-        LocalLinkUnavailable? unavailable;
-        try {
-          ref = epubReference(path, node.attributes['href']!);
-          if (ref == null) unavailable = LocalLinkUnavailable.external;
-        } on FormatException {
-          unavailable = LocalLinkUnavailable.unsupported;
-        }
-        if (epubNoteref(node)) {
-          String? noteText;
-          if (ref != null) {
-            Map<String, dom.Element>? target;
-            if (ref.$1 == path) {
-              target = noteTargets;
-            } else if (items.values.any(
-                  (item) =>
-                      item.path == ref!.$1 &&
-                      {
-                        'application/xhtml+xml',
-                        'text/html',
-                      }.contains(item.type),
-                ) &&
-                zip.entries.containsKey(ref.$1)) {
-              if (!_noteDocuments.containsKey(ref.$1)) {
-                if (_noteDocuments.length >= 64) zipLimit();
-                try {
-                  _noteDocuments[ref.$1] = epubNoteTargets(_html(ref.$1));
-                } on LocalParseException catch (error) {
-                  if (error.problem != LocalParseProblem.invalid) rethrow;
-                  _noteDocuments[ref.$1] = null;
-                }
+      if (epubNoteref(node)) {
+        String? noteText;
+        if (ref != null) {
+          Map<String, dom.Element>? target;
+          if (ref.$1 == path) {
+            target = noteTargets;
+          } else if (items.values.any(
+                (item) =>
+                    item.path == ref!.$1 &&
+                    {'application/xhtml+xml', 'text/html'}.contains(item.type),
+              ) &&
+              zip.entries.containsKey(ref.$1)) {
+            if (!_noteDocuments.containsKey(ref.$1)) {
+              if (_noteDocuments.length >= 64) zipLimit();
+              try {
+                _noteDocuments[ref.$1] = epubNoteTargets(_html(ref.$1));
+              } on LocalParseException catch (error) {
+                if (error.problem != LocalParseProblem.invalid) rethrow;
+                _noteDocuments[ref.$1] = null;
               }
-              target = _noteDocuments[ref.$1];
             }
-            final element = ref.$2 == null ? null : target?[ref.$2];
-            if (target == null) {
-              unavailable = LocalLinkUnavailable.missingDocument;
-            } else if (element == null) {
-              unavailable = LocalLinkUnavailable.missingAnchor;
-            } else if (!epubFootnote(element)) {
+            target = _noteDocuments[ref.$1];
+          }
+          final element = ref.$2 == null ? null : target?[ref.$2];
+          if (target == null) {
+            unavailable = LocalLinkUnavailable.missingDocument;
+          } else if (element == null) {
+            unavailable = LocalLinkUnavailable.missingAnchor;
+          } else if (!epubFootnote(element)) {
+            unavailable = LocalLinkUnavailable.unsupported;
+          } else {
+            noteText = epubFootnoteText(element);
+            if (noteText == null) {
               unavailable = LocalLinkUnavailable.unsupported;
-            } else {
-              noteText = epubFootnoteText(element);
-              if (noteText == null) {
-                unavailable = LocalLinkUnavailable.unsupported;
-              }
-            }
-          }
-          String marker;
-          do {
-            if (++noteNumber > 10000) zipLimit();
-            marker = epubFootnoteMarker(noteNumber);
-          } while (authoredMarkers.contains(marker));
-          _noteChars += noteText?.length ?? 0;
-          if (_noteChars > 1024 * 1024) zipLimit();
-          pending.notes.add((
-            blockIndex: blocks.length,
-            marker: marker,
-            text: noteText,
-            unavailable: unavailable,
-          ));
-          buffer.write(marker);
-          whitespace = previousWhitespace;
-          visible = previousVisible;
-          paragraphOwner = previousOwner;
-          return;
-        }
-        final label = node.text.trim();
-        paragraph.activeLink = pending.links.length;
-        pending.links.add(
-          _PendingLink(
-            blockIndex: blocks.length,
-            label: label.isEmpty
-                ? '↗'
-                : String.fromCharCodes(label.runes.take(200)),
-            path: ref?.$1,
-            fragment: ref?.$2,
-            unavailable: unavailable,
-            presentationId: anchorIds[node],
-          ),
-        );
-        if (ref != null) requestedPaths.add(ref.$1);
-      }
-      if (tag == 'img' || tag == 'image') {
-        whitespace = previousWhitespace;
-        visible = previousVisible;
-        MediaRef? img;
-        for (final href in epubImageCandidates(node).take(128)) {
-          final ref = epubReference(path, href);
-          if (ref != null) img = image(ref.$1);
-          if (img != null) break;
-        }
-        if (img != null &&
-            tag == 'img' &&
-            paragraphOwner != null &&
-            !{
-              'block',
-              'none',
-              'flex',
-              'grid',
-            }.contains(styles[node]?['display'])) {
-          double? em(String? value) {
-            if (value == null || !RegExp(r'^\d*\.?\d+em$').hasMatch(value)) {
-              return null;
-            }
-            return double.tryParse(value.substring(0, value.length - 2));
-          }
-
-          final size = imageSizes[img];
-          final authoredHeight = em(styles[node]?['height']);
-          final authoredWidth = em(styles[node]?['width']);
-          bool inlineAxis(String? value, double? length) =>
-              value == null || value == 'auto' || length != null;
-          if (size != null &&
-              inlineAxis(styles[node]?['height'], authoredHeight) &&
-              inlineAxis(styles[node]?['width'], authoredWidth) &&
-              (authoredHeight != null || authoredWidth != null)) {
-            final h =
-                authoredHeight ?? authoredWidth! * size.height / size.width;
-            final w = authoredWidth ?? h * size.width / size.height;
-            if (h > 0 && h <= 4 && w > 0 && w <= 8) {
-              buffer.write('\uFFFC');
-              paragraph.inlineImages.add(
-                InlineImage(
-                  offset: buffer.rawText.runes.length - 1,
-                  media: img,
-                  widthEm: w,
-                  heightEm: h,
-                  maxWidth: epubLayoutLength(styles[node]?['max-width']),
-                  // Inline percentage heights have no definite containing height.
-                  maxHeight: epubLayoutLength(
-                    styles[node]?['max-height'],
-                    percentage: false,
-                  ),
-                  stretch: authoredHeight != null && authoredWidth != null,
-                  alt: node.attributes['alt'],
-                ),
-              );
-              trace?.record(
-                'image.output',
-                path,
-                location: epubTraceLocation(node),
-                reason: 'inline',
-                data: {'hash': img.mediaId.split('/').last},
-              );
-              return;
             }
           }
         }
-        flush();
-        native.imageBoundary(node, 'break-before', blocks.length);
-        if (id != null && id.isNotEmpty) anchors[id] = (blocks.length, 0);
-        if (img != null) {
-          final size = imageSizes[img];
-          final geometry = native.imageGeometry(
-            node,
-            fallbackAlignment: () => epubSvgImageAlignment(
-              node,
-              styles,
-              imageDisplaySizes[img],
-              stylesSafe: svgAlignmentStylesSafe,
-            ),
-          );
-          blocks.add(
-            ImageBlock(
-              sizing: geometry.sizing,
-              box: native.box,
-              layout: geometry.layout,
-              media: img,
-              alt: node.attributes['alt'],
-              width: size?.width,
-              height: size?.height,
-            ),
-          );
-          trace?.record(
-            'image.output',
-            path,
-            location: epubTraceLocation(node),
-            reason: 'block',
-            data: {'hash': img.mediaId.split('/').last},
-          );
-        } else {
-          trace?.record(
-            'image.output',
-            path,
-            location: epubTraceLocation(node),
-            reason: 'no_usable_candidate',
-          );
-          _diagnostics.add(EpubDiagnosticCode.noUsableImage);
-          // Visible per-image gap; remaining text and images still import.
-          final alt = node.attributes['alt']?.trim();
-          blocks.add(
-            ParagraphBlock(text: alt?.isNotEmpty == true ? '[$alt]' : '[▧]'),
-          );
-        }
-        native.imageBoundary(node, 'break-after', blocks.length);
-        return;
-      }
-      if (tag == 'hr') {
-        whitespace = previousWhitespace;
-        visible = previousVisible;
-        flush();
-        blocks.add(
-          DividerBlock(box: native.box, layout: native.dividerLayout(node)),
-        );
-        return;
-      }
-      if (tag == 'br') {
-        paragraph.explicitGapEm +=
-            (richStyles[node] ?? const EpubRichStyle()).scale;
-        whitespace = previousWhitespace;
-        visible = previousVisible;
-        buffer.write('\n');
-        return;
-      }
-      if (tag == 'ruby') {
-        final pairs = whitespace == ProseWhiteSpace.normal
-            ? proseRuby(
-                node,
-                annotationText: (rt) => native.rubyAnnotation(rt, visible),
-              )
-            : null;
-        if (pairs != null) {
-          for (final pair in pairs) {
-            final start = buffer.length;
-            for (final child in pair.base) {
-              walk(child);
-            }
-            paragraph.rubyRanges.add(start, buffer.length, pair.annotation);
-          }
-          paragraph.activeLink = previousLink;
-          paragraphOwner = previousOwner;
-          whitespace = previousWhitespace;
-          visible = previousVisible;
-          return;
-        }
-      }
-      if (tag == 'rp') {
-        whitespace = previousWhitespace;
-        visible = previousVisible;
-        return;
-      }
-      if (tag == 'rt') {
-        whitespace = previousWhitespace;
-        visible = previousVisible;
-        final annotation = native.rubyAnnotation(node, previousVisible);
-        if (annotation != null && annotation.isNotEmpty) {
-          buffer.write('（$annotation）');
-        }
-        return;
-      }
-      final stackStyle =
-          !boundary &&
-              paragraph.activeLink == null &&
-              paragraph.stackSpans.length < 64
-          ? epubInlineStack(node, styles, richStyles, previousVisible)
-          : null;
-      final stackStart = buffer.length;
-      for (final child in node.nodes) {
-        walk(child);
-      }
-      if (stackStyle != null) {
-        paragraph.stackSpans.add((
-          start: stackStart,
-          end: buffer.length,
-          style: stackStyle,
+        String marker;
+        do {
+          if (++noteNumber > 10000) zipLimit();
+          marker = epubFootnoteMarker(noteNumber);
+        } while (authoredMarkers.contains(marker));
+        _noteChars += noteText?.length ?? 0;
+        if (_noteChars > 1024 * 1024) zipLimit();
+        pending.notes.add((
+          blockIndex: blocks.length,
+          marker: marker,
+          text: noteText,
+          unavailable: unavailable,
         ));
+        builder.paragraph.text.write(marker);
+        return true;
       }
-      if (boundary) flush(heading: heading);
-      paragraph.activeLink = previousLink;
-      paragraphOwner = previousOwner;
-      whitespace = previousWhitespace;
-      visible = previousVisible;
-    }
+      final label = node.text.trim();
+      builder.paragraph.activeLink = pending.links.length;
+      pending.links.add(
+        _PendingLink(
+          blockIndex: blocks.length,
+          label: label.isEmpty
+              ? '↗'
+              : String.fromCharCodes(label.runes.take(200)),
+          path: ref?.$1,
+          fragment: ref?.$2,
+          unavailable: unavailable,
+          presentationId: anchorIds[node],
+        ),
+      );
+      if (ref != null) requestedPaths.add(ref.$1);
 
-    bool singleImageContainer(dom.Element owner) {
-      if (owner.text.trim().isNotEmpty ||
-          excluded(owner) ||
-          !visibility(owner, visible)) {
-        return false;
-      }
-      final ordinary =
-          owner.querySelectorAll('img,picture').length -
-          owner.querySelectorAll('picture img').length;
-      final svgs = owner.querySelectorAll('svg');
-      if (svgs.isEmpty) return ordinary == 1;
-      if (ordinary != 0 || svgs.length != 1) return false;
-      final svg = svgs.single;
-      if (svg.children.length != 1 ||
-          svg.children.single.localName != 'image') {
-        return false;
-      }
-      final raster = svg.children.single;
-      if (excluded(svg) ||
-          excluded(raster) ||
-          !visibility(raster, visibility(svg, true))) {
-        return false;
-      }
-      for (final href in epubImageCandidates(raster).take(128)) {
-        final reference = epubReference(path, href);
-        if (reference == null) continue;
-        final media = image(reference.$1);
-        if (media == null) continue;
-        return epubSvgImageAlignment(
-              raster,
-              styles,
-              imageDisplaySizes[media],
-              stylesSafe: svgAlignmentStylesSafe,
-            ) !=
-            null;
-      }
       return false;
     }
 
-    walk = (node) {
-      final scope = node is dom.Element
-          ? native.enter(
-              node,
-              flush: flush,
-              count: () => blocks.length,
-              eligible: !excluded(node) && visibility(node, visible),
-              breakBlock:
-                  containers.contains(node.localName) ||
-                  paragraphs.contains(node.localName) &&
-                      !contentsCells.contains(node) ||
-                  contentsRows.containsKey(node),
-              boxBlock:
-                  containers.contains(node.localName) ||
-                  paragraphs.contains(node.localName) ||
-                  decorationTables.containsKey(node),
-              allowEdges: () => singleImageContainer(node),
-              cssOverride: decorationTables[node]?.css,
-              columns: decorationTables[node]?.columns,
-              background: () => background(node),
-              onBox: (box) => trace?.record(
-                'box.output',
-                path,
-                location: epubTraceLocation(node),
-                reason: 'emitted',
-                data: {'radius': box.radius != null},
-              ),
-            )
-          : null;
-      final previousFloat = paragraph.activeFloat;
-      if (node is dom.Element &&
-          !{null, 'none', 'initial'}.contains(styles[node]?['float'])) {
-        paragraph.activeFloat = node;
-      }
-      final previousCell = paragraph.activeCell;
-      if (node is dom.Element) {
-        if (contentsRows[node.parent]?.right == node &&
-            contentsCells.contains(node)) {
-          buffer.write(' ');
-        }
-        if (node.localName == 'td' || contentsCells.contains(node)) {
-          paragraph.activeCell = node;
-        }
-      }
-      visit(node);
-      if (scope != null) native.finishBreak(scope, flush, () => blocks.length);
-      if (trace != null &&
-          node is dom.Element &&
-          native.box != null &&
-          node != native.boxOwner &&
-          (containers.contains(node.localName) ||
-              paragraphs.contains(node.localName))) {
-        if (epubBlockBox(
-              styles[node] ?? const {},
-              0,
-              richStyles[node] ?? const EpubRichStyle(),
-            ) !=
-            null) {
-          trace?.record(
-            'box.output',
-            path,
-            location: epubTraceLocation(node),
-            reason: emittedBlankBorders.contains(node)
-                ? 'emitted'
-                : 'nested_not_emitted',
-            data: {'radius': false},
-          );
-        }
-      }
-      paragraph.activeCell = previousCell;
-      paragraph.activeFloat = previousFloat;
-      if (scope != null) native.restore(scope);
-    };
-    walk(doc.body!);
-    flush();
-    // Source normalization may reveal unsupported empty/range combinations.
-    // Publish geometry atomically per group, only after every row validates.
-    final expectedRows = <int, int>{};
-    for (final row in tableRows.values) {
-      expectedRows.update(row.layout.group, (n) => n + 1, ifAbsent: () => 1);
-    }
-    final groupedLayouts = <int, Map<int, TableRowLayout>>{};
-    for (final entry in pendingTableLayouts.entries) {
-      (groupedLayouts[entry.value.group] ??= {})[entry.key] = entry.value;
-    }
-    for (final group in groupedLayouts.entries) {
-      final entries = group.value.entries;
-      if (entries.length != expectedRows[group.key]) continue;
-      final converted = <int, ParagraphBlock>{};
-      try {
-        for (final entry in entries) {
-          final b = blocks[entry.key] as ParagraphBlock;
-          converted[entry.key] = ParagraphBlock(
-            hasAuthoredFontSize: b.hasAuthoredFontSize,
-            text: b.text,
-            alignment: b.alignment,
-            leadingIndent: b.leadingIndent,
-            inlineStyles: b.inlineStyles,
-            inlineImages: b.inlineImages,
-            inlineRuby: b.inlineRuby,
-            inlineStacks: b.inlineStacks,
-            authoredGapEm: b.authoredGapEm,
-            hangingIndentEm: b.hangingIndentEm,
-            trailingLabelStart: b.trailingLabelStart,
-            box: b.box,
-            layout: b.layout,
-            tableRow: entry.value,
-            linkDecoration: b.linkDecoration,
-          );
-        }
-      } on ArgumentError {
-        continue;
-      }
-      for (final entry in converted.entries) {
-        blocks[entry.key] = entry.value;
-      }
-    }
+    final mediaNodes = _DocumentMedia(
+      native: native,
+      resolveImage: (node) => _resolveDocumentImage(path, node),
+      resolveAudio: (node) => audio(path, node),
+      svgAlignmentStylesSafe: svgAlignmentStylesSafe,
+    );
+    _EpubDomWalker(
+      path: path,
+      builder: builder,
+      tables: tables,
+      media: mediaNodes,
+      blocks: blocks,
+      anchors: anchors,
+      consumeLink: consumeLink,
+      diagnostics: _diagnostics,
+      trace: trace,
+    ).run(doc.body!);
     if (!blocks.any(
       (b) =>
           b is ImageBlock ||
@@ -1900,7 +1379,7 @@ class EpubParser {
     if (_retainPresentationInputs &&
         !_renderingForImport &&
         doc.body!.text.length <= 2000 &&
-        !hasNativeAudio(doc.body)) {
+        !native.hasNativeAudio(doc.body)) {
       _presentationInputs[path] = doc;
     }
     _appendSvgHotspots(path, svgHotspots);
