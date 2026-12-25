@@ -446,6 +446,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
   final _imageKeys = <String, GlobalKey>{};
   PageLayout? _layout;
   PageBoundaries? _boundaries;
+  ({Object geometry, List<double> images, ForwardPagePrefix prefix})? _spare;
   List<double>? _imageGeometry;
   bool _positionReset = false;
   bool _seeking = false;
@@ -481,6 +482,31 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
 
   void _fontsChanged() {
     if (mounted) setState(() => _fontGeneration++);
+  }
+
+  // Read the incoming match before replacing the single spare. A transient
+  // layout during a slider drag must not evict the last settled layout.
+  ForwardPagePrefix? _swapPrefix(Object geometry, List<double> images) {
+    final old = _signature;
+    if (old == null ||
+        old.fonts != _fontGeneration ||
+        !identical(old.content, widget.content) ||
+        !widget.inputEnabled) {
+      _spare = null;
+      return null;
+    }
+    final spare = _spare;
+    if (!_restoring) {
+      final prefix = _boundaries!.snapshotPrefix();
+      _spare = prefix == null
+          ? null
+          : (geometry: old.geometry, images: _imageGeometry!, prefix: prefix);
+    }
+    return spare != null &&
+            spare.geometry == geometry &&
+            listEquals(spare.images, images)
+        ? spare.prefix
+        : null;
   }
 
   ChapterEndSnapshot? _snapshotEnd() {
@@ -1005,6 +1031,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       if (changed && _userScrolling) _deferredLayout = true;
       if ((changed && !_userScrolling) || _positionReset) {
         final enteringEnd = _layout == null && _anchorAtEnd;
+        final prefix = changed ? _swapPrefix(geometry, imageGeometry) : null;
         // A seek may remove the recognizer before it receives end/cancel.
         // Retire its handle now; notify the host outside layout so cancellation
         // can safely rebuild ancestors. Repeated retirement is a no-op.
@@ -1045,7 +1072,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
             imageHeights: widget.imageHeights,
             imageExtent: widget.imageExtent,
           );
-          _boundaries = PageBoundaries(_layout!);
+          _boundaries = PageBoundaries(_layout!, prefix: prefix);
           _imageGeometry = imageGeometry;
           _signature = signature;
         }

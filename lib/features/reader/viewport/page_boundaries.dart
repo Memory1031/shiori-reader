@@ -4,31 +4,38 @@ import 'page_layout.dart';
 
 /// Only cursors, never the old layout, its callbacks or rendered fragments.
 /// Each end is also the next start; the first page always starts at zero.
-final class ForwardPageChain {
-  ForwardPageChain._(this._ends, this._visibleStart, this._columnBreak);
+final class ForwardPagePrefix {
+  ForwardPagePrefix._(this._ends);
   final Uint32List _ends;
-  final PageCursor _visibleStart;
-  final int? _columnBreak;
+  int get _count => _ends.length ~/ 2;
 
   PageCursor _start(int index) => index == 0
       ? const PageCursor(0, 0)
       : PageCursor(_ends[2 * index - 2], _ends[2 * index - 1]);
 }
 
+/// Cross-chapter handoff additionally requires a verified final spread.
+final class ForwardPageChain {
+  ForwardPageChain._(this._prefix, this._visibleStart, this._columnBreak);
+  final ForwardPagePrefix _prefix;
+  final PageCursor _visibleStart;
+  final int? _columnBreak;
+}
+
 /// Layout-scoped cursor bookkeeping, independent of the bounded rendered-page
 /// cache. Unknown predecessors may be found backwards, but known pages retain
 /// the direction and exact anchor that originally produced their boundaries.
 class PageBoundaries {
-  PageBoundaries(this.layout);
+  PageBoundaries(this.layout, {ForwardPagePrefix? prefix}) {
+    if (prefix != null) _install(prefix);
+  }
   final PageLayout layout;
   final _starts = <(int, int), _Boundary>{};
   final _ends = <(int, int), _Boundary>{};
 
-  /// Never truncate the prefix: a cold reverse spread would synchronously
-  /// replay it to recover column parity.
-  ForwardPageChain? snapshotEnd(ReaderPage displayed) {
+  /// Only a continuous forward chain preserves the pairing of columns.
+  ForwardPagePrefix? snapshotPrefix() {
     if (_starts.isEmpty || _starts.length > 2048) return null;
-    if (displayed.end.unit != layout.index.chunks.length) return null;
     final ends = Uint32List(_starts.length * 2);
     var cursor = const PageCursor(0, 0);
     for (var i = 0; i < ends.length; i += 2) {
@@ -40,26 +47,33 @@ class PageBoundaries {
       ends[i] = cursor.unit;
       ends[i + 1] = cursor.offset;
     }
-    if (cursor.unit != layout.index.chunks.length || cursor.offset != 0) {
+    return ForwardPagePrefix._(ends);
+  }
+
+  ForwardPageChain? snapshotEnd(ReaderPage displayed) {
+    if (displayed.end.unit != layout.index.chunks.length) return null;
+    final prefix = snapshotPrefix();
+    if (prefix == null) return null;
+    final end = prefix._start(prefix._count);
+    if (end.unit != layout.index.chunks.length ||
+        end.offset != 0 ||
+        compare(prefix._start(prefix._count - 1), displayed.start) != 0) {
       return null;
     }
-    final chain = ForwardPageChain._(
-      ends,
+    return ForwardPageChain._(
+      prefix,
       displayed.visibleStart,
       displayed.columnBreak,
     );
-    return compare(chain._start(_starts.length - 1), displayed.start) == 0
-        ? chain
-        : null;
   }
 
   /// The viewport has matched the content and geometry. Validate the final
   /// group against the new layout before installing either lookup table.
   ReaderPage? restoreEnd(ForwardPageChain chain) {
-    final count = chain._ends.length ~/ 2;
-    final end = chain._start(count);
+    final prefix = chain._prefix;
+    final end = prefix._start(prefix._count);
     if (end.unit != layout.index.chunks.length) return null;
-    final last = chain._start(count - 1);
+    final last = prefix._start(prefix._count - 1);
     final page = layout.forward(last);
     if (page == null ||
         compare(page.start, last) != 0 ||
@@ -68,13 +82,17 @@ class PageBoundaries {
         page.columnBreak != chain._columnBreak) {
       return null;
     }
-    var start = chain._start(0);
-    for (var i = 1; i <= count; i++) {
-      final next = chain._start(i);
+    _install(prefix);
+    return page;
+  }
+
+  void _install(ForwardPagePrefix prefix) {
+    var start = prefix._start(0);
+    for (var i = 1; i <= prefix._count; i++) {
+      final next = prefix._start(i);
       _record(_Boundary(start, next, true));
       start = next;
     }
-    return page;
   }
 
   static int compare(PageCursor a, PageCursor b) => a.unit == b.unit

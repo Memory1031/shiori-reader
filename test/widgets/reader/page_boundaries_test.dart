@@ -55,6 +55,9 @@ Widget view(
   bool end = false,
   ReaderPosition? initial,
   double height = 200,
+  TextStyle textStyle = style,
+  int columns = 1,
+  TxtBlankLineMode blankLines = TxtBlankLineMode.merge,
   Map<MediaRef, double> imageHeights = const {},
   void Function(ReaderPosition, bool)? onPosition,
   VoidCallback? onRestoreStart,
@@ -69,7 +72,9 @@ Widget view(
         startAtEnd: end,
         imageHeights: imageHeights,
         initialPosition: initial,
-        textStyle: style,
+        textStyle: textStyle,
+        columns: columns,
+        txtBlankLines: blankLines,
         paragraphSpacing: 0,
         onPosition: onPosition,
         onRestoreStart: onRestoreStart,
@@ -109,7 +114,166 @@ void main() {
       page = book.forward(page.end)!;
     }
     expect(page.end.unit, 2049);
+    expect(book.snapshotPrefix(), isNull);
     expect(book.snapshotEnd(page), isNull);
+  });
+
+  testWidgets('returning to a layout follows reading beyond its prefix', (
+    tester,
+  ) async {
+    final content = chapter(false, count: 450);
+    final c = PagedReaderController();
+    final owner = layout(content);
+    final initial = owner.position(const PageCursor(341, 0));
+    Future<void> resize(double height) async {
+      await tester.pumpWidget(
+        view(content, c, initial: initial, height: height),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await resize(200);
+    expect(c.snapshotEnd(), isNull);
+    expect(c.measuredChunks, greaterThan(300));
+    await resize(120);
+    expect(c.measuredChunks, greaterThan(300));
+    for (var i = 0; i < 4; i++) {
+      await turn(tester, c, true);
+    }
+    final moved = c.capture()!;
+    expect(moved.blockIndex, greaterThan(350));
+    final pages = canonical(owner);
+    final index = pages.indexWhere(
+      (p) => p.fragments.any((f) => f.unit == moved.blockIndex),
+    );
+    await resize(200);
+    expect(c.measuredChunks, lessThan(80));
+    expect(c.capture(), moved);
+    expect(visible(tester), expected(pages[index]));
+    await turn(tester, c, false);
+    expect(visible(tester), expected(pages[index - 1]));
+    await turn(tester, c, true);
+    expect(visible(tester), expected(pages[index]));
+    await resize(120);
+    expect(c.measuredChunks, lessThan(50));
+    await resize(160);
+    await resize(200);
+    expect(c.measuredChunks, greaterThan(300), reason: 'only one spare');
+  });
+
+  testWidgets('interrupted font changes keep the last settled spread', (
+    tester,
+  ) async {
+    final content = chapter(false, count: 450);
+    final c = PagedReaderController();
+    final initial = layout(content).position(const PageCursor(341, 2));
+    final samples = <ReaderPosition>[];
+    Future<void> font(double size) => tester.pumpWidget(
+      view(
+        content,
+        c,
+        columns: 2,
+        textStyle: style.copyWith(fontSize: size),
+        initial: initial,
+        onPosition: (p, _) => samples.add(p),
+      ),
+    );
+    await font(20);
+    await tester.pumpAndSettle();
+    final original = visible(tester);
+    samples.clear();
+    for (final size in [23.0, 25.0, 27.0, 24.0]) {
+      await font(size);
+      expect(c.isRestoring, isTrue);
+    }
+    await font(20);
+    await tester.pumpAndSettle();
+    expect(samples, [initial]);
+    expect(visible(tester), original);
+    expect(c.measuredChunks, lessThan(50));
+    await font(24);
+    await tester.pumpAndSettle();
+    await tester.binding.handleSystemMessage({'type': 'fontsChange'});
+    await tester.pumpAndSettle();
+    await font(20);
+    await tester.pumpAndSettle();
+    expect(c.measuredChunks, greaterThan(300));
+  });
+
+  testWidgets('returning to TXT respects the blank line mode', (tester) async {
+    final original = ChapterContent(
+      key: fixtureChapterKey(FixtureScenario.longChapter),
+      title: 'Lines',
+      lineSeparated: true,
+      blocks: [
+        for (var i = 0; i < 450; i++)
+          ParagraphBlock(text: i % 5 == 0 ? '  ' : 'line $i'),
+      ],
+    );
+    final initial = layout(original).position(const PageCursor(343, 0));
+    final c = PagedReaderController();
+    Future<void> show(
+      double height, {
+      TxtBlankLineMode lines = TxtBlankLineMode.merge,
+    }) async {
+      await tester.pumpWidget(
+        view(original, c, initial: initial, height: height, blankLines: lines),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(200);
+    final first = visible(tester);
+    await show(120);
+    await show(200);
+    expect(c.measuredChunks, lessThan(50));
+    expect(visible(tester), first);
+    await show(120, lines: TxtBlankLineMode.preserve);
+    expect(c.measuredChunks, greaterThan(200));
+  });
+
+  testWidgets('a changed image height or new chapter invalidates the spare', (
+    tester,
+  ) async {
+    final ref = fixtureMediaRef(0);
+    final base = chapter(false, count: 450);
+    ChapterContent make(List<int> breaks) => ChapterContent(
+      key: base.key,
+      title: base.title,
+      blocks: [
+        ImageBlock(media: ref),
+        ...base.blocks,
+      ],
+      pageBreakBefore: breaks,
+    );
+    final original = make([]);
+    final initial = layout(original).position(const PageCursor(343, 0));
+    final c = PagedReaderController();
+    Future<void> show(
+      ChapterContent content,
+      double height,
+      double image,
+    ) async {
+      await tester.pumpWidget(
+        view(
+          content,
+          c,
+          initial: initial,
+          height: height,
+          imageHeights: {ref: image},
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(original, 200, 40);
+    await show(original, 120, 40);
+    await show(original, 200, 120);
+    expect(c.measuredChunks, greaterThan(200));
+    final revised = make([2]);
+    expect(revised.contentRevision, original.contentRevision);
+    await show(revised, 120, 40);
+    expect(c.measuredChunks, greaterThan(200));
   });
 
   testWidgets(
@@ -163,6 +327,7 @@ void main() {
       }
       final incomplete = fresh();
       final end = incomplete.forward(pages.last.start)!;
+      expect(incomplete.snapshotPrefix(), isNull);
       expect(incomplete.snapshotEnd(end), isNull);
       final snapshot = source.snapshotEnd(pages.last)!;
       final restored = fresh();
