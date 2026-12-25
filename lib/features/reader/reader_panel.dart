@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../domain/contracts/contracts.dart';
@@ -141,6 +143,62 @@ class ReaderPanelHandle<T> {
         navigator.removeRoute(route);
       }
     });
+  }
+}
+
+/// One page owns one accepting panel. Closing frees the slot immediately;
+/// a choice that waits for the exit animation must not outlive a new panel.
+final class ReaderPanelSlot {
+  ReaderPanelSlot(this._onChanged);
+
+  final ValueChanged<ReaderPanelHandle<Object?>?> _onChanged;
+  ReaderPanelHandle<Object?>? _current;
+  bool _progress = false;
+  int _revision = 0;
+
+  ReaderPanelHandle<Object?>? get current => _current;
+  bool get occupied => _current?.isValid == true;
+  bool owns(ReaderPanelHandle<Object?> panel) =>
+      identical(_current, panel) && panel.isValid;
+
+  ReaderPanelHandle<T>? open<T>(
+    ReaderPanelHandle<T> Function() create, {
+    bool progress = false,
+  }) {
+    if (occupied) return null;
+    final panel = create();
+    _revision++;
+    _current = panel;
+    _progress = progress;
+    _onChanged(panel);
+    unawaited(panel.closed.then((_) => _release(panel)));
+    return panel;
+  }
+
+  void _release(ReaderPanelHandle<Object?> panel) {
+    if (!identical(_current, panel)) return;
+    _current = null;
+    _onChanged(null);
+  }
+
+  void retire({bool progressOnly = false}) {
+    if (progressOnly && !_progress) return;
+    _revision++;
+    if (_current case final panel?) {
+      panel.dismiss();
+      _release(panel);
+    }
+  }
+
+  Future<void> deliver(
+    ReaderPanelHandle<VoidCallback>? panel, {
+    required bool Function() accepts,
+  }) async {
+    if (panel == null || !identical(_current, panel)) return;
+    final revision = _revision, waitForExit = _progress;
+    final choice = await panel.closed;
+    if (waitForExit) await panel.completed;
+    if (choice != null && revision == _revision && accepts()) choice();
   }
 }
 

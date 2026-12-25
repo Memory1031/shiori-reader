@@ -403,18 +403,13 @@ class _ReaderContentViewState extends State<ReaderContentView>
     if (oldWidget.crossChapterTurning && !widget.crossChapterTurning) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _applySizes());
     }
-    if (widget.active == oldWidget.active) return;
-    if (widget.active) {
-      _claimFocus();
-    } else {
-      // A page leaving the active chapter drops what it was about to open
-      // and retires its panel; a choice still coming back from it is not
-      // applied, since the page no longer takes commands.
-      _progressRequest++;
-      _dismissProgressPanel();
-      _panel?.dismiss();
-      _panel = null;
+    if (oldWidget.active && !widget.active ||
+        !identical(oldWidget.session, session) ||
+        oldWidget.content.key != widget.content.key ||
+        session?.isClosed == true) {
+      _retirePanels();
     }
+    if (widget.active && !oldWidget.active) _claimFocus();
   }
 
   /// The page's keyboard focus: shortcuts act while it or a control on the
@@ -474,8 +469,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     if (state != AppLifecycleState.resumed) {
       _invalidateProgressPreview();
       _audio.stop();
-      _progressRequest++;
-      _dismissProgressPanel();
+      _retirePanels(progressOnly: true);
       _dragSurface.currentState?.cancel();
       _cancelCompletion(immediate: true);
       unawaited(_preferences.flush());
@@ -483,14 +477,14 @@ class _ReaderContentViewState extends State<ReaderContentView>
     }
   }
 
-  /// The open responsive panel, if any: the page's one slot, shared by every
-  /// panel it opens. Compact windows use sheets.
-  ReaderPanelHandle<Object?>? _panel;
+  late final _panels = ReaderPanelSlot(
+    (panel) => widget.onPanelChanged?.call(panel),
+  );
 
-  /// Whether a live callback from [panel], such as a seek, may still act on
-  /// this reader.
-  bool _owns(ReaderPanelHandle<Object?> panel) =>
-      mounted && panel.isValid && identical(_panel, panel);
+  void _retirePanels({bool progressOnly = false}) {
+    _progressRequest++;
+    _panels.retire(progressOnly: progressOnly);
+  }
 
   /// Opens a responsive panel in the reading theme, following live edits.
   /// Null while another panel holds the slot or the page takes no commands.
@@ -502,55 +496,33 @@ class _ReaderContentViewState extends State<ReaderContentView>
     ShioriSheetSize size = ShioriSheetSize.fit,
     bool owned = false,
     Color? barrierColor,
+    bool progress = false,
   }) {
-    if (_panel?.isValid == true || !_interactive) return null;
-    final panel = ReaderPanelHandle<T>.open(
-      this,
-      placement: placement,
-      semanticLabel: semanticLabel,
-      size: size,
-      owned: owned,
-      barrierColor: barrierColor,
-      themeChanges: _preferences,
-      theme: (context) => readerTheme(
-        _preferences.value,
-        MediaQuery.platformBrightnessOf(context),
-        accent: appAccentOf(context),
+    if (!_interactive) return null;
+    return _panels.open<T>(
+      () => ReaderPanelHandle<T>.open(
+        this,
+        placement: placement,
+        semanticLabel: semanticLabel,
+        size: size,
+        owned: owned,
+        barrierColor: barrierColor,
+        themeChanges: _preferences,
+        theme: (context) => readerTheme(
+          _preferences.value,
+          MediaQuery.platformBrightnessOf(context),
+          accent: appAccentOf(context),
+        ),
+        builder: builder,
       ),
-      builder: builder,
+      progress: progress,
     );
-    _panel = panel;
-    widget.onPanelChanged?.call(panel);
-    unawaited(
-      panel.closed.then((_) {
-        if (identical(_panel, panel)) {
-          _panel = null;
-          widget.onPanelChanged?.call(null);
-        }
-      }),
-    );
-    return panel;
-  }
-
-  /// Applies the choice [panel] hands back once it has closed, only if this
-  /// page still reads the session it was opened for and takes commands.
-  /// Esc, a click outside and retirement hand back nothing.
-  Future<void> _deliver(ReaderPanelHandle<VoidCallback>? panel) async {
-    if (panel == null) return;
-    final session = widget.session;
-    final then = await panel.closed;
-    if (then != null &&
-        mounted &&
-        identical(widget.session, session) &&
-        _interactive) {
-      then();
-    }
   }
 
   Future<void> _searchPanel(BuildContext context) async {
     final state = widget.search;
     if (state == null) return;
-    if (_panel?.isValid == true) {
+    if (_panels.occupied) {
       state.focusRequest.value++;
       return;
     }
@@ -563,7 +535,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
       semanticLabel: AppLocalizations.of(context).readerSearchBook,
       builder: (context, panel) => ReaderSearchPanel(
         controller: state,
-        accepts: () => _owns(panel) && identical(source, widget.session),
+        accepts: () => _panels.owns(panel) && identical(source, widget.session),
         onClose: panel.close,
         closeForNavigation: () async {
           panel.close();
@@ -649,7 +621,8 @@ class _ReaderContentViewState extends State<ReaderContentView>
         _articleEntries.isEmpty;
     // The selection comes back as the panel's result and is applied only
     // after the panel has closed, to the page that opened it.
-    await _deliver(
+    final session = widget.session;
+    await _panels.deliver(
       _openPanel<VoidCallback>(
         ReaderPanelPlacement.start,
         size: ShioriSheetSize.tall,
@@ -666,6 +639,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
           onDone: ([then]) => panel.close(then),
         ),
       ),
+      accepts: () => _interactive && identical(widget.session, session),
     );
   }
 
@@ -913,8 +887,15 @@ class _ReaderContentViewState extends State<ReaderContentView>
   /// Whether this page may take a command now: it is the active chapter,
   /// nothing covers its route and no completion turn is running. Whether a
   /// given command exists at all is [_can].
-  bool get _interactive =>
-      mounted && widget.active && !_completionTurning && _routeCurrent;
+  bool get _takesInput => widget.active && !_completionTurning;
+  bool get _interactive => mounted && _takesInput && _routeCurrent;
+
+  // A live settings edit can rebuild controls underneath a panel. Re-enable
+  // just those controls when it closes, without rebuilding the viewport.
+  Widget _routeInput(Widget Function(bool enabled) build) => Builder(
+    builder: (context) =>
+        build(_takesInput && ModalRoute.isCurrentOf(context) != false),
+  );
 
   /// The page's route, recorded by a leaf of [build] rather than looked up
   /// here: depending on the route from this state would rebuild the whole
@@ -1007,21 +988,6 @@ class _ReaderContentViewState extends State<ReaderContentView>
   /// Bumped to drop a progress request still waiting for the toolbars.
   int _progressRequest = 0;
   final _progressMetadataChanges = ValueNotifier(0);
-  ModalRoute<VoidCallback>? _progressRoute;
-
-  /// Retire only the progress host. A result already in its closing animation
-  /// still finishes normally, but its request generation prevents navigation.
-  void _dismissProgressPanel() {
-    final route = _progressRoute;
-    _progressRoute = null;
-    if (route == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final navigator = route.navigator;
-      if (navigator != null && navigator.mounted && route.isActive) {
-        navigator.removeRoute(route);
-      }
-    });
-  }
 
   void _requestProgress(BuildContext context) {
     final request = ++_progressRequest;
@@ -1242,10 +1208,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
   void dispose() {
     _removeExit?.call();
     _audio.dispose();
-    _panel?.dismiss();
-    _panel = null;
-    _progressRequest++;
-    _dismissProgressPanel();
+    _retirePanels();
     _progressMetadataChanges.dispose();
     _pageFocus.dispose();
     _wheelCooldown?.cancel();
@@ -1660,18 +1623,20 @@ class _ReaderContentViewState extends State<ReaderContentView>
       ),
     );
     if (_usesPresentation) return page;
-    return PagedReaderDragSurface(
-      key: _dragSurface,
-      controller: _paged,
-      enabled: _interactive && widget.completion == null,
-      isCurrent: () =>
-          mounted &&
-          _routeCurrent &&
-          _panel?.isValid != true &&
-          widget.session?.isClosed != true,
-      pageSize: pageBounds.biggest,
-      pageOrigin: Offset(_pageInsets.left, _pageInsets.top),
-      child: page,
+    return _routeInput(
+      (enabled) => PagedReaderDragSurface(
+        key: _dragSurface,
+        controller: _paged,
+        enabled: enabled && widget.completion == null,
+        isCurrent: () =>
+            mounted &&
+            _routeCurrent &&
+            !_panels.occupied &&
+            widget.session?.isClosed != true,
+        pageSize: pageBounds.biggest,
+        pageOrigin: Offset(_pageInsets.left, _pageInsets.top),
+        child: page,
+      ),
     );
   }
 
@@ -1757,31 +1722,33 @@ class _ReaderContentViewState extends State<ReaderContentView>
         height: geometry.height,
         child: widget.images == null
             ? _image(context, block)
-            : ReaderImage(
-                onTap: !_interactive
-                    ? null
-                    : () => showReaderImagePreview(
-                        context,
-                        block: block,
-                        repository: widget.images!,
-                      ),
-                block: block,
-                repository: widget.images!,
-                captionHeight: geometry.caption,
-                geometry: geometry,
-                onIntrinsicSize: (size) {
-                  if (!mounted ||
-                      widget.content.blocks.every(
-                        (b) => !identical(b, block),
-                      )) {
-                    return;
-                  }
-                  if (block.width == size.width &&
-                      block.height == size.height) {
-                    return;
-                  }
-                  _dimensions(block.media, size);
-                },
+            : _routeInput(
+                (enabled) => ReaderImage(
+                  onTap: !enabled
+                      ? null
+                      : () => showReaderImagePreview(
+                          context,
+                          block: block,
+                          repository: widget.images!,
+                        ),
+                  block: block,
+                  repository: widget.images!,
+                  captionHeight: geometry.caption,
+                  geometry: geometry,
+                  onIntrinsicSize: (size) {
+                    if (!mounted ||
+                        widget.content.blocks.every(
+                          (b) => !identical(b, block),
+                        )) {
+                      return;
+                    }
+                    if (block.width == size.width &&
+                        block.height == size.height) {
+                      return;
+                    }
+                    _dimensions(block.media, size);
+                  },
+                ),
               ),
       );
     }
@@ -1844,10 +1811,12 @@ class _ReaderContentViewState extends State<ReaderContentView>
           }
         },
         imageBuilder: image,
-        audioBuilder: (context, block) => ReaderAudioControl(
-          block: block,
-          controller: _audio,
-          enabled: _interactive && !_dragging,
+        audioBuilder: (context, block) => _routeInput(
+          (enabled) => ReaderAudioControl(
+            block: block,
+            controller: _audio,
+            enabled: enabled && !_dragging,
+          ),
         ),
         imageExtent: (block) => extent(block).height,
       ),
@@ -1910,7 +1879,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     if (widget.completion != null) _actions.completionPrevious?.call();
     if (_actions.navigatePosition case final navigate?) {
       final session = widget.session, content = widget.content;
-      final panel = _panel, route = _progressRoute;
+      final panel = _panels.current;
       final request = _progressRequest;
       bool accepts() =>
           mounted &&
@@ -1919,8 +1888,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
           session?.isClosed != true &&
           request == _progressRequest &&
           (_routeCurrent ||
-              panel?.isValid == true && panel!.route.isCurrent ||
-              route?.isActive == true && route!.isCurrent);
+              panel != null && _panels.owns(panel) && panel.route.isCurrent);
       unawaited(navigate(target, accepts));
     } else {
       _position = target;
@@ -2045,15 +2013,11 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final panel = _openPanel<VoidCallback>(
       ReaderPanelPlacement.end,
       semanticLabel: basis.title,
+      progress: true,
       builder: (context, panel) =>
-          progress(([then]) => panel.close(then), () => _owns(panel)),
+          progress(([then]) => panel.close(then), () => _panels.owns(panel)),
     );
-    if (panel == null) return;
-    _progressRoute = panel.route;
-    final intent = await panel.closed;
-    await panel.completed;
-    if (identical(_progressRoute, panel.route)) _progressRoute = null;
-    if (intent != null && live()) intent();
+    await _panels.deliver(panel, accepts: live);
   }
 
   /// Only formatted labels observe turn previews; accessibility keeps the anchor.

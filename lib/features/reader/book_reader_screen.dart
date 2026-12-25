@@ -2635,9 +2635,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     await widget.onDetails!(context, widget.chapter.novelKey);
     // Back from details returns here; a reader replaced by a new one
     // from details is no longer active and stays as it is.
-    if (!mounted ||
-        _invalidated ||
-        !(ModalRoute.of(context)?.isActive ?? false)) {
+    if (!mounted || _invalidated || _route?.isActive != true) {
       return;
     }
     setState(() {
@@ -3025,11 +3023,22 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     child: ReaderFeedback(
       key: _feedback,
       chrome: _chrome,
-      child: WindowCaptionScope.appDefault(child: Builder(builder: _buildPage)),
+      child: WindowCaptionScope.appDefault(
+        child: _watchRoute(Builder(builder: _buildPage)),
+      ),
     ),
   );
 
-  Widget _buildPage(BuildContext context) {
+  // Keep the chapter tree stable when a panel only changes route visibility.
+  // Cancelling a candidate still updates the book through its normal setState.
+  Widget _watchRoute(Widget page) => Builder(
+    builder: (context) {
+      _observeRoute(context);
+      return page;
+    },
+  );
+
+  void _observeRoute(BuildContext context) {
     _route = ModalRoute.of(context);
     final current = _route?.isCurrent != false;
     if (_routeWasCurrent && !current) {
@@ -3069,6 +3078,9 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         }
       });
     }
+  }
+
+  Widget _buildPage(BuildContext context) {
     if (_invalidated) {
       final l = AppLocalizations.of(context);
       return Scaffold(

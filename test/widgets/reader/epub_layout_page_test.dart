@@ -1639,6 +1639,7 @@ void main() {
       final view = platform.views.last;
       final views = platform.views.length;
       final layout = tester.state(find.byType(EpubLayoutPage));
+      final body = tester.widget<EpubLayoutPage>(find.byType(EpubLayoutPage));
       final first = content.chapters.first.key;
       ChapterKey showing() => tester
           .widget<ReaderContentView>(find.byType(ReaderContentView))
@@ -1657,6 +1658,7 @@ void main() {
         await tester.tap(control);
         await tester.pumpAndSettle();
         expect(panel, findsOneWidget);
+        expect(tester.widget(find.byType(EpubLayoutPage)), same(body));
         expect(tester.getRect(panel).contains(spot), isFalse);
         // The barrier takes the click meant for the link below it, and
         // only closes the panel.
@@ -1666,6 +1668,7 @@ void main() {
         expect(showing(), first, reason: 'no click reaches the hotspot');
         expect(platform.views.length, views, reason: 'no new native view');
         expect(platform.views.last, same(view), reason: 'no reload');
+        expect(tester.widget(find.byType(EpubLayoutPage)), same(body));
         expect(platform.heads, isEmpty);
         expect(tester.state(find.byType(EpubLayoutPage)), same(layout));
         expect(hotspot, findsOneWidget);

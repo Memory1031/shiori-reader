@@ -26,6 +26,7 @@ import 'package:shiori/features/reader/reader_notes.dart';
 import 'package:shiori/features/reader/reader_panel.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/reader_theme.dart';
+import 'package:shiori/features/reader/settings_panel.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
 import 'package:shiori/shared/source_image.dart';
 import 'package:shiori/shared/widgets/shiori_menu.dart';
@@ -638,6 +639,30 @@ void main() {
   });
 
   group('contents and progress hand back one choice', () {
+    testWidgets(
+      'a replacement panel supersedes an exiting progress choice',
+      (tester) async {
+        final reader = await pumpPage(tester);
+        final panels = await slot(tester, reader);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await key(tester, LogicalKeyboardKey.keyG);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        pressed(tester, 'Next chapter')();
+        await tester.pump();
+        expect(reader.nexts, 0);
+
+        // Back on the page before the progress route finishes animating.
+        final next = openInt(panels)!;
+        await tester.pump();
+        next.close(1);
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(reader.nexts, 0);
+        expect(panels.live, isTrue);
+      },
+      variant: windows,
+    );
+
     testWidgets('a repeated selection runs once, a stale one never, and Esc '
         'none', (tester) async {
       final reader = await pumpPage(tester);
@@ -1419,6 +1444,15 @@ void main() {
           .widget<PagedReaderViewport>(find.byType(PagedReaderViewport))
           .controller;
       final start = pages.capture();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await key(tester, LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      final preferences = tester
+          .widget<ReaderSettingsPanel>(find.byType(ReaderSettingsPanel))
+          .preferences;
+      preferences.update(preferences.value.copyWith(paper: ReaderPaper.warm));
+      await tester.pumpAndSettle();
+      await key(tester, LogicalKeyboardKey.escape);
       await tester.tap(find.byType(SourceImage).first);
       await frames(tester);
       expect(find.byType(ReaderImagePreview), findsOneWidget);

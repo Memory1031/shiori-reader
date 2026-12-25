@@ -655,6 +655,59 @@ void main() {
     }, variant: windows);
   });
 
+  testWidgets(
+    'book panels leave the mid-chapter viewport intact and restore input after reflow',
+    (tester) async {
+      final book = Book(tester);
+      await book.pump();
+      await key(tester, LogicalKeyboardKey.pageDown);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      final body = find.byType(PagedReaderViewport);
+      final viewport = tester.widget<PagedReaderViewport>(body);
+      final controller = viewport.controller;
+      final anchor = controller.capture()!;
+      final page = controller.inspectDisplayedPage()!.page;
+      await key(tester, LogicalKeyboardKey.f2);
+      for (final shortcut in [
+        LogicalKeyboardKey.keyT,
+        LogicalKeyboardKey.comma,
+        LogicalKeyboardKey.keyG,
+      ]) {
+        await chord(tester, shortcut, control: true);
+        expect(panel, findsOneWidget);
+        expect(tester.widget(body), same(viewport));
+        await key(tester, LogicalKeyboardKey.escape);
+        expect(panel, findsNothing);
+        expect(tester.widget(body), same(viewport));
+        expect(controller.inspectDisplayedPage()!.page, same(page));
+        expect(controller.capture(), anchor);
+      }
+
+      // A real edit must still reflow while covered. Closing the panel
+      // must re-enable gestures even without another page build.
+      final generation = controller.layoutGeneration;
+      await chord(tester, LogicalKeyboardKey.comma, control: true);
+      final prefs = tester
+          .widget<ReaderSettingsPanel>(settingsPanel)
+          .preferences;
+      prefs.update(prefs.value.copyWith(fontSize: prefs.value.fontSize + 2));
+      await tester.pumpAndSettle();
+      expect(controller.layoutGeneration, greaterThan(generation));
+      await key(tester, LogicalKeyboardKey.escape);
+      await key(tester, LogicalKeyboardKey.f2);
+      final before = controller.capture()!;
+      await tester.drag(body, const Offset(-900, 0));
+      await tester.pumpAndSettle();
+      expect(
+        controller.capture()!.chapterFraction,
+        greaterThan(before.chapterFraction),
+      );
+      await book.close();
+    },
+    variant: windows,
+  );
+
   group('Esc in the book reader', () {
     testWidgets('hides the toolbars, then leaves; held, it takes one step', (
       tester,
