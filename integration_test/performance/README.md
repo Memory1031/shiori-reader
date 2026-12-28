@@ -1,6 +1,27 @@
 # Android Profile 探针
 
-仅显式入口，不被生产 main 引用。使用 ProductionApp、SQLite 与图片持久层；正文滚动场景挂载开发用 ReaderScreen / ReaderViewport，不代表生产分页或当前翻页性能。合成内容与平台无关；只有存储根目录通过 ProductionApp 的可选参数注入。
+## 独立包（推荐）
+
+在仓库根目录使用已按 [开发说明](../../docs/development.md) 配置好 FVM、依赖、Android SDK 和 JDK 的环境。需要 Python 3.9+、PATH 中的 adb 和一台已授权、解锁、竖屏的 ARM64 Android 手机。多设备时传 `--serial`，可用 `--adb` 指定路径。
+
+```sh
+python3 integration_test/performance/run_android.py --suite quick
+python3 integration_test/performance/run_android.py --suite full
+python3 integration_test/performance/compare.py --baseline before --candidate after
+```
+
+脚本在临时项目里构建仅限 Profile 的 Shiori Benchmark（`dev.shiori.reader.benchmark`），不使用发布密钥，不申请网络和安装权限，不注册外部打开入口。只在独立包内生成合成书、关闭自动更新。若发现已有同名包则拒绝运行。正常结束、场景失败和采样中断均默认卸载本次安装的探针；`--keep-installed` 只停止探针，保留数据供排查，重跑前须自行移除。USB 断连时需重新连接后确认清理结果。
+
+- **quick**：使用生产分页组件。测首次及连续翻页、取消与图文、深跳与重复定位、进度面板、字号与横竖屏重排、快速试调、跨章后立即倒翻及预热就绪后倒翻。检查目标文字、位置、页界和进度写入。用 `--rounds 6` 可一次构建，在六个独立进程中复测同一版本。
+- **full**：追加十万字单段、长段、短段、TXT 布局及富文本、三种完成页效果、真实 EPUB/TXT 入库续读及十轮图片解码。续读从 Dart main 计至书架就绪，书架就绪后等待 450 ms 或 5 s，再从抬手计至目标正文可见；同进程退回再开与翻页保存后重启单列。通过合成库的 SQLite 触发器检查中间写入。图片场景记录自然 GC 下的 RSS，不开启 VM service，不与旧版强制 GC 堆采样混比。
+
+每轮在 `.tooling/reader-benchmark/runs/` 创建新目录，包含 `report.json` 和 `summary.md`。帧按引擎 buildStart 归入操作区间，`timingsUs` 依次为 vsync、UI、Raster（微秒）；UI 或 Raster 超出刷新周期即为超预算。RSS 采样间隔 100 ms；测量块数是操作结束时当前排版的累计值。报告含本机设备标识，仅供本地使用。
+
+比较参数可传目录或报告文件。交错执行 A1、B1、A2、B2、A3、B3 后，传 `--baseline A1 A2 A3 --candidate B1 B2 B3`。先核对协议、样本、SDK、设备和显示条件，再比较页界、位置和保存结果。差值为候选减基线；ms 为耗时，rss 为 MiB，over 为百分点，chunks 为测量块数。少于三组交错对照、耗时差不到一帧或区间重叠时不判定退化。性能提示不影响退出码；正确性或报告错误返回 1，条件不兼容返回 2。
+
+## 旧版入口（会覆盖安装正式包）
+
+仅显式入口，不被生产 main 引用。使用 ProductionApp、SQLite 与图片持久层；正文滚动场景将开发用 ReaderViewport 接到 ReaderController，不代表生产分页或当前翻页性能。图片场景使用 ReaderScreen 内的分页视口。合成内容与平台无关；只有存储根目录通过 ProductionApp 的可选参数注入。
 
 同一入口另有两个生产阅读组件分支，在 Profile 构建时选择一个 `--dart-define`：
 

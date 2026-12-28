@@ -1,13 +1,20 @@
-"""Run the isolated TEST-003 profile APK, copy evidence, restore a supplied APK.
-No uninstall, clear-data, device setting change, or live Source request.
-"""
+"""Use --suite for the standalone benchmark; legacy flags replace the app."""
 import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
-parser = argparse.ArgumentParser()
+if any(arg.split('=', 1)[0] == '--suite' for arg in sys.argv[1:]):
+    sys.dont_write_bytecode = True
+    from runner import main
+    main()
+    sys.exit(0)
+
+parser = argparse.ArgumentParser(description=(
+    'Recommended: --suite quick|full (use --suite quick --help for options). '
+    'Legacy arguments below overwrite the regular app and restore a supplied APK.'))
 parser.add_argument('--adb', required=True)
 parser.add_argument('--serial', required=True)
 parser.add_argument('--profile', required=True)

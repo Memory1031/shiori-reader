@@ -28,7 +28,8 @@ import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/bookshelf/bookshelf_view.dart';
-import 'package:shiori/features/reader/reader_screen.dart';
+import 'package:shiori/features/reader/reader_controller.dart';
+import 'package:shiori/shared/widgets/controller_scope.dart';
 import 'package:shiori/dev/ui/dev_reader_screen.dart';
 import 'package:shiori/dev/viewport/reader_viewport.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
@@ -128,8 +129,31 @@ Future<void> main() async {
   }
 }
 
+// Reuse the same decoder workload without opening a VM service socket.
+// The offline run records natural GC / RSS, not forced-GC heap snapshots.
+Future<Map<String, Object?>> runOfflineImages(AppPaths paths) async {
+  output = Directory('${paths.temporary.path}/image-probe');
+  await output.create(recursive: true);
+  final isolated = AppPaths(
+    support: output,
+    temporary: output,
+    environment: StorageEnvironment.development,
+  );
+  final finished = Completer<void>();
+  runApp(
+    ShioriApp(
+      routes: AppRoutes(
+        home: (_) => _Suite(paths: isolated, offline: finished),
+      ),
+    ),
+  );
+  await finished.future;
+  return report;
+}
+
 class _Suite extends StatefulWidget {
-  const _Suite({required this.paths});
+  const _Suite({required this.paths, this.offline});
+  final Completer<void>? offline;
   final AppPaths paths;
   @override
   State<_Suite> createState() => _SuiteState();
@@ -167,10 +191,12 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
     (root.currentContext! as Element).visitChildren(recurse);
   }
 
-  ReaderViewportController? get viewport {
-    ReaderViewportController? found;
+  PagedReaderController? get imageViewport {
+    PagedReaderController? found;
     walk((e) {
-      if (e.widget case ReaderViewport(:final controller)) found = controller;
+      if (e.widget case PagedReaderViewport(:final controller)) {
+        found = controller;
+      }
     });
     return found;
   }
@@ -202,7 +228,36 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
         blockFraction: fraction,
         chapterFraction: (index + fraction) / c.blocks.length,
       );
-  Future<void> reader(ChapterContent content) async {
+  // ReaderScreen is paged. Mount the dev viewport explicitly for the
+  // legacy scroll workload, retaining the real session and progress writes.
+  Future<ReaderViewportController> scrollReader(ChapterContent content) async {
+    final viewport = ReaderViewportController();
+    await show(
+      ControllerScope<ReaderController>(
+        create: () => ReaderController(
+          chapter: content.key,
+          repository: novels!,
+          library: library,
+        ),
+        builder: (_, session) => session.status != ReaderStatus.ready
+            ? const SizedBox.shrink()
+            : ReaderViewport(
+                content: session.content!,
+                controller: viewport,
+                initialPosition: session.initialPosition,
+                onRestoreStart: session.restoringProgress,
+                onPosition: session.sampleProgress,
+              ),
+      ),
+    );
+    await until(
+      () => viewport.capture() != null && !viewport.isRestoring,
+      'scroll reader',
+    );
+    return viewport;
+  }
+
+  Future<void> imageReader(ChapterContent content) async {
     await show(
       ReaderScreen(
         key: ValueKey(content.key),
@@ -213,7 +268,10 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
         images: images,
       ),
     );
-    await until(() => viewport != null && !viewport!.isRestoring, 'reader');
+    await until(
+      () => imageViewport?.isRestoring == false,
+      'paged image reader',
+    );
   }
 
   Future<void> scroll(Duration duration) async {
@@ -261,7 +319,7 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
   }
 
   Future<void> checkpoint(int cycle) async {
-    final allocation = await vm!.call('getAllocationProfile', {
+    final allocation = await vm?.call('getAllocationProfile', {
       'isolateId': developer.Service.getIsolateId(Isolate.current),
       'gc': true,
     });
@@ -270,7 +328,7 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
       'cycle': cycle,
       'rss': ProcessInfo.currentRss,
       'peakRss': peak,
-      'heap': allocation['memoryUsage'],
+      if (allocation != null) 'heap': allocation['memoryUsage'],
       'encodedRetained': images!.network.retainedBytes,
       'activeBodies': source.active,
     });
@@ -308,7 +366,7 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
       await records.writeChapter(
         c,
         fetchedAt: fixtureEpoch,
-        parserVersion: 1,
+        parserVersion: onlineChapterParserVersion,
         cancellation: token,
       ),
     );
@@ -349,27 +407,30 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
         paths: widget.paths,
         coordinator: owner,
       );
-      vm = await _Vm.open();
-      await vm!.call('setVMTimelineFlags', {
-        'recordedStreams': ['Dart', 'GC'],
-      });
+      if (widget.offline == null) {
+        vm = await _Vm.open();
+        await vm!.call('setVMTimelineFlags', {
+          'recordedStreams': ['Dart', 'GC'],
+        });
+      }
       rssTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
         final rss = ProcessInfo.currentRss;
         if (rss > peak) peak = rss;
       });
       WidgetsBinding.instance.addTimingsCallback(collect);
-      if (!await File('${output.path}/images_only').exists()) {
+      if (widget.offline == null &&
+          !await File('${output.path}/images_only').exists()) {
         final long = const FixtureData().content(FixtureScenario.longChapter);
         await seedChapter(long);
         for (var run = 1; run <= 3; run++) {
-          await reader(long);
-          viewport!.restore(at(long, 0));
+          final viewport = await scrollReader(long);
+          viewport.restore(at(long, 0));
           await settle();
-          final beforeBuild = viewport!.buildCount;
+          final beforeBuild = viewport.buildCount;
           final beforeWrite = library!.writes;
           final contentWidgets = <Widget>{};
           walk((e) {
-            if (e.widget is ReaderContentView) contentWidgets.add(e.widget);
+            if (e.widget is ReaderViewport) contentWidgets.add(e.widget);
           });
           timings.clear();
           await scroll(const Duration(seconds: 10));
@@ -377,18 +438,18 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
           final frames = List<FrameTiming>.of(timings);
           check(frames.length > 300, 'insufficient scroll frames');
           check(
-            viewport!.capture()!.blockIndex > 20,
+            viewport.capture()!.blockIndex > 20,
             'scroll did not advance content',
           );
           check(library!.writes > beforeWrite, 'progress was not measured');
           final afterWidgets = <Widget>{};
           walk((e) {
-            if (e.widget is ReaderContentView) afterWidgets.add(e.widget);
+            if (e.widget is ReaderViewport) afterWidgets.add(e.widget);
           });
           samples.add({
             'run': run,
             'frames': frames.length,
-            'endBlock': viewport!.capture()!.blockIndex,
+            'endBlock': viewport.capture()!.blockIndex,
             'uiP95Ms': p95(
               frames.map((f) => f.buildDuration.inMicroseconds / 1000).toList(),
             ),
@@ -397,8 +458,8 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
                   .map((f) => f.rasterDuration.inMicroseconds / 1000)
                   .toList(),
             ),
-            'built': viewport!.buildCount - beforeBuild,
-            'mounted': viewport!.mountedCount,
+            'built': viewport.buildCount - beforeBuild,
+            'mounted': viewport.mountedCount,
             'regularWrites': library!.writes - beforeWrite,
             'sameContentWidget':
                 contentWidgets.length == 1 &&
@@ -499,11 +560,11 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
             ],
           );
           await seedChapter(c);
-          await reader(c);
+          await imageReader(c);
           var decoded = 0;
           var maxPixels = 0;
           for (var i = 0; i < 20; i++) {
-            viewport!.restore(at(c, i));
+            imageViewport!.restore(at(c, i));
             await settle(150);
             await until(() {
               var found = false;
@@ -538,10 +599,12 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
         }
       }
       report['status'] = 'PASS';
-      final trace = await vm!.call('getVMTimeline', {});
-      await File(
-        '${output.path}/timeline.json',
-      ).writeAsString(jsonEncode(trace));
+      if (vm != null) {
+        final trace = await vm!.call('getVMTimeline', {});
+        await File(
+          '${output.path}/timeline.json',
+        ).writeAsString(jsonEncode(trace));
+      }
     } catch (e, st) {
       report['status'] = 'FAIL';
       report['error'] = e.toString();
@@ -556,6 +619,7 @@ class _SuiteState extends State<_Suite> with TickerProviderStateMixin {
       await db?.close();
       await vm?.close();
       await save();
+      widget.offline?.complete();
       debugPrint('TEST003 ${report['status']}');
     }
   }

@@ -29,6 +29,22 @@ Iterable<Element> elements() sync* {
   yield* result;
 }
 
+ChapterContent mixedChapter(FixtureEnvironment fixture) => ChapterContent(
+  key: fixtureChapterKey(FixtureScenario.twentyImages),
+  title: 'Offline mixed pagination',
+  blocks: [
+    for (final image
+        in fixture.source.data
+            .content(FixtureScenario.twentyImages)
+            .blocks
+            .take(6)) ...[
+      ParagraphBlock(text: '星河里的书签 A quiet reading page. ' * 10),
+      image,
+    ],
+    ParagraphBlock(text: '字号重排保留语义位置。The reading anchor stays here. ' * 100),
+  ],
+);
+
 Future<Map<String, Object?>> runReaderProfileProbe({
   bool pagination = false,
 }) async {
@@ -311,23 +327,7 @@ Future<Map<String, Object?>> runReaderProfileProbe({
           await idle();
         });
 
-        final mixed = ChapterContent(
-          key: fixtureChapterKey(FixtureScenario.twentyImages),
-          title: 'Offline mixed pagination',
-          blocks: [
-            for (final image
-                in fixture.source.data
-                    .content(FixtureScenario.twentyImages)
-                    .blocks
-                    .take(6)) ...[
-              ParagraphBlock(text: '星河里的书签 A quiet reading page. ' * 10),
-              image,
-            ],
-            ParagraphBlock(
-              text: '字号重排保留语义位置。The reading anchor stays here. ' * 100,
-            ),
-          ],
-        );
+        final mixed = mixedChapter(fixture);
         await fixture.settings.save(
           ReaderSettings(controlsHintSeen: true, pageTurn: style),
           cancellation: CancellationSource().token,
