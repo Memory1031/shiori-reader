@@ -301,6 +301,7 @@ class _SourceImageState extends State<SourceImage> {
             (widget.paperInk == null ? null : widget.paperMode)) {
       _generation++;
       _request?.cancel();
+      _request = null;
       _release();
       _width = null;
       _failure = null;
@@ -329,7 +330,7 @@ class _SourceImageState extends State<SourceImage> {
 
   bool _current(int generation) => mounted && generation == _generation;
 
-  Future<void> _load(int width, {bool refresh = false}) async {
+  Future<void> _load({bool refresh = false}) async {
     final shared = context.getInheritedWidgetOfExactType<_DecodeOwner>()?.cache;
     _request?.cancel();
     final request = _request = CancellationSource();
@@ -365,14 +366,32 @@ class _SourceImageState extends State<SourceImage> {
       final loaded = (result as Success<LoadResult<MediaLease>>).value;
       pendingLease = loaded.value;
       if (!_current(generation)) return;
-      var decoded = await (decoder == decodeSourceImage && shared != null
-          ? shared.decode(pendingLease.data, width, widget.media, paper)
-          : decoder(pendingLease.data, width));
-      if (paper != null && !(decoder == decodeSourceImage && shared != null)) {
-        decoded = await _paperDisplay(decoded, paper);
+      // A fold can change width several times during one media read.
+      // Decode for the latest width and reuse this lease if it grows again.
+      late DecodedSourceImage decoded;
+      while (true) {
+        final width = _width!;
+        if (decoder == decodeSourceImage && shared != null) {
+          decoded = await shared.decode(
+            pendingLease.data,
+            width,
+            widget.media,
+            paper,
+          );
+        } else {
+          decoded = await decoder(pendingLease.data, width);
+          if (paper != null) decoded = await _paperDisplay(decoded, paper);
+        }
+        pendingImage = decoded.image;
+        if (!_current(generation)) return;
+        if (_width! <= width ||
+            pendingImage.width >= _width! ||
+            pendingImage.width >= decoded.intrinsicSize.width) {
+          break;
+        }
+        pendingImage.dispose();
+        pendingImage = null;
       }
-      pendingImage = decoded.image;
-      if (!_current(generation)) return;
       _release();
       setState(() {
         _lease = pendingLease;
@@ -407,7 +426,10 @@ class _SourceImageState extends State<SourceImage> {
     } finally {
       pendingImage?.dispose();
       if (pendingLease != null) await pendingLease!.close();
-      if (_current(generation) && _loading) setState(() => _loading = false);
+      if (_current(generation)) {
+        _request = null;
+        if (_loading) setState(() => _loading = false);
+      }
     }
   }
 
@@ -457,9 +479,9 @@ class _SourceImageState extends State<SourceImage> {
             _failure == null &&
             (_image!.width >= width ||
                 _image!.width >= (_intrinsicSize?.width ?? double.infinity));
-        if (!enough) {
+        if (!enough && _request == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _width == width) unawaited(_load(width));
+            if (mounted && _width == width) unawaited(_load());
           });
         }
       }
@@ -467,7 +489,7 @@ class _SourceImageState extends State<SourceImage> {
       Widget retry() => IconButton(
         tooltip: strings.retryAction,
         icon: const Icon(Icons.refresh),
-        onPressed: _mayRetry ? () => _load(width, refresh: true) : null,
+        onPressed: _mayRetry ? () => _load(refresh: true) : null,
       );
       Widget body;
       if (_image != null) {
@@ -501,7 +523,7 @@ class _SourceImageState extends State<SourceImage> {
         body = widget.failureBuilder!(
           context,
           _failure!,
-          _mayRetry ? () => _load(width, refresh: true) : null,
+          _mayRetry ? () => _load(refresh: true) : null,
         );
       } else if (_failure != null) {
         body = Center(

@@ -64,7 +64,9 @@ class _ReaderImagePreviewState extends State<ReaderImagePreview>
   late final AnimationController _zoom;
   late Matrix4Tween _zoomTween;
   Offset _doubleTapPosition = Offset.zero;
-  bool _closing = false, _imageReady = false;
+  Size? _viewport, _intrinsic;
+  bool _closing = false;
+  bool get _imageReady => _intrinsic != null;
   CancellationSource? _exportCancellation;
   bool _busy = false;
   bool _lastAsFile = false;
@@ -195,6 +197,68 @@ class _ReaderImagePreviewState extends State<ReaderImagePreview>
     Navigator.of(context).pop();
   }
 
+  // InteractiveViewer translates in logical pixels. Preserve the point at
+  // the center of the fitted artwork, not the surrounding letterbox.
+  void _resize(Size size) {
+    final previous = _viewport;
+    _viewport = size;
+    if (previous == null ||
+        previous == size ||
+        size.isEmpty ||
+        previous.isEmpty) {
+      return;
+    }
+    _zoom.stop();
+    final scale = _transform.value.getMaxScaleOnAxis();
+    if (scale <= 1) return;
+    final image = _intrinsic ?? previous;
+    double fittedWidth(Size bounds) =>
+        applyBoxFit(BoxFit.contain, image, bounds).destination.width;
+    final oldCenter = previous.center(Offset.zero);
+    final center = size.center(Offset.zero);
+    final delta = _transform.toScene(oldCenter) - oldCenter;
+    final focus = center + delta * (fittedWidth(size) / fittedWidth(previous));
+    final shift = center - focus * scale;
+    _transform.value = Matrix4.identity()
+      ..translateByDouble(
+        shift.dx.clamp(size.width * (1 - scale), 0.0),
+        shift.dy.clamp(size.height * (1 - scale), 0.0),
+        0,
+        1,
+      )
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  Widget _buildViewer(BuildContext context, BoxConstraints bounds) {
+    _resize(bounds.biggest);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _close,
+      onDoubleTapDown: (details) => _doubleTapPosition = details.localPosition,
+      onDoubleTap: _toggleZoom,
+      child: InteractiveViewer(
+        transformationController: _transform,
+        onInteractionStart: (_) => _zoom.stop(),
+        minScale: 1,
+        maxScale: 4,
+        child: SizedBox.expand(
+          child: SourceImage(
+            failureBuilder: readerImageFailure,
+            media: widget.block.media,
+            repository: widget.repository,
+            semanticLabel: widget.block.alt,
+            decodeScale: 2,
+            onIntrinsicSize: (size) {
+              if (mounted && size != _intrinsic) {
+                setState(() => _intrinsic = size);
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   void _toggleZoom() {
     if (!_active) return;
     _zoom.stop();
@@ -302,34 +366,7 @@ class _ReaderImagePreviewState extends State<ReaderImagePreview>
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: _close,
-                                  onDoubleTapDown: (details) =>
-                                      _doubleTapPosition =
-                                          details.localPosition,
-                                  onDoubleTap: _toggleZoom,
-                                  child: InteractiveViewer(
-                                    transformationController: _transform,
-                                    onInteractionStart: (_) => _zoom.stop(),
-                                    minScale: 1,
-                                    maxScale: 4,
-                                    child: SizedBox.expand(
-                                      child: SourceImage(
-                                        failureBuilder: readerImageFailure,
-                                        media: widget.block.media,
-                                        repository: widget.repository,
-                                        semanticLabel: widget.block.alt,
-                                        decodeScale: 2,
-                                        onIntrinsicSize: (_) {
-                                          if (mounted && !_imageReady) {
-                                            setState(() => _imageReady = true);
-                                          }
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                                LayoutBuilder(builder: _buildViewer),
                                 if (_feedback != null) _status(strings),
                               ],
                             ),

@@ -175,7 +175,7 @@ class _Controller extends PlatformInAppWebViewController {
   int pendingEntryLayouts = 0;
   Completer<String>? pendingTurn;
 
-  String fitResult = 'fits';
+  FutureOr<String> fitResult = 'fits';
 
   @override
   Future<dynamic> evaluateJavascript({
@@ -576,7 +576,7 @@ void main() {
   );
 
   testWidgets(
-    'one-screen imprint waits for fit and rejects a smaller viewport',
+    'one-screen imprint ignores outdated measurements but rejects current overflow',
     (tester) async {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -588,10 +588,25 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(ready, 0);
-      platform.heads.last.finish();
+      final host = platform.views.single.controller;
+      final first = Completer<String>();
+      host.fitResult = first.future;
+      platform.heads.single.finish();
       await tester.pumpAndSettle();
-      final host = platform.views.last.controller;
       expect(host.scripts, contains(epubSinglePageFitScript));
+      expect(ready, 0);
+      host.fitResult = 'fits';
+      final initial = tester.view.physicalSize;
+      tester.view.physicalSize = const Size(900, 660);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = initial;
+      await tester.pumpAndSettle();
+      expect(
+        host.scripts.where((s) => s == epubSinglePageFitScript),
+        hasLength(3),
+      );
+      first.complete('overflow');
+      await tester.pumpAndSettle();
       expect(ready, 1);
       expect(failed, 0);
       host.fitResult = 'overflow';
@@ -1027,6 +1042,62 @@ void main() {
     expect(view.controller.scripts.last, contains('svg.getScreenCTM()'));
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'resizing retires old HTML gestures, hit queries and boundary checks without reloading',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(466, 678);
+      addTearDown(tester.view.reset);
+      final parser = htmlLinksParser();
+      final book = parser.parse().content;
+      await tester.pumpWidget(
+        page(
+          html: parser.presentations[book.chapters.first.key.chapterId]!,
+          links: book.links,
+        ),
+      );
+      await tester.pumpAndSettle();
+      platform.heads.single.finish();
+      await tester.pumpAndSettle();
+      final state = tester.state<EpubLayoutPageState>(
+        find.byType(EpubLayoutPage),
+      );
+      final controller = platform.views.single.controller;
+      controller.nativeScroll = const Offset(0, 230);
+      final hit = controller.readHit = Completer<dynamic>();
+      await tester.tapAt(const Offset(440, 150));
+      expect(controller.scripts.last, contains('elementFromPoint'));
+      final pending = controller.pendingTurn = Completer<String>();
+      final boundary = state.turnAtBoundary(true);
+      tester.view.physicalSize = const Size(951, 669);
+      await tester.pump();
+      tester.view.physicalSize = const Size(466, 678);
+      await tester.pump();
+      hit.complete(null);
+      pending.complete('boundary');
+      await tester.pumpAndSettle();
+      expect(await boundary, isFalse);
+      expect(next, 0);
+      controller.readHit = null;
+      controller.pendingTurn = null;
+      final contact = await tester.startGesture(const Offset(230, 200));
+      tester.view.physicalSize = const Size(800, 720);
+      await tester.pump();
+      await contact.up();
+      await tester.pumpAndSettle();
+      expect(previous + center + next, 0);
+      expect(platform.views.single.controller, same(controller));
+      expect(controller.nativeScroll, const Offset(0, 230));
+      expect(ready, 1);
+      expect(failed, 0);
+      await tester.tapAt(const Offset(750, 200));
+      await tester.pumpAndSettle();
+      expect(next, 1);
+      expect(await state.turnAtBoundary(true), isTrue);
+    },
+  );
 
   testWidgets('backgrounding retires HTML hit queries after resume', (
     tester,

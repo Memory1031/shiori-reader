@@ -121,7 +121,8 @@ class EpubLayoutPageState extends State<EpubLayoutPage>
     with WidgetsBindingObserver {
   final _contacts = <int>{};
   ({int id, Offset down, Duration time})? _press;
-  int _lifecycleEpoch = 0;
+  int _interactionEpoch = 0;
+  (Size, Rect)? _viewport;
   bool _turnPending = false;
   bool _touchScrolling = false;
   double _manualZoom = 1, _panZoomStart = 1;
@@ -129,6 +130,7 @@ class EpubLayoutPageState extends State<EpubLayoutPage>
   bool get _svgPage => widget.html.contains('class="shiori-svg-page"');
   String? _loadedDocument;
   String? _reportedDocument;
+  int _fitGeneration = 0;
   (String, Size)? _fitRequest, _fitted;
   bool get _ready =>
       !_artworkPending &&
@@ -154,14 +156,19 @@ class EpubLayoutPageState extends State<EpubLayoutPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
-      // A foreground return cannot revive a hit query from an interrupted tap.
-      _tapRequest++;
-      _lifecycleEpoch++;
-      _press = null;
+      _retireInput();
       _contacts.clear();
-      _touchScrolling = false;
-      _pinching = false;
     }
+  }
+
+  // Coordinates and scroll boundaries belong to one viewport, even when a
+  // fold returns to the starting size before the platform query completes.
+  void _retireInput() {
+    _tapRequest++;
+    _interactionEpoch++;
+    _press = null;
+    _touchScrolling = false;
+    _pinching = false;
   }
 
   @override
@@ -237,7 +244,7 @@ class EpubLayoutPageState extends State<EpubLayoutPage>
   Future<bool> turnAtBoundary(bool forward) async {
     final controller = _webController;
     final document = _document;
-    final epoch = _lifecycleEpoch;
+    final epoch = _interactionEpoch;
     if (!_ready ||
         _turnPending ||
         controller == null ||
@@ -252,7 +259,7 @@ class EpubLayoutPageState extends State<EpubLayoutPage>
       return result == 'boundary' &&
           mounted &&
           _ready &&
-          epoch == _lifecycleEpoch &&
+          epoch == _interactionEpoch &&
           identical(document, _document) &&
           identical(controller, _webController) &&
           ModalRoute.of(context)?.isCurrent != false;
@@ -522,14 +529,19 @@ window.scrollBy({left:dx,top:dy,behavior:'instant'});
     final request = (document, size);
     if (identical(_loadedDocument, document) && _fitRequest != request) {
       _fitRequest = request;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _checkFit(request));
+      final generation = ++_fitGeneration;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _checkFit(request, generation),
+      );
     }
     return _fitted == request;
   }
 
-  Future<void> _checkFit((String, Size) request) async {
+  Future<void> _checkFit((String, Size) request, int generation) async {
     bool current() =>
-        mounted && _fitRequest == request && identical(request.$1, _document);
+        mounted &&
+        generation == _fitGeneration &&
+        identical(request.$1, _document);
     try {
       final controller = _webController;
       if (controller != null && current()) {
@@ -592,6 +604,11 @@ window.scrollBy({left:dx,top:dy,behavior:'instant'});
           documentWidth,
           size.height,
         );
+        final viewport = (size, documentRect);
+        if (_viewport != viewport) {
+          _retireInput();
+          _viewport = viewport;
+        }
         Offset inDocument(Offset point) => point - documentRect.topLeft;
         void scroll(Offset point, Offset delta) {
           if (documentRect.contains(point)) {

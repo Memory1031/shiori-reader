@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapMinTime;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/app/app.dart';
 import 'package:shiori/app/routes.dart';
@@ -100,6 +102,218 @@ ChapterContent content({bool unknown = false, bool axes = false}) =>
     );
 
 void main() {
+  testWidgets(
+    'growth during decode reuses the lease and publishes only a sufficient raster',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(160, 320);
+      addTearDown(tester.view.reset);
+      final images = Images(fixturePng(640, 320, 4));
+      final widths = <int>[];
+      final sizes = <Size>[];
+      final decodes = <Completer<DecodedSourceImage>>[];
+      late MediaData media;
+      await tester.pumpWidget(
+        app(
+          SourceImage(
+            media: fixtureMediaRef(0),
+            repository: images,
+            onIntrinsicSize: sizes.add,
+            decoder: (data, width) {
+              media = data;
+              widths.add(width);
+              final decode = Completer<DecodedSourceImage>();
+              decodes.add(decode);
+              return decode.future;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(widths, [160]);
+      tester.view.physicalSize = const Size(320, 320);
+      await tester.pump();
+      final small = await tester.runAsync(() => decodeSourceImage(media, 160));
+      decodes.first.complete(small!);
+      await tester.pump();
+      expect(widths, [160, 320]);
+      expect(small.image.debugDisposed, isTrue);
+      expect(sizes, isEmpty);
+      expect(images.closed, 0);
+      tester.view.physicalSize = const Size(240, 320);
+      await tester.pump();
+      final large = await tester.runAsync(() => decodeSourceImage(media, 320));
+      decodes.last.complete(large!);
+      await tester.pumpAndSettle();
+      expect(widths, [160, 320]);
+      expect(sizes, [const Size(640, 320)]);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 320);
+      expect(images.loads, 1);
+      await tester.pumpWidget(const SizedBox());
+      expect(images.closed, 1);
+      expect(large.image.debugDisposed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'a pending illustration follows changing column widths without restarting the media request',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(466, 678);
+      addTearDown(tester.view.reset);
+      final gate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      final images = Images(fixturePng(850, 460, 4))..gate = gate;
+      final controller = PagedReaderController();
+      await tester.pumpWidget(
+        app(
+          ReaderContentView(
+            content: ChapterContent(
+              key: fixtureChapterKey(FixtureScenario.longChapter),
+              title: 'Pending image',
+              blocks: [
+                ImageBlock(
+                  media: fixtureMediaRef(1),
+                  sizing: ImageSizing(role: ImageRole.page),
+                ),
+                ParagraphBlock(text: '正文随图排版。' * 120),
+              ],
+            ),
+            images: images,
+            viewportController: controller,
+            settings: Store()..value = ReaderSettings(controlsHintSeen: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      final anchor = controller.capture()!;
+      final owner = tester.state(find.byType(SourceImage));
+      for (final size in [
+        const Size(669, 951),
+        const Size(800, 720),
+        const Size(466, 678),
+        const Size(900, 660),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pump();
+        expect(tester.state(find.byType(SourceImage)), same(owner));
+      }
+      tester.view.displayFeatures = [
+        const ui.DisplayFeature(
+          bounds: Rect.fromLTWH(400, 0, 40, 660),
+          type: ui.DisplayFeatureType.hinge,
+          state: ui.DisplayFeatureState.postureHalfOpened,
+        ),
+      ];
+      await tester.pump();
+      gate.complete();
+      await frames(tester);
+      final picture = tester.getRect(find.byType(RawImage));
+      final gutter = tester.getRect(
+        find.byKey(const ValueKey('reader-spread-gutter')),
+      );
+      expect(picture.right, lessThanOrEqualTo(gutter.left));
+      expect(picture.width, closeTo(358, .1));
+      expect(picture.width / picture.height, closeTo(850 / 460, .01));
+      expect(controller.capture(), anchor);
+      expect(controller.inspectDisplayedPage()!.columns, 2);
+      expect(images.loads, 1);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(images.closed, images.loads);
+    },
+  );
+
+  testWidgets(
+    'a zoomed preview keeps the image focus when the available pane changes',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(951, 669);
+      addTearDown(tester.view.reset);
+      final images = Images(fixturePng(512, 512, 5));
+      final cover = ChapterContent(
+        key: fixtureChapterKey(FixtureScenario.singleImage),
+        title: 'Cover',
+        blocks: [
+          ImageBlock(
+            media: fixtureMediaRef(0),
+            width: 512,
+            height: 512,
+            sizing: ImageSizing(role: ImageRole.page),
+          ),
+        ],
+      );
+      final controller = PagedReaderController();
+      await tester.pumpWidget(
+        app(
+          ReaderContentView(
+            content: cover,
+            images: images,
+            viewportController: controller,
+            settings: Store()..value = ReaderSettings(controlsHintSeen: true),
+          ),
+        ),
+      );
+      await frames(tester);
+      final anchor = controller.capture();
+      expect(controller.inspectDisplayedPage()!.columns, 1);
+      await tester.tap(find.byType(ReaderImage));
+      await frames(tester);
+      final viewer = find.byType(InteractiveViewer);
+      final transform = tester
+          .widget<InteractiveViewer>(viewer)
+          .transformationController!;
+      final point = tester.getCenter(viewer) + const Offset(210, 70);
+      await tester.tapAt(point);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tapAt(point);
+      await tester.pumpAndSettle();
+      expect(transform.value.getMaxScaleOnAxis(), closeTo(2, .01));
+      Offset focus() {
+        final size = tester.getSize(viewer);
+        final center = size.center(Offset.zero);
+        return (transform.toScene(center) - center) / size.shortestSide;
+      }
+
+      final before = focus();
+      expect(before.dx, greaterThan(.1));
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(focus().dx, closeTo(before.dx, .002));
+      expect(focus().dy, closeTo(before.dy, .002));
+      tester.view.physicalSize = const Size(900, 660);
+      tester.view.displayFeatures = [
+        const ui.DisplayFeature(
+          bounds: Rect.fromLTWH(400, 0, 40, 660),
+          type: ui.DisplayFeatureType.hinge,
+          state: ui.DisplayFeatureState.postureHalfOpened,
+        ),
+      ];
+      await tester.pumpAndSettle();
+      expect(tester.getRect(viewer).left, greaterThanOrEqualTo(440));
+      expect(tester.getRect(find.byType(CloseButton)).left, greaterThan(440));
+      expect(focus().dx, closeTo(before.dx, .002));
+      expect(transform.value.getMaxScaleOnAxis(), closeTo(2, .01));
+      await tester.tap(find.byType(CloseButton));
+      await frames(tester);
+      expect(find.byType(ReaderImagePreview), findsNothing);
+      expect(
+        tester.getRect(find.byType(ReaderImage)).left,
+        greaterThanOrEqualTo(440),
+      );
+      expect(controller.capture(), anchor);
+      expect(images.loads, 2);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(images.closed, images.loads);
+    },
+  );
+
   for (final (width, columns, columnWidth) in [
     (500.0, 1, 440.0),
     (951.0, 2, 421.5),
