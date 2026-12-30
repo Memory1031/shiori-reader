@@ -9,7 +9,6 @@ import 'package:shiori/dev/fixtures.dart';
 import 'package:shiori/domain/contracts/contracts.dart';
 import 'package:shiori/domain/models/models.dart';
 import 'package:shiori/features/reader/reader_image.dart';
-import 'package:shiori/features/reader/reader_margin.dart';
 import 'package:shiori/features/reader/reader_image_preview.dart';
 import 'package:shiori/features/reader/reader_screen.dart';
 import 'package:shiori/features/reader/viewport/paged_reader_viewport.dart';
@@ -101,11 +100,15 @@ ChapterContent content({bool unknown = false, bool axes = false}) =>
     );
 
 void main() {
-  for (final wide in [false, true]) {
+  for (final (width, columns, columnWidth) in [
+    (500.0, 1, 440.0),
+    (951.0, 2, 421.5),
+    (1280.0, 2, 574.0),
+  ]) {
     testWidgets(
-      'parsed fill page and HTML ornament paint their measured size ($wide)',
+      'parsed fill page and HTML ornament paint their measured size ($width)',
       (tester) async {
-        tester.view.physicalSize = Size(wide ? 1280 : 500, 700);
+        tester.view.physicalSize = Size(width, 700);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final store = Store()..value = ReaderSettings(controlsHintSeen: true);
@@ -158,9 +161,7 @@ void main() {
           find.byType(PagedReaderViewport),
         );
         final area = tester.getRect(find.byType(PagedReaderViewport));
-        final columnWidth =
-            (area.width - (reader.columns - 1) * readerColumnGap) /
-            reader.columns;
+        expect(reader.columns, columns);
         expect(
           tester.getRect(find.byType(RawImage)).center.dx,
           closeTo(area.left + columnWidth / 2, .01),

@@ -15,6 +15,7 @@ import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/capabilities.dart';
 import '../../shared/local_navigation_title.dart';
+import '../../shared/window_layout.dart';
 import '../../shared/widgets/shiori_menu.dart';
 import 'reader_controller.dart';
 import 'reader_completion_page.dart';
@@ -43,6 +44,7 @@ import 'reader_search_highlight.dart';
 import 'reader_toolbars.dart';
 import 'settings_panel.dart';
 import 'reader_margin.dart';
+import 'reader_page_geometry.dart';
 import 'reader_image.dart';
 import 'reader_audio.dart';
 import 'reader_image_preview.dart';
@@ -1351,98 +1353,122 @@ class _ReaderContentViewState extends State<ReaderContentView>
         brightness: Theme.of(context).brightness,
       ),
       child: LayoutBuilder(
-        builder: (context, pageBounds) => Stack(
-          fit: StackFit.expand,
-          children: [
-            Scaffold(
-              resizeToAvoidBottomInset: false,
-              // Not modal: a key whose command stands aside, such as Space on
-              // a focused button, goes on to the control's own handling.
-              body: Shortcuts(
-                shortcuts: ShioriCapabilities.of(context).pointerFirst
-                    ? desktopReaderShortcutsFor(Theme.of(context).platform)
-                    : readerShortcuts,
-                child: Actions(
-                  actions: _commandActions(context),
-                  child: Focus(
-                    focusNode: _pageFocus,
-                    autofocus: widget.active,
-                    child: ReaderCompletionTransition(
-                      key: _completionTransition,
-                      style: _settings.pageTurn,
-                      animate: !_usesPresentation,
-                      basis: (widget.completionBasis, widget.content),
-                      canTurn: _canCompletionTurn,
-                      onCommit: _commitCompletion,
-                      onTurning: _completionTurnChanged,
-                      preview: widget.completionTarget == null
-                          ? null
-                          : _completionPage(
-                              context,
-                              style,
-                              pageBounds.biggest,
-                              widget.completionTarget!,
-                            ),
-                      completion: widget.completion == null
-                          ? null
-                          : _completionPage(
-                              context,
-                              style,
-                              pageBounds.biggest,
-                              widget.completion!,
-                            ),
-                      child: SafeArea(
-                        maintainBottomViewPadding: true,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          // Toolbars paint into the safe-area insets.
-                          clipBehavior: Clip.none,
-                          children: [
-                            Positioned.fill(
-                              child: _page(context, pageBounds, layout),
-                            ),
-                            ValueListenableBuilder<bool>(
-                              valueListenable: _chrome,
-                              builder: (context, visible, _) =>
-                                  ReaderChromeSwitcher(
-                                    child: KeyedSubtree(
-                                      key: visible
-                                          ? ReaderChromeSwitcher.toolbarsKey
-                                          : const ValueKey(
-                                              'reader-chrome-running',
-                                            ),
-                                      child: ListenableBuilder(
-                                        listenable: _preferences,
-                                        builder: (context, _) => visible
-                                            ? _toolbars(context)
-                                            : _runningChrome(context),
+        builder: (context, pageBounds) {
+          final media = MediaQuery.of(context);
+          final chrome = ReaderChromeMetrics.of(context);
+          final inline =
+              _usesPresentation && EpubWebViewHost.usesInlineView(context);
+          final geometry = ReaderPageGeometry.resolve(
+            size: pageBounds.biggest,
+            safeInsets: media.padding.copyWith(
+              bottom: media.viewPadding.bottom,
+            ),
+            regions: WindowRegions.of(media),
+            layout: layout,
+            header: chrome.header,
+            footer: chrome.footer,
+            prose: !_usesPresentation && _isProse(widget.content),
+            inlinePresentation: inline,
+          );
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Scaffold(
+                resizeToAvoidBottomInset: false,
+                // Not modal: a key whose command stands aside, such as Space on
+                // a focused button, goes on to the control's own handling.
+                body: Shortcuts(
+                  shortcuts: ShioriCapabilities.of(context).pointerFirst
+                      ? desktopReaderShortcutsFor(Theme.of(context).platform)
+                      : readerShortcuts,
+                  child: Actions(
+                    actions: _commandActions(context),
+                    child: Focus(
+                      focusNode: _pageFocus,
+                      autofocus: widget.active,
+                      child: ReaderCompletionTransition(
+                        key: _completionTransition,
+                        style: _settings.pageTurn,
+                        animate: !_usesPresentation,
+                        basis: (widget.completionBasis, widget.content),
+                        canTurn: _canCompletionTurn,
+                        onCommit: _commitCompletion,
+                        onTurning: _completionTurnChanged,
+                        preview: widget.completionTarget == null
+                            ? null
+                            : _completionPage(
+                                context,
+                                style,
+                                pageBounds.biggest,
+                                widget.completionTarget!,
+                              ),
+                        completion: widget.completion == null
+                            ? null
+                            : _completionPage(
+                                context,
+                                style,
+                                pageBounds.biggest,
+                                widget.completion!,
+                              ),
+                        child: SafeArea(
+                          maintainBottomViewPadding: true,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            // Toolbars paint into the safe-area insets.
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned.fill(
+                                child: _page(
+                                  context,
+                                  pageBounds,
+                                  layout,
+                                  geometry,
+                                  inline,
+                                ),
+                              ),
+                              ValueListenableBuilder<bool>(
+                                valueListenable: _chrome,
+                                builder: (context, visible, _) =>
+                                    ReaderChromeSwitcher(
+                                      child: KeyedSubtree(
+                                        key: visible
+                                            ? ReaderChromeSwitcher.toolbarsKey
+                                            : const ValueKey(
+                                                'reader-chrome-running',
+                                              ),
+                                        child: ListenableBuilder(
+                                          listenable: _preferences,
+                                          builder: (context, _) => visible
+                                              ? _toolbars(context)
+                                              : _runningChrome(context),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                            ),
-                            if (_hintVisible && widget.completion == null)
-                              ReaderControlsHint(
-                                pageWidth: _pageWidth(pageBounds),
-                                wheelTurnsPages: !_usesPresentation,
-                                onDismiss: _dismissHint,
                               ),
-                          ],
+                              if (_hintVisible && widget.completion == null)
+                                ReaderControlsHint(
+                                  pageWidth: geometry.body.width,
+                                  wheelTurnsPages: !_usesPresentation,
+                                  onDismiss: _dismissHint,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            ValueListenableBuilder<PageTurnFrame>(
-              valueListenable: _paperTurn,
-              builder: (context, frame, _) => PageTurnOverlay(
-                frame: frame,
-                paper: Theme.of(context).scaffoldBackgroundColor,
+              ValueListenableBuilder<PageTurnFrame>(
+                valueListenable: _paperTurn,
+                builder: (context, frame, _) => PageTurnOverlay(
+                  frame: frame,
+                  paper: Theme.of(context).scaffoldBackgroundColor,
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
     return ReaderOpeningTransition(ready: _openingReady, child: page);
@@ -1570,62 +1596,32 @@ class _ReaderContentViewState extends State<ReaderContentView>
     );
   }
 
-  bool _spread(BoxConstraints bounds) =>
-      !_usesPresentation &&
-      _isProse(widget.content) &&
-      bounds.maxWidth - _pageInsets.horizontal - 2 * _margin >=
-          2 * readerMinColumnWidth + readerColumnGap;
-
-  double _pageWidth(BoxConstraints bounds) {
-    final available = bounds.maxWidth - _pageInsets.horizontal - 2 * _margin;
-    final limit = _spread(bounds)
-        ? 2 * readerMaxPageWidth + readerColumnGap
-        : readerMaxPageWidth;
-    return available.clamp(0.0, limit);
-  }
-
   /// The paginated page (native or EPUB presentation) inside stable gutters
   /// that keep showing / hiding the toolbars from repaginating content.
   Widget _page(
     BuildContext context,
     BoxConstraints pageBounds,
     NativeReaderLayoutSettings layout,
+    ReaderPageGeometry geometry,
+    bool inlinePresentation,
   ) {
-    final chrome = ReaderChromeMetrics.of(context);
-    final windowsPresentation =
-        _usesPresentation && EpubWebViewHost.usesInlineView(context);
     final page = Listener(
       onPointerSignal: _scrollPage,
       onPointerDown: _pointerDown,
       onPointerUp: (event) => _pointerUp(context, event),
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          _margin,
-          chrome.header,
-          _margin,
-          chrome.footer,
-        ),
-        child: Align(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: windowsPresentation
-                  ? pageBounds.maxWidth
-                  : _pageWidth(pageBounds),
-            ),
-            child: LayoutBuilder(
-              builder: (context, bounds) => _usesPresentation
-                  ? _presentationPage(windowsPresentation)
-                  : _nativePage(
-                      context,
-                      pageBounds: pageBounds,
-                      bounds: bounds,
-                      columns: _spread(pageBounds) ? 2 : 1,
-                      layout: layout,
-                      contentTop: _pageInsets.top + chrome.header,
-                    ),
-            ),
-          ),
+        padding: geometry.padding,
+        child: LayoutBuilder(
+          builder: (context, bounds) => _usesPresentation
+              ? _presentationPage(inlinePresentation)
+              : _nativePage(
+                  context,
+                  pageBounds: pageBounds,
+                  bounds: bounds,
+                  geometry: geometry,
+                  layout: layout,
+                ),
         ),
       ),
     );
@@ -1696,13 +1692,13 @@ class _ReaderContentViewState extends State<ReaderContentView>
     BuildContext context, {
     required BoxConstraints pageBounds,
     required BoxConstraints bounds,
-    required int columns,
+    required ReaderPageGeometry geometry,
     required NativeReaderLayoutSettings layout,
-    required double contentTop,
   }) {
     final style = layout.bodyStyle;
+    final columns = geometry.columns;
     final columnWidth =
-        (bounds.maxWidth - (columns - 1) * readerColumnGap) / columns;
+        (bounds.maxWidth - (columns - 1) * geometry.gap) / columns;
     final standaloneImageAt = PageLayout.standaloneImageBlockIndex(
       widget.content,
     );
@@ -1770,15 +1766,11 @@ class _ReaderContentViewState extends State<ReaderContentView>
         onBoundaryDrag: _boundaryDrag,
         onEdges: widget.onEdges,
         columns: columns,
+        columnGap: geometry.gap,
         images: widget.images,
         content: widget.content,
         pageSize: pageBounds.biggest,
-        contentOrigin: Offset(
-          _pageInsets.left +
-              (pageBounds.maxWidth - _pageInsets.horizontal - bounds.maxWidth) /
-                  2,
-          contentTop,
-        ),
+        contentOrigin: geometry.body.topLeft,
         onTurnVisual: (frame) => _paperTurn.value = frame,
         onTurnPreview: _previewProgress,
         turnStyle: _settings.pageTurn,

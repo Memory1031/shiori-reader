@@ -212,6 +212,7 @@ void visibleSource(WidgetTester tester, ParagraphBlock block, int cp) {
   final fragment = find.byWidgetPredicate(
     (w) =>
         w is ReaderLinkedText &&
+        w.blockKey == block.blockKey &&
         w.blockOffset <= cp &&
         w.blockOffset + w.text.runes.length > cp &&
         w.text ==

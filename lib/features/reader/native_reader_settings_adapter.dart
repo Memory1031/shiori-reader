@@ -22,14 +22,17 @@ abstract final class NativeReaderSettingsAdapter {
       height: settings.lineHeight,
       color: theme.colorScheme.onSurface,
     );
+    final metrics = measureReaderType(
+      settings,
+      textScaler,
+      textDirection,
+      bodyStyle: bodyStyle,
+    );
     return NativeReaderLayoutSettings(
       bodyStyle: bodyStyle,
-      horizontalMargin: readerHorizontalMargin(
-        settings,
-        textScaler,
-        textDirection,
-        bodyStyle: bodyStyle,
-      ),
+      horizontalMargin: metrics.margin,
+      cellWidth: metrics.cell,
+      lineHeight: metrics.line,
       paragraphSpacing: settings.paragraphSpacing,
     );
   }
@@ -40,10 +43,14 @@ final class NativeReaderLayoutSettings {
   const NativeReaderLayoutSettings({
     required this.bodyStyle,
     required this.horizontalMargin,
+    required this.cellWidth,
+    required this.lineHeight,
     required this.paragraphSpacing,
   });
 
   final TextStyle bodyStyle;
   final double horizontalMargin;
+  final double cellWidth;
+  final double lineHeight;
   final double paragraphSpacing;
 }

@@ -27,7 +27,7 @@ import 'settings_test.dart' show Store;
 import 'source_image_test.dart' show frames;
 
 // Core pagination, persistence and rich-text contracts run in their own files.
-// Here the real Reader chooses its columns from the window's logical width.
+// Here the real Reader chooses its columns from the window's logical size.
 void expectGeometry(
   WidgetTester tester, {
   required Size physical,
@@ -142,7 +142,8 @@ void main() {
         (const Size(1920, 1080), 1.5, 2, 1220.0),
         (const Size(1920, 1080), 1.0, 2, 1432.0),
         (const Size(2560, 1440), 1.5, 2, 1432.0),
-        (const Size(900, 720), 1.0, 1, 680.0),
+        (const Size(900, 720), 1.0, 2, 840.0),
+        (const Size(740, 720), 1.0, 1, 680.0),
         (const Size(1280, 720), 1.0, 2, 1220.0),
       ]) {
         tester.view

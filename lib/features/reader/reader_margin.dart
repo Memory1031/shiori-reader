@@ -14,6 +14,15 @@ double readerHorizontalMargin(
   TextScaler scaler,
   TextDirection direction, {
   required TextStyle bodyStyle,
+}) =>
+    measureReaderType(settings, scaler, direction, bodyStyle: bodyStyle).margin;
+
+/// Measure the scaled body face once for both the margin tiers and spreads.
+({double margin, double cell, double line}) measureReaderType(
+  ReaderSettings settings,
+  TextScaler scaler,
+  TextDirection direction, {
+  required TextStyle bodyStyle,
 }) {
   final painter = TextPainter(
     text: TextSpan(text: '正文排版', style: bodyStyle),
@@ -21,7 +30,10 @@ double readerHorizontalMargin(
     textDirection: direction,
   )..layout();
   final cell = painter.width / 4;
+  final line = painter.height;
   painter.dispose();
-  return (30 + (readerMarginTier(settings.horizontalPadding) - 2) * cell / 2)
-      .clamp(0.0, 100.0);
+  final margin =
+      (30 + (readerMarginTier(settings.horizontalPadding) - 2) * cell / 2)
+          .clamp(0.0, 100.0);
+  return (margin: margin, cell: cell, line: line);
 }

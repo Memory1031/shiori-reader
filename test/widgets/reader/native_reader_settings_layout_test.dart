@@ -72,9 +72,13 @@ Object _pageSignature(ReaderPage page) => [
   ],
 ];
 
-// Use the old settings conversions and geometry, then the unchanged pagination
+// Use the old settings conversions and explicit page counts with the pagination
 // engine. Never derive expected dimensions or typography from adapter outputs.
-PageLayout _legacyLayout(WidgetTester tester, ReaderSettings settings) {
+PageLayout _referenceLayout(
+  WidgetTester tester,
+  ReaderSettings settings,
+  int columns,
+) {
   final finder = find.byType(PagedReaderViewport);
   final context = tester.element(finder);
   final widget = tester.widget<PagedReaderViewport>(finder);
@@ -82,7 +86,6 @@ PageLayout _legacyLayout(WidgetTester tester, ReaderSettings settings) {
   final direction = Directionality.of(context);
   final margin = legacyNativeMargin(settings, scaler, direction);
   final pageSize = tester.getSize(find.byType(ReaderContentView));
-  final columns = pageSize.width - 2 * margin >= 1072 ? 2 : 1;
   final width = math.min(
     pageSize.width - 2 * margin,
     columns == 2 ? 1432.0 : 680.0,
@@ -117,7 +120,7 @@ PageLayout _legacyLayout(WidgetTester tester, ReaderSettings settings) {
   );
 }
 
-ReaderPage _legacyPage(PageLayout layout, ReaderPosition? anchor) {
+ReaderPage _referencePage(PageLayout layout, ReaderPosition? anchor) {
   final target = layout.cursor(anchor);
   final pages = PageBoundaries(layout);
   var cursor = const PageCursor(0, 0);
@@ -131,16 +134,17 @@ ReaderPage _legacyPage(PageLayout layout, ReaderPosition? anchor) {
   }
 }
 
-void _expectLegacyPage(
+void _expectPage(
   WidgetTester tester,
   ReaderSettings settings,
-  ReaderPosition? anchor,
-) {
+  ReaderPosition? anchor, {
+  required int columns,
+}) {
   final finder = find.byType(PagedReaderViewport);
   final widget = tester.widget<PagedReaderViewport>(finder);
   final actual = widget.controller.inspectDisplayedPage()!;
-  final layout = _legacyLayout(tester, settings);
-  final expected = _legacyPage(layout, anchor);
+  final layout = _referenceLayout(tester, settings, columns);
+  final expected = _referencePage(layout, anchor);
   expect(actual.columns, layout.columns);
   expect(actual.width, layout.width);
   expect(actual.height, layout.height);
@@ -230,6 +234,7 @@ void main() {
   final configurations = [
     (
       name: 'phone',
+      columns: 1,
       size: const Size(400, 900),
       scale: 1.0,
       direction: TextDirection.ltr,
@@ -237,6 +242,7 @@ void main() {
     ),
     (
       name: 'landscape',
+      columns: 1,
       size: const Size(900, 400),
       scale: 1.5,
       direction: TextDirection.rtl,
@@ -249,22 +255,26 @@ void main() {
         controlsHintSeen: true,
       ),
     ),
+    // At 150% scale, two 17-character columns need 2 × 510 + 72 + 2 × 45.
     (
       name: 'below-spread',
-      size: const Size(1161.9, 800),
+      columns: 1,
+      size: const Size(1181.9, 800),
       scale: 1.5,
       direction: TextDirection.ltr,
       settings: ReaderSettings(horizontalPadding: 39, controlsHintSeen: true),
     ),
     (
       name: 'above-spread',
-      size: const Size(1162.1, 800),
+      columns: 2,
+      size: const Size(1182.1, 800),
       scale: 1.5,
       direction: TextDirection.ltr,
       settings: ReaderSettings(horizontalPadding: 39, controlsHintSeen: true),
     ),
     (
       name: 'wide-night',
+      columns: 1,
       size: const Size(1800, 900),
       scale: 2.0,
       direction: TextDirection.ltr,
@@ -279,59 +289,56 @@ void main() {
     ),
   ];
   for (final config in configurations) {
-    testWidgets('native reader matches old page layout: ${config.name}', (
-      tester,
-    ) async {
-      tester.view.physicalSize = config.size;
-      tester.view.devicePixelRatio = 1;
-      tester.platformDispatcher.textScaleFactorTestValue = config.scale;
-      addTearDown(tester.view.reset);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final content = _content();
-      final store = Store()..value = config.settings;
-      final controller = PagedReaderController();
-      await tester.pumpWidget(
-        ShioriApp(
-          locale: const Locale('en'),
-          routes: AppRoutes(
-            home: (_) => Directionality(
-              textDirection: config.direction,
-              child: ReaderContentView(
-                content: content,
-                settings: store,
-                viewportController: controller,
+    testWidgets(
+      'native reader matches reference pagination: ${config.name}',
+      (tester) async {
+        tester.view.physicalSize = config.size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = config.scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final content = _content();
+        final store = Store()..value = config.settings;
+        final controller = PagedReaderController();
+        await tester.pumpWidget(
+          ShioriApp(
+            locale: const Locale('en'),
+            routes: AppRoutes(
+              home: (_) => Directionality(
+                textDirection: config.direction,
+                child: ReaderContentView(
+                  content: content,
+                  settings: store,
+                  viewportController: controller,
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      _expectLegacyPage(tester, config.settings, null);
-      await _screenshot(tester, config.name);
-      if (config.name == 'below-spread') {
-        expect(controller.inspectDisplayedPage()!.columns, 1);
-      } else if (config.name == 'above-spread') {
-        expect(controller.inspectDisplayedPage()!.columns, 2);
-      }
-      for (final anchor in [
-        _anchor(content, 2, .6),
-        _anchor(content, 3, 0),
-        _anchor(content, 4, 1),
-      ]) {
-        controller.restore(anchor);
+        );
         await tester.pumpAndSettle();
-        _expectLegacyPage(tester, config.settings, anchor);
-      }
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-    }, variant: _platforms);
+        _expectPage(tester, config.settings, null, columns: config.columns);
+        await _screenshot(tester, config.name);
+        for (final anchor in [
+          _anchor(content, 2, .6),
+          _anchor(content, 3, 0),
+          _anchor(content, 4, 1),
+        ]) {
+          controller.restore(anchor);
+          await tester.pumpAndSettle();
+          _expectPage(tester, config.settings, anchor, columns: config.columns);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      },
+      variant: _platforms,
+    );
   }
 
   testWidgets(
-    'live settings and environment match old layout without losing the anchor',
+    'live settings and environment match reference pages without losing the anchor',
     (tester) async {
-      tester.view.physicalSize = const Size(1162.1, 800);
+      tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -358,17 +365,19 @@ void main() {
       final anchor = _anchor(content, 2, .6);
       controller.restore(anchor);
       await tester.pumpAndSettle();
-      for (final update in <ReaderSettings Function(ReaderSettings)>[
-        (s) => s.copyWith(fontSize: 28),
-        (s) => s.copyWith(lineHeight: 2.2),
-        (s) => s.copyWith(paragraphSpacing: 32),
-        (s) => s.copyWith(horizontalPadding: 48),
-      ]) {
+      for (final (update, columns)
+          in <(ReaderSettings Function(ReaderSettings), int)>[
+            ((s) => s.copyWith(fontSize: 28), 2),
+            ((s) => s.copyWith(horizontalPadding: 48), 2),
+            // With taller lines the available height no longer fits 12 rows.
+            ((s) => s.copyWith(lineHeight: 2.2), 1),
+            ((s) => s.copyWith(paragraphSpacing: 32), 1),
+          ]) {
         final generation = controller.layoutGeneration;
         preferences.update(update(preferences.value));
         await tester.pumpAndSettle();
         expect(controller.layoutGeneration, greaterThan(generation));
-        _expectLegacyPage(tester, preferences.value, anchor);
+        _expectPage(tester, preferences.value, anchor, columns: columns);
       }
       for (final update in <ReaderSettings Function(ReaderSettings)>[
         (s) => s.copyWith(paper: ReaderPaper.warm),
@@ -398,7 +407,7 @@ void main() {
               : generation,
         );
         expect(_pageSignature(controller.inspectDisplayedPage()!.page), before);
-        _expectLegacyPage(tester, preferences.value, anchor);
+        _expectPage(tester, preferences.value, anchor, columns: 1);
         if (preferences.value.themeMode == ReaderThemeMode.dark) {
           expect(
             tester
@@ -417,18 +426,18 @@ void main() {
         Theme.of(tester.element(find.byType(PagedReaderViewport))).brightness,
         Brightness.dark,
       );
-      _expectLegacyPage(tester, preferences.value, anchor);
+      _expectPage(tester, preferences.value, anchor, columns: 1);
       generation = controller.layoutGeneration;
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       await tester.pumpAndSettle();
       expect(controller.layoutGeneration, greaterThan(generation));
-      _expectLegacyPage(tester, preferences.value, anchor);
+      _expectPage(tester, preferences.value, anchor, columns: 1);
       generation = controller.layoutGeneration;
       for (final visible in [true, false]) {
         chrome.value = visible;
         await tester.pumpAndSettle();
         expect(controller.layoutGeneration, generation);
-        _expectLegacyPage(tester, preferences.value, anchor);
+        _expectPage(tester, preferences.value, anchor, columns: 1);
       }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

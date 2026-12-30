@@ -249,11 +249,11 @@ void main() {
     ),
     (
       name: 'capped tablet',
-      size: const Size(1000, 700),
+      size: const Size(1000, 1200),
       margin: 30.0,
       offset: Offset.zero,
       insets: const FakeViewPadding(),
-      content: const Rect.fromLTWH(160, 44, 680, 612),
+      content: const Rect.fromLTWH(160, 44, 680, 1112),
       columns: 1,
     ),
     (
@@ -280,8 +280,8 @@ void main() {
       margin: 30.0,
       offset: Offset.zero,
       insets: const FakeViewPadding(left: 44, right: 12, top: 18, bottom: 8),
-      content: const Rect.fromLTWH(166, 62, 680, 406),
-      columns: 1,
+      content: const Rect.fromLTWH(74, 62, 864, 406),
+      columns: 2,
     ),
   ]) {
     testWidgets(

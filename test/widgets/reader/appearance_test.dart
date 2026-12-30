@@ -253,7 +253,7 @@ void main() {
         ..settings = AppSettings(themeMode: AppThemeMode.dark);
       await tester.pumpWidget(app(store, controller: controller));
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(PagedReaderViewport)).width, 680);
+      expect(tester.getSize(find.byType(PagedReaderViewport)).width, 940);
       expect(
         Theme.of(tester.element(find.byType(PagedReaderViewport))).brightness,
         Brightness.light,
@@ -273,6 +273,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(800, 1000);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(PagedReaderViewport)).width, 680);
+      expect(viewport.controller.capture()!.blockFraction, closeTo(.61, .001));
       await openReaderSettings(tester);
       await tester.ensureVisible(find.text('Warm paper'));
       await tester.tap(find.text('Warm paper'));
