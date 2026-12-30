@@ -850,7 +850,8 @@ class _ReaderContentViewState extends State<ReaderContentView>
   final _sizes = <MediaRef, Size>{};
   final _pendingSizes = <MediaRef, Size>{};
   bool _sizesScheduled = false;
-  bool _dragging = false;
+  ReaderPageGeometry? _turnGeometry;
+  bool get _dragging => _turnGeometry != null;
   bool get _layoutFrozen =>
       _dragging || widget.crossChapterTurning || _completionTurning;
   void _dimensions(MediaRef ref, Size size) {
@@ -1373,6 +1374,17 @@ class _ReaderContentViewState extends State<ReaderContentView>
             prose: !_usesPresentation && _isProse(widget.content),
             inlinePresentation: inline,
           );
+          // The native viewport retires the turn during layout. Its notifier
+          // updates are deferred until after paint, so discard the obsolete
+          // crease and percentage here, before drawing the resized page.
+          final turn = _turnGeometry;
+          if (turn != null &&
+              (turn.body.size != geometry.body.size ||
+                  turn.columns != geometry.columns ||
+                  turn.gap != geometry.gap)) {
+            _turnGeometry = null;
+            _invalidateProgressPreview();
+          }
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -1476,7 +1488,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
               ValueListenableBuilder<PageTurnFrame>(
                 valueListenable: _paperTurn,
                 builder: (context, frame, _) => PageTurnOverlay(
-                  frame: frame,
+                  frame: _dragging ? frame : PageTurnFrame.rest,
                   paper: Theme.of(context).scaffoldBackgroundColor,
                 ),
               ),
@@ -1809,7 +1821,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         startAtEnd: _startAtEnd,
         onTurning: (turning) {
           if (turning) _audio.stop();
-          _dragging = turning;
+          _turnGeometry = turning ? geometry : null;
           if (!turning) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _applySizes();
@@ -2071,16 +2083,17 @@ class _ReaderContentViewState extends State<ReaderContentView>
                   context,
                 ).readerDocumentPercent(progress.percent.toString())
               : label(progress.percent.toString());
-          final percent = value.shown.percent;
+          final shown = _progressFrom == null ? value.confirmed : value.shown;
+          final percent = shown.percent;
           if (toolbar && percent != null) {
             return ReaderToolbarProgress(
               percent: percent,
-              label: text(value.shown),
+              label: text(shown),
               semanticsLabel: text(value.confirmed),
             );
           }
           return Text(
-            text(value.shown),
+            text(shown),
             semanticsLabel: text(value.confirmed),
             textAlign: TextAlign.center,
             maxLines: 1,

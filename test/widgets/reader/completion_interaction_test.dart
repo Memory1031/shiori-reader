@@ -453,6 +453,32 @@ void main() {
     },
   );
 
+  testWidgets(
+    'folding during book-end settlement never writes a provisional terminal',
+    (tester) async {
+      final h = Harness();
+      addTearDown(() => h.close(tester));
+      await h.open(tester);
+      final gesture = await drag(tester, true);
+      await gesture.up();
+      await frames(tester);
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(frame(tester).progress, inExclusiveRange(.4, 1));
+      tester.view.physicalSize = const Size(951, 669);
+      await tester.pumpAndSettle();
+      expect(h.view(tester).completion, isNull);
+      expect(terminals(h), 0);
+      await h.enter(tester);
+      tester.view.physicalSize = const Size(466, 678);
+      await tester.pump();
+      tester.view.physicalSize = const Size(800, 720);
+      await tester.pumpAndSettle();
+      expect(h.view(tester).completion, BookTerminalState.caughtUp);
+      expect(terminals(h), 1);
+      expect(h.library.sessions, 1);
+    },
+  );
+
   for (final completion in [false, true]) {
     testWidgets(
       'held ${completion ? "completion" : "chapter"} drag retires during a long resize seek',

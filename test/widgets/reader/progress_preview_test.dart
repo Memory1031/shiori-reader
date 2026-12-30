@@ -747,7 +747,8 @@ void main() {
       final initial = reader.viewport.capture(), old = progressLabel(tester);
       final turn = reader.viewport.next();
       await tester.pump();
-      expect(progressLabel(tester), isNot(old));
+      final target = progressLabel(tester);
+      expect(target, isNot(old));
       switch (action) {
         case 'restore':
           reader.viewport.restore(initial!);
@@ -763,8 +764,18 @@ void main() {
           );
       }
       await tester.pump();
-      if (action == 'resize' || action == 'font') await tester.pump();
-      if (action != 'font') expect(progressLabel(tester), old);
+      if (action == 'resize' || action == 'font') {
+        // The settled tap is now confirmed on the new layout, rather than
+        // displaying the old percentage until the old animation's deadline.
+        expect(reader.viewport.isTurning, isFalse);
+        await tester.pumpAndSettle();
+        expect(reader.viewport.isRestoring, isFalse);
+        expect(reader.viewport.capture(), isNot(initial));
+        expect(reader.session.samples.last.$1, reader.viewport.capture());
+        expect(progressLabel(tester), target);
+      } else {
+        expect(progressLabel(tester), old);
+      }
       await tester.pump(const Duration(milliseconds: 320));
       await turn;
       if (action == 'restore') expect(reader.viewport.capture(), initial);

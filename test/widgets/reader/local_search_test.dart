@@ -518,6 +518,55 @@ void main() {
   }
 
   testWidgets(
+    'a fold during search validation and return keeps one origin',
+    (tester) async {
+      final reader = await f.mount(
+        tester,
+        repositoryFactory: ReaderSearchRepository.new,
+      );
+      final state = search(reader, tester);
+      final origin = reader.position(tester);
+      await f.toggle(tester);
+      await tester.tap(find.byKey(const ValueKey('reader-search-open')));
+      await tester.pumpAndSettle();
+      await submit(tester, state, 'later');
+      final index = List.generate(
+        state.loadedCount,
+        (i) => i,
+      ).firstWhere((i) => state.hitAt(i)!.chapter == reader.key('a'));
+      final hit = state.hitAt(index)!;
+      final repository = reader.repository;
+      repository.blocked = hit.chapter;
+      final entered = repository.entered = Completer<void>();
+      final gate = repository.wait = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      await choose(tester, state, index, () async {
+        if (!entered.isCompleted || gate.isCompleted) return;
+        expect(reader.position(tester), origin);
+        tester.view.physicalSize = const Size(800, 720);
+        await tester.pump();
+        gate.complete();
+        tester.view.physicalSize = const Size(951, 669);
+      });
+      await tester.pumpAndSettle();
+      expect(entered.isCompleted, isTrue);
+      expect(state.selectedIndex, index);
+      expect(reader.position(tester).blockKey, hit.blockKey);
+      expect(state.canReturn.value, isTrue);
+      final back = state.returnToOrigin!();
+      tester.view.physicalSize = const Size(466, 678);
+      await drive(tester, back, () {});
+      await tester.pumpAndSettle();
+      expect(reader.position(tester), origin);
+      expect(state.canReturn.value, isFalse);
+      expect(reader.view(tester).actions.previousLocation, isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'cross chapter search and return already use the configured page turn',
     (tester) async {
       await fonts(tester);

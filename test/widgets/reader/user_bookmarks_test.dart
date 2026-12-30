@@ -297,6 +297,39 @@ void main() {
   }
 
   testWidgets(
+    'unfolding a bookmark jump and folding its return consumes only one entry',
+    (t) async {
+      final h = Harness();
+      await h.pump(t);
+      final viewport = h.view(t).viewportController!;
+      await h.seed(t, h.view(t).content, 'start');
+      final first = viewport.capture()!;
+      final turn = viewport.next();
+      await t.pumpAndSettle();
+      await turn;
+      final origin = viewport.capture()!;
+      expect(origin, isNot(first));
+      await h.menu(t, 'My bookmarks');
+      await t.tap(find.byKey(const ValueKey('bookmark-start')));
+      await t.idle();
+      expect(viewport.isRestoring, isTrue);
+      t.view.physicalSize = const Size(951, 669);
+      await t.pumpAndSettle();
+      expect(viewport.capture(), first);
+      expect(find.byType(ReaderBookmarksPanel), findsNothing);
+      h.view(t).actions.previousLocation!();
+      t.view.physicalSize = const Size(390, 844);
+      await t.pumpAndSettle();
+      expect(viewport.capture(), origin);
+      expect(h.view(t).actions.previousLocation, isNull);
+      expect((await h.snapshot(t)).bookmarks.single.id, 'start');
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
     'page turns refresh bookmark labels and toggle the displayed anchor',
     (t) async {
       final h = Harness();

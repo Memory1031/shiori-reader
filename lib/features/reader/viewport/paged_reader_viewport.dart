@@ -461,7 +461,10 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
   int? _first;
   int? _last;
   bool _usedFallback = false;
-  bool _userScrolling = false;
+  bool get _userScrolling => _target != null;
+  // A tap or a released drag has selected its destination. A held gesture
+  // and a rebound have not. Keep this intent until a stable page is sampled.
+  bool _commitPending = false;
   bool _deferredLayout = false;
   bool _restoring = false;
   // Keep chapter-end entry anchored through late image dimensions and other
@@ -552,6 +555,11 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
     }
   }
 
+  ReaderPosition _pageAnchor(int number, ReaderPage page) =>
+      number == _restorePage && _restoreAnchor != null
+      ? _restoreAnchor!
+      : _layout!.position(page.visibleStart);
+
   void _beginPreview({required bool discrete}) {
     if (widget.onTurnPreview == null || _layout == null || _target == null) {
       return;
@@ -560,9 +568,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       final page = _pages[number];
       if (page == null) return null;
       return (
-        position: number == _restorePage && _restoreAnchor != null
-            ? _restoreAnchor!
-            : _layout!.position(page.visibleStart),
+        position: _pageAnchor(number, page),
         last: page.end.unit >= _layout!.index.chunks.length,
       );
     }
@@ -595,6 +601,12 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
   void didUpdateWidget(PagedReaderViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.content != widget.content) _imageKeys.clear();
+    // A capped page may move without changing its pagination.
+    if (oldWidget.pageSize != widget.pageSize ||
+        oldWidget.contentOrigin != widget.contentOrigin) {
+      _queuedDirection = null;
+      if (_gestureAccepted) _dragCancel();
+    }
     if (oldWidget.onEdges == null && widget.onEdges != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _sample();
@@ -641,6 +653,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
     _restoreResult?.complete(false);
     _restoreResult = null;
     _restoreCurrent = null;
+    _commitPending = false;
     _endPreview();
     _queuedDirection = null;
     _restoring = true;
@@ -672,6 +685,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       }
       _restoring = false;
       _sample();
+      _publishTurn();
       if (result != null && identical(result, _restoreResult)) {
         _restoreResult = null;
         result.complete(_position == _requestedPosition);
@@ -716,7 +730,8 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
           _seeking = false;
           if (latest != null) {
             _pages[0] = latest;
-            _position = _layout!.position(latest.visibleStart);
+            // Another resize can arrive before the first paint of this page.
+            _position = _pageAnchor(0, latest);
             if (latest.end.unit >= _layout!.index.chunks.length) _last = 0;
           }
         }
@@ -766,9 +781,16 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
     return _pages[number];
   }
 
+  void _publishTurn() {
+    if (!_commitPending) return;
+    _commitPending = false;
+    widget.onTurnCommitted?.call();
+  }
+
   Future<void> _finish(bool commit) async {
     final target = _target;
     if (target == null) return;
+    _commitPending = commit;
     final epoch = _epoch;
     final reduced = MediaQuery.disableAnimationsOf(context);
     try {
@@ -788,7 +810,6 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
         _anchorAtEnd = false;
       }
       _target = null;
-      _userScrolling = false;
       if (_deferredLayout) {
         _signature = null;
         _deferredLayout = false;
@@ -797,7 +818,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
     widget.onTurning?.call(false);
     if (commit) {
       _sample();
-      widget.onTurnCommitted?.call();
+      _publishTurn();
     }
     _endPreview();
     _turnAnimation.value = 0;
@@ -849,7 +870,6 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
       _acceptsQueuedTurn = queueIfTurning;
       _direction = direction;
       _target = _current + direction;
-      _userScrolling = true;
     });
     widget.onTurning?.call(true);
     _beginPreview(discrete: true);
@@ -874,7 +894,6 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
           _acceptsQueuedTurn = false;
           _direction = direction;
           _target = _current + direction;
-          _userScrolling = true;
         });
         widget.onTurning?.call(true);
         _beginPreview(discrete: false);
@@ -950,9 +969,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
     final number = _current;
     final page = _page(number);
     if (page == null) return;
-    _position = _current == _restorePage && _restoreAnchor != null
-        ? _restoreAnchor
-        : _layout!.position(page.visibleStart);
+    _position = _pageAnchor(number, page);
     widget.onPosition?.call(
       _position!,
       page.end.unit >= _layout!.index.chunks.length,
@@ -1025,11 +1042,21 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
                   blockIndex: blockIndex,
                 ).height,
       ];
+      final layoutChanged = _signature != signature;
       final changed =
-          _signature != signature || !listEquals(_imageGeometry, imageGeometry);
+          layoutChanged || !listEquals(_imageGeometry, imageGeometry);
       if (changed || _positionReset) _endPreview();
-      if (changed && _userScrolling) _deferredLayout = true;
-      if ((changed && !_userScrolling) || _positionReset) {
+      // Never paint an old spread in a new column layout. Only a late image
+      // measurement within the same layout can wait for the turn to finish.
+      if (changed && !layoutChanged && _userScrolling) _deferredLayout = true;
+      if (layoutChanged || (changed && !_userScrolling) || _positionReset) {
+        final destination = _target;
+        if (_commitPending && destination != null && !_positionReset) {
+          // Resolve the original page, not "next" in the new layout. The
+          // target and the current anchor may now fit on the same spread.
+          _position = _pageAnchor(destination, _pages[destination]!);
+          _anchorAtEnd = false;
+        }
         final enteringEnd = _layout == null && _anchorAtEnd;
         final prefix = changed ? _swapPrefix(geometry, imageGeometry) : null;
         // A seek may remove the recognizer before it receives end/cancel.
@@ -1081,7 +1108,6 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
         _turnAnimation.stop(canceled: true);
         _turnAnimation.value = 0;
         _target = null;
-        _userScrolling = false;
         if (wasTurning) widget.onTurning?.call(false);
         _deferredLayout = false;
         _positionReset = false;
@@ -1127,7 +1153,7 @@ class _PagedReaderViewportState extends State<PagedReaderViewport>
             _seeking = false;
             _pages[0] = first;
             if (target == null) _last = 0;
-            _position = _layout!.position(first.visibleStart);
+            _position = _pageAnchor(0, first);
             _readyAfterFrame(epoch);
           } else {
             _seeking = true;
