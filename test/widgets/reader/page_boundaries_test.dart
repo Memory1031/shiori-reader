@@ -190,7 +190,13 @@ void main() {
     );
     final book = PageBoundaries(layout(content));
     var page = book.forward(const PageCursor(0, 0))!;
+    late ForwardPagePrefix half;
     for (var i = 1; i < 2049; i++) {
+      if (i == 1024) half = book.snapshotPrefix()!;
+      if (i == 1025) {
+        expect(half.fitsAlongside(half), isTrue);
+        expect(half.fitsAlongside(book.snapshotPrefix()!), isFalse);
+      }
       page = book.forward(page.end)!;
     }
     expect(page.end.unit, 2049);
@@ -239,6 +245,83 @@ void main() {
     await resize(160);
     await resize(200);
     expect(c.measuredChunks, greaterThan(300), reason: 'only one spare');
+  });
+
+  testWidgets(
+    'only the latest interrupted reflow scans beyond its first page',
+    (tester) async {
+      final content = chapter(false, count: 450);
+      final c = PagedReaderController();
+      final initial = layout(content).position(const PageCursor(410, 2));
+      final samples = <ReaderPosition>[];
+      Future<void> resize(double height) => tester.pumpWidget(
+        view(
+          content,
+          c,
+          height: height,
+          initial: initial,
+          onPosition: (p, _) => samples.add(p),
+        ),
+      );
+      await resize(200);
+      await tester.pumpAndSettle();
+      samples.clear();
+      int firstPage(double height) {
+        final owner = layout(content, height: height);
+        owner.forward(const PageCursor(0, 0));
+        return owner.measuredChunks;
+      }
+
+      await resize(160);
+      expect(
+        c.measuredChunks,
+        greaterThan(firstPage(160)),
+        reason: 'An isolated resize starts seeking immediately',
+      );
+      for (final height in [120.0, 140.0, 180.0]) {
+        await resize(height);
+        expect(c.isRestoring, isTrue);
+        expect(c.measuredChunks, firstPage(height));
+        expect(samples, isEmpty);
+      }
+      await tester.pump();
+      expect(c.measuredChunks, greaterThan(firstPage(180)));
+      await tester.pumpAndSettle();
+      expect(samples, [initial]);
+      expect(visible(tester), contains('Line 410'));
+    },
+  );
+
+  testWidgets('a stepped fold can still return to either settled layout', (
+    tester,
+  ) async {
+    final content = chapter(false, count: 450);
+    final c = PagedReaderController();
+    final initial = layout(content).position(const PageCursor(410, 2));
+    Future<void> resize(double height, {int columns = 1}) => tester.pumpWidget(
+      view(content, c, height: height, columns: columns, initial: initial),
+    );
+    await resize(200);
+    await tester.pumpAndSettle();
+    final outer = visible(tester);
+    await resize(180, columns: 2);
+    await tester.pumpAndSettle();
+    final inner = visible(tester);
+    expect(inner, isNot(outer));
+    for (final (height, columns, expectedPage) in [
+      (200.0, 1, outer),
+      (200.0, 1, outer),
+      (180.0, 2, inner),
+    ]) {
+      await resize(120);
+      await resize(140);
+      expect(c.isRestoring, isTrue);
+      await resize(height, columns: columns);
+      expect(c.isRestoring, isFalse);
+      expect(c.capture(), initial);
+      expect(visible(tester), expectedPage);
+      expect(c.measuredChunks, lessThan(40));
+    }
   });
 
   testWidgets('interrupted font changes keep the last settled spread', (

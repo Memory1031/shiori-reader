@@ -6,8 +6,12 @@ import 'page_layout.dart';
 /// Each end is also the next start; the first page always starts at zero.
 final class ForwardPagePrefix {
   ForwardPagePrefix._(this._ends);
+  static const _limit = 2048;
   final Uint32List _ends;
   int get _count => _ends.length ~/ 2;
+
+  bool fitsAlongside(ForwardPagePrefix other) =>
+      _count + other._count <= _limit;
 
   PageCursor _start(int index) => index == 0
       ? const PageCursor(0, 0)
@@ -35,7 +39,9 @@ class PageBoundaries {
 
   /// Only a continuous forward chain preserves the pairing of columns.
   ForwardPagePrefix? snapshotPrefix() {
-    if (_starts.isEmpty || _starts.length > 2048) return null;
+    if (_starts.isEmpty || _starts.length > ForwardPagePrefix._limit) {
+      return null;
+    }
     final ends = Uint32List(_starts.length * 2);
     var cursor = const PageCursor(0, 0);
     for (var i = 0; i < ends.length; i += 2) {
