@@ -505,12 +505,14 @@ class _SheetPanels implements ReaderPanels {
   ReaderPanelHandle<T>? open<T>(
     ReaderPanelPlacement placement, {
     ShioriSheetSize size = ShioriSheetSize.tall,
+    bool fitSide = false,
     required String semanticLabel,
     required Widget Function(BuildContext context, ReaderPanelHandle<T> panel)
     builder,
   }) => ReaderPanelHandle<T>.open(
     owner,
     placement: placement,
+    fitSide: fitSide,
     size: size,
     semanticLabel: semanticLabel,
     builder: builder,

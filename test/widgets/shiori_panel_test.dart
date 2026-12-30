@@ -139,7 +139,9 @@ void main() {
         expect(tester.state(find.byType(StatefulBuilder).last), same(state));
         expect(
           find.byType(BottomSheet),
-          width < 840 ? findsOneWidget : findsNothing,
+          (side == null ? width < 840 : width >= 840)
+              ? findsOneWidget
+              : findsNothing,
         );
         expect(tester.takeException(), isNull);
         await tester.tap(find.text('Close $opens'));

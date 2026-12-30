@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -472,7 +473,11 @@ void main() {
           rect.right,
           moreOrLessEquals(size.width - ReaderPanelRoute.margin),
         );
-        expect(rect.top, ReaderPanelRoute.margin);
+        expect(rect.center.dy, size.height / 2);
+        expect(
+          rect.height,
+          lessThan(size.height - 2 * ReaderPanelRoute.margin),
+        );
         expect(
           rect.width,
           ReaderPanelRoute.sideWidth(ReaderPanelPlacement.end, size.width),
@@ -538,10 +543,7 @@ void main() {
         tester.view.physicalSize = const Size(1000, 700);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(
-          tester.getRect(panel).bottom,
-          moreOrLessEquals(700 - ReaderPanelRoute.margin),
-        );
+        expect(tester.getRect(panel).center.dy, moreOrLessEquals(350));
 
         await mouse.moveTo(tester.getCenter(inPanel(find.byType(Slider))));
         await tester.pumpAndSettle();
@@ -807,6 +809,98 @@ void main() {
       expect(tester.takeException(), isNull);
     }, variant: windows);
   });
+
+  testWidgets(
+    'split toolbars and open panels follow the fold without remounting',
+    (tester) async {
+      void hinge(Rect bounds) {
+        tester.view.displayFeatures = [
+          ui.DisplayFeature(
+            bounds: bounds,
+            type: ui.DisplayFeatureType.hinge,
+            state: ui.DisplayFeatureState.postureHalfOpened,
+          ),
+        ];
+      }
+
+      final h = await pumpReader(tester, size: const Size(466, 678));
+      await tester.tap(find.byIcon(Icons.list));
+      await tester.pumpAndSettle();
+      final contents = find.byType(ReaderContentsPanel);
+      final original = tester.state(contents);
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(900, 660);
+      hinge(const Rect.fromLTWH(400, 0, 40, 660));
+      await tester.pumpAndSettle();
+      expect(tester.state(contents), same(original));
+      expect(inPanel(find.text('Volume chapter')), findsOneWidget);
+      expect(tester.getRect(panel).right, lessThan(400));
+      expect(inPanel(find.byTooltip('Close')), findsOneWidget);
+      await tester.tap(inPanel(find.byTooltip('Close')));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byIcon(Icons.list)).right, lessThan(400));
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('reader-chapter-title')))
+            .right,
+        lessThan(400),
+      );
+      final progress = find.byKey(const ValueKey('reader-progress-text'));
+      expect(tester.getRect(progress).left, greaterThan(440));
+      final generation = h.pages.layoutGeneration;
+      await tester.tap(progress);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(panel).left, greaterThan(440));
+      expect(h.pages.layoutGeneration, generation);
+      hinge(const Rect.fromLTWH(0, 280, 900, 20));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(panel).bottom, lessThan(280));
+      expect(
+        tester.getRect(find.byType(PagedReaderViewport)).top,
+        greaterThan(300),
+      );
+      await tester.tap(inPanel(find.byTooltip('Close')));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(progress).top, greaterThan(300));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'folding preserves settings edits and scroll; dragging dismisses the sheet',
+    (tester) async {
+      final h = await pumpReader(tester, size: const Size(800, 420));
+      await tester.tap(find.byTooltip('Reading settings'));
+      await tester.pumpAndSettle();
+      final settings = find.byType(ReaderSettingsPanel);
+      final panelState = tester.state(settings);
+      final prefs = tester.widget<ReaderSettingsPanel>(settings).preferences;
+      prefs.update(prefs.value.copyWith(fontSize: 24));
+      await tester.pumpAndSettle();
+      final scroll = find
+          .descendant(of: settings, matching: find.byType(Scrollable))
+          .first;
+      final position = tester.state<ScrollableState>(scroll).position;
+      position.jumpTo(50);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(390, 550);
+      await tester.pumpAndSettle();
+      expect(tester.state(settings), same(panelState));
+      expect(tester.widget<ReaderSettingsPanel>(settings).sheet, isTrue);
+      expect(prefs.value.fontSize, 24);
+      expect(tester.state<ScrollableState>(scroll).position.pixels, 50);
+      final sheet = tester.getRect(find.byType(BottomSheet));
+      await tester.dragFrom(
+        sheet.topCenter + const Offset(0, 12),
+        Offset(0, sheet.height * .8),
+      );
+      await tester.pumpAndSettle();
+      expect(settings, findsNothing);
+      expect(h.store.value.fontSize, 24);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets(
     'touch platforms keep the reader sheets',

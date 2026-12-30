@@ -220,6 +220,70 @@ void main() {
   }
 
   testWidgets(
+    'folding keeps one live search, draft, focus and results',
+    (tester) async {
+      final reader = await f.mount(
+        tester,
+        size: const Size(390, 844),
+        repositoryFactory: ReaderSearchRepository.new,
+      );
+      final repo = reader.repository as ReaderSearchRepository;
+      final gate = repo.queryGate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      final state = search(reader, tester);
+      final input = find.byKey(const ValueKey('reader-search-input'));
+      final searchPanel = find.byType(ReaderSearchPanel);
+      final viewport = reader.view(tester).viewportController!;
+      final generation = viewport.layoutGeneration;
+      await f.toggle(tester);
+      await tester.tap(find.byKey(const ValueKey('reader-search-open')));
+      await tester.pumpAndSettle();
+      expect(viewport.layoutGeneration, generation);
+      final mounted = tester.state(searchPanel);
+      final route = ModalRoute.of(tester.element(searchPanel));
+      late Future<void> pending;
+      await tester.runAsync(() async {
+        pending = state.submit('later');
+      });
+      await tester.pump();
+      await tester.enterText(input, 'a draft');
+      final field = tester.widget<TextField>(input);
+      tester.view.physicalSize = const Size(800, 720);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byKey(const ValueKey('reader-panel')), findsOneWidget);
+      expect(state.loading, isTrue);
+      expect(tester.state(searchPanel), same(mounted));
+      expect(ModalRoute.of(tester.element(searchPanel)), same(route));
+      expect(tester.widget<TextField>(input).focusNode, same(field.focusNode));
+      expect(field.focusNode!.hasFocus, isTrue);
+      expect(field.controller!.text, 'a draft');
+      await tester.runAsync(() async {
+        gate.complete();
+        await pending;
+      });
+      await tester.pumpAndSettle();
+      final first = state.hitAt(0);
+      expect(first, isNotNull);
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(tester.state(searchPanel), same(mounted));
+      expect(tester.widget<TextField>(input).controller!.text, 'a draft');
+      expect(field.focusNode!.hasFocus, isTrue);
+      expect(state.hitAt(0), first);
+      expect(
+        find.byKey(const ValueKey('reader-search-result-0')),
+        findsOneWidget,
+      );
+      expect(repo.sessions, hasLength(1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
     'touch search dismisses the keyboard, reopens on the selected hit and refocuses on clear',
     (tester) async {
       final reader = await f.mount(

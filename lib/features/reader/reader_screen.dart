@@ -497,6 +497,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     builder,
     ShioriSheetSize size = ShioriSheetSize.fit,
     ReaderPanelKind kind = ReaderPanelKind.standard,
+    bool fitSide = false,
     Color? barrierColor,
   }) {
     if (!_interactive) return null;
@@ -507,6 +508,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         semanticLabel: semanticLabel,
         size: size,
         owned: kind == ReaderPanelKind.settings,
+        fitSide: fitSide,
         barrierColor: barrierColor,
         themeChanges: _preferences,
         theme: (context) => readerTheme(
@@ -560,6 +562,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
     final panel = _openPanel<void>(
       ReaderPanelPlacement.end,
       size: readerNoteSheetSize(context),
+      fitSide: true,
       semanticLabel: AppLocalizations.of(context).readerFootnote(note.label),
       builder: (context, panel) => ReadingActivity(
         book: widget.content.key.novelKey,
@@ -1439,15 +1442,26 @@ class _ReaderContentViewState extends State<ReaderContentView>
                                         child: ListenableBuilder(
                                           listenable: _preferences,
                                           builder: (context, _) => visible
-                                              ? _toolbars(context)
-                                              : _runningChrome(context),
+                                              ? _toolbars(
+                                                  context,
+                                                  geometry: geometry,
+                                                )
+                                              : Padding(
+                                                  padding: geometry.frame,
+                                                  child: _runningChrome(
+                                                    context,
+                                                    geometry,
+                                                  ),
+                                                ),
                                         ),
                                       ),
                                     ),
                               ),
                               if (_hintVisible && widget.completion == null)
                                 ReaderControlsHint(
+                                  frame: geometry.frame,
                                   pageWidth: geometry.body.width,
+                                  splitGap: geometry.splitGap,
                                   wheelTurnsPages: !_usesPresentation,
                                   onDismiss: _dismissHint,
                                 ),
@@ -1506,89 +1520,107 @@ class _ReaderContentViewState extends State<ReaderContentView>
     BookTerminalState state,
   ) {
     final metrics = ReaderChromeMetrics.of(context);
+    final media = MediaQuery.of(context);
+    final regions = WindowRegions.of(media);
+    final pane = media.removeDisplayFeatures(regions.primary);
     return ColoredBox(
       color: Theme.of(context).scaffoldBackgroundColor,
-      child: SafeArea(
-        child: Listener(
-          onPointerSignal: _scrollPage,
-          onPointerDown: _pointerDown,
-          onPointerUp: (event) => _pointerUp(context, event),
-          child: ValueListenableBuilder<bool>(
-            valueListenable: _chrome,
-            builder: (context, visible, _) => Stack(
-              clipBehavior: Clip.none,
-              fit: StackFit.expand,
-              children: [
-                ReaderCompletionPage(
-                  state: state,
-                  title: _bookTitle,
-                  style: style,
-                  chromeVisible: visible,
-                  pageSize: pageSize,
-                  contentOrigin: Offset(_pageInsets.left, _pageInsets.top),
-                  padding: EdgeInsets.only(
-                    top: metrics.topBar,
-                    bottom: metrics.bottomBar,
-                  ),
-                  onPrevious: () => _run(context, ReaderCommand.previousPage),
-                  onToggleChrome: () =>
-                      _run(context, ReaderCommand.toggleControls),
-                  onDrag: _usesPresentation
-                      ? null
-                      : (grip) => _completionTransition.currentState?.begin(
-                          false,
-                          grip,
-                        ),
-                  onExit: () {
-                    if (_interactive) _actions.exitToShelf?.call();
-                  },
-                  onCatalog: () => _run(context, ReaderCommand.contents),
-                  onRestart: () {
-                    if (_interactive) _actions.restart?.call();
-                  },
-                ),
-                ReaderChromeSwitcher(
-                  child: visible
-                      ? KeyedSubtree(
-                          key: ReaderChromeSwitcher.toolbarsKey,
-                          child: ListenableBuilder(
-                            listenable: _preferences,
-                            builder: (context, _) =>
-                                _toolbars(context, completion: true),
-                          ),
-                        )
-                      : ShioriCapabilities.of(context).immersiveSystemUi
-                      ? KeyedSubtree(
-                          key: const ValueKey('reader-completion-status'),
-                          child: Stack(
-                            children: [
-                              Positioned(
-                                bottom: 0,
-                                left: _margin,
-                                right: _margin,
-                                height: metrics.footer,
-                                child: IgnorePointer(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: ReaderChromeMetrics.inner,
-                                      bottom: ReaderChromeMetrics.edge,
-                                    ),
-                                    child: const Center(
-                                      child: ReaderStatusRow(
-                                        progress: SizedBox.shrink(),
+      child: Padding(
+        padding: regions.primaryInsets,
+        child: MediaQuery(
+          data: pane,
+          child: SafeArea(
+            child: Listener(
+              onPointerSignal: _scrollPage,
+              onPointerDown: _pointerDown,
+              onPointerUp: (event) => _pointerUp(context, event),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _chrome,
+                builder: (context, visible, _) => Stack(
+                  clipBehavior: Clip.none,
+                  fit: StackFit.expand,
+                  children: [
+                    ReaderCompletionPage(
+                      state: state,
+                      title: _bookTitle,
+                      style: style,
+                      chromeVisible: visible,
+                      pageSize: regions.second == null
+                          ? pageSize
+                          : regions.primary.size,
+                      contentOrigin: Offset(
+                        pane.padding.left,
+                        pane.padding.top,
+                      ),
+                      padding: EdgeInsets.only(
+                        top: metrics.topBar,
+                        bottom: metrics.bottomBar,
+                      ),
+                      onPrevious: () =>
+                          _run(context, ReaderCommand.previousPage),
+                      onToggleChrome: () =>
+                          _run(context, ReaderCommand.toggleControls),
+                      onDrag: _usesPresentation
+                          ? null
+                          : (grip) => _completionTransition.currentState?.begin(
+                              false,
+                              grip,
+                            ),
+                      onExit: () {
+                        if (_interactive) _actions.exitToShelf?.call();
+                      },
+                      onCatalog: () => _run(context, ReaderCommand.contents),
+                      onRestart: () {
+                        if (_interactive) _actions.restart?.call();
+                      },
+                    ),
+                    ReaderChromeSwitcher(
+                      child: visible
+                          ? KeyedSubtree(
+                              key: ReaderChromeSwitcher.toolbarsKey,
+                              child: ListenableBuilder(
+                                listenable: _preferences,
+                                builder: (context, _) => _toolbars(
+                                  context,
+                                  completion: true,
+                                  completionInsets: pane.padding,
+                                ),
+                              ),
+                            )
+                          : ShioriCapabilities.of(context).immersiveSystemUi
+                          ? KeyedSubtree(
+                              key: const ValueKey('reader-completion-status'),
+                              child: Stack(
+                                children: [
+                                  Positioned(
+                                    bottom: 0,
+                                    left: _margin,
+                                    right: _margin,
+                                    height: metrics.footer,
+                                    child: IgnorePointer(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: ReaderChromeMetrics.inner,
+                                          bottom: ReaderChromeMetrics.edge,
+                                        ),
+                                        child: const Center(
+                                          child: ReaderStatusRow(
+                                            progress: SizedBox.shrink(),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
-                          ),
-                        )
-                      : const SizedBox.shrink(
-                          key: ValueKey('reader-completion-none'),
-                        ),
+                            )
+                          : const SizedBox.shrink(
+                              key: ValueKey('reader-completion-none'),
+                            ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -2014,6 +2046,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
       ReaderPanelPlacement.end,
       semanticLabel: basis.title,
       kind: ReaderPanelKind.progress,
+      fitSide: true,
       builder: (context, panel) =>
           progress(([then]) => panel.close(then), () => _panels.owns(panel)),
     );
@@ -2058,7 +2091,7 @@ class _ReaderContentViewState extends State<ReaderContentView>
         },
       );
 
-  Widget _runningChrome(BuildContext context) {
+  Widget _runningChrome(BuildContext context, ReaderPageGeometry geometry) {
     final l = AppLocalizations.of(context);
     final label = Theme.of(context).textTheme.labelSmall ?? const TextStyle();
     final metrics = ReaderChromeMetrics.of(context);
@@ -2074,6 +2107,8 @@ class _ReaderContentViewState extends State<ReaderContentView>
     );
     Widget running(double width) => ReaderRunningChrome(
       returnWidth: width,
+      chapter: _effectiveChapterTitle,
+      splitGap: geometry.splitGap,
       metrics: metrics,
       margin: _margin,
       title: widget.runningTitle ?? widget.content.title,
@@ -2101,7 +2136,13 @@ class _ReaderContentViewState extends State<ReaderContentView>
         final label =
             widget.actions.previousLocationLabel ?? l.readerPreviousLocation;
         final width = visible && phase == ReaderQuickReturn.labeled
-            ? ReaderLocationReturn.widthFor(context, label)
+            ? ReaderLocationReturn.widthFor(
+                context,
+                label,
+                availableWidth: geometry.splitGap > 0
+                    ? (geometry.body.width - geometry.splitGap) / 2
+                    : geometry.body.width,
+              )
             : kMinInteractiveDimension;
         return Stack(
           children: [
@@ -2154,42 +2195,82 @@ class _ReaderContentViewState extends State<ReaderContentView>
       if (_can(command)) (command, label),
   ];
 
-  Widget _toolbars(BuildContext context, {bool completion = false}) {
+  Widget _toolbars(
+    BuildContext context, {
+    bool completion = false,
+    EdgeInsets? completionInsets,
+    ReaderPageGeometry? geometry,
+  }) {
+    final frame = geometry?.frame ?? EdgeInsets.zero;
+    final splitGap = geometry?.splitGap ?? 0;
+    final pane = geometry?.paneInsets ?? EdgeInsets.zero;
+    // The surface reaches the pane edges. Only the controls follow the
+    // capped reading width, so there is no floating strip on wide panes.
+    final inset =
+        completionInsets ??
+        EdgeInsets.fromLTRB(
+          pane.left > 0 ? 0 : _pageInsets.left,
+          pane.top > 0 ? 0 : _pageInsets.top,
+          pane.right > 0 ? 0 : _pageInsets.right,
+          pane.bottom > 0 ? 0 : _pageInsets.bottom,
+        );
+    final controls = splitGap > 0
+        ? frame
+        : ShioriCapabilities.of(context).touchFirst
+        ? EdgeInsets.symmetric(
+            horizontal:
+                (frame.horizontal - pane.horizontal).clamp(0, double.infinity) /
+                2,
+          )
+        : EdgeInsets.zero;
     final l = AppLocalizations.of(context);
     return AnimatedBuilder(
       animation: _readingPosition,
-      builder: (context, _) => ReaderToolbars(
-        metrics: ReaderChromeMetrics.of(context),
-        insets: _pageInsets,
-        top: ReaderTopBar(
-          title: completion ? _bookTitle : _effectiveChapterTitle,
-          disabledCommands: _actions.bookmarkSupported
-              ? const {}
-              : const {ReaderCommand.toggleBookmark},
-          returnToOrigin: widget.returnToOrigin,
-          returnToOriginIcon: widget.returnToOriginIcon,
-          onToggleBookmark: _actions.bookmarkSupported
-              ? _command(context, ReaderCommand.toggleBookmark)
-              : null,
-          bookmarked:
-              _actions.bookmarkSupported &&
-              _actions.isBookmarked?.call() == true,
-          showSearch: widget.search != null,
-          onSearch: _command(context, ReaderCommand.search),
-          onLeave: () => _leave(context),
-          menu: _menu(l),
-          onMenu: (command) => _run(context, command),
-        ),
-        bottom: ReaderBottomBar(
-          contentsTooltip:
-              _contentsLayers(context).firstOrNull?.label ?? l.catalogTitle,
-          onContents: _command(context, ReaderCommand.contents),
-          showProgress: !completion,
-          progress: completion
-              ? const SizedBox.shrink()
-              : _progressLabel(l.readerChapterPercent, toolbar: true),
-          onProgress: _command(context, ReaderCommand.progress),
-          onSettings: _command(context, ReaderCommand.settings),
+      builder: (context, _) => Padding(
+        padding: pane,
+        child: ReaderToolbars(
+          metrics: ReaderChromeMetrics.of(context),
+          insets: inset,
+          top: Padding(
+            padding: controls,
+            child: ReaderTopBar(
+              splitGap: splitGap,
+              title: completion ? _bookTitle : _effectiveChapterTitle,
+              disabledCommands: _actions.bookmarkSupported
+                  ? const {}
+                  : const {ReaderCommand.toggleBookmark},
+              returnToOrigin: widget.returnToOrigin,
+              returnToOriginIcon: widget.returnToOriginIcon,
+              onToggleBookmark: _actions.bookmarkSupported
+                  ? _command(context, ReaderCommand.toggleBookmark)
+                  : null,
+              bookmarked:
+                  _actions.bookmarkSupported &&
+                  _actions.isBookmarked?.call() == true,
+              showSearch: widget.search != null,
+              onSearch: _command(context, ReaderCommand.search),
+              onLeave: () => _leave(context),
+              menu: _menu(l),
+              onMenu: (command) => _run(context, command),
+            ),
+          ),
+          bottom: Padding(
+            padding: splitGap > 0 ? frame : EdgeInsets.zero,
+            child: ReaderBottomBar(
+              spread: geometry?.columns == 2,
+              singlePane: pane != EdgeInsets.zero,
+              splitGap: splitGap,
+              contentsTooltip:
+                  _contentsLayers(context).firstOrNull?.label ?? l.catalogTitle,
+              onContents: _command(context, ReaderCommand.contents),
+              showProgress: !completion,
+              progress: completion
+                  ? const SizedBox.shrink()
+                  : _progressLabel(l.readerChapterPercent, toolbar: true),
+              onProgress: _command(context, ReaderCommand.progress),
+              onSettings: _command(context, ReaderCommand.settings),
+            ),
+          ),
         ),
       ),
     );
@@ -2225,12 +2306,14 @@ class _PagePanels implements ReaderPanels {
   ReaderPanelHandle<T>? open<T>(
     ReaderPanelPlacement placement, {
     ShioriSheetSize size = ShioriSheetSize.tall,
+    bool fitSide = false,
     required String semanticLabel,
     required Widget Function(BuildContext context, ReaderPanelHandle<T> panel)
     builder,
   }) => live
       ? _page._openPanel<T>(
           placement,
+          fitSide: fitSide,
           size: size,
           semanticLabel: semanticLabel,
           builder: builder,

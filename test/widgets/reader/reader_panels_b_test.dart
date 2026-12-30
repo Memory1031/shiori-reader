@@ -989,7 +989,9 @@ void main() {
 
         await tester.tapAt(book.marker);
         await tester.pumpAndSettle();
-        final sheet = find.byType(BottomSheet);
+        final sheet = size.width > size.height
+            ? panel
+            : find.byType(BottomSheet);
         final note = find.byType(ReaderFootnotePanel);
         final scroll = tester.state<ScrollableState>(
           find.descendant(of: note, matching: find.byType(Scrollable)).first,

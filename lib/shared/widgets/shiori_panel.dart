@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app/theme/shiori_theme.dart';
+import '../window_layout.dart';
+import '../capabilities.dart';
 import 'desktop_content_frame.dart';
 import 'shiori_sheet.dart';
 
@@ -13,7 +15,7 @@ enum ShioriPanelSide { start, end }
 
 enum ShioriPanelPresentation { sheet, dialog, side }
 
-/// Presentation belongs to the open route, so resizing cannot double-frame it.
+/// Descendants read the active surface, not the size of the outer window.
 class ShioriPanelScope extends InheritedWidget {
   const ShioriPanelScope({
     super.key,
@@ -50,8 +52,7 @@ class ShioriPanelScope extends InheritedWidget {
 }
 
 /// One policy for panel interactions: compact sheet, wide app dialog or reader
-/// side panel. The route keeps its presentation until closed and bounds it to
-/// the current viewport. Callers supply content, not platform/width branches.
+/// side panel. Reader tools can change surfaces without closing their route.
 ModalRoute<T> shioriPanelRoute<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -59,6 +60,7 @@ ModalRoute<T> shioriPanelRoute<T>(
   ShioriPanelSide? side,
   ShioriSheetSize size = ShioriSheetSize.fit,
   bool owned = false,
+  bool fitSide = false,
   bool dismissible = true,
   Color? barrierColor,
   String? semanticLabel,
@@ -84,7 +86,10 @@ ModalRoute<T> shioriPanelRoute<T>(
       ),
     ),
   );
-  if (presentation == ShioriPanelPresentation.sheet) {
+  if (presentation == ShioriPanelPresentation.sheet &&
+      (side == null ||
+          (ShioriCapabilities.of(context).pointerFirst &&
+              WindowRegions.of(MediaQuery.of(context)).second == null))) {
     return shioriSheetRoute<T>(
       context,
       builder: builder,
@@ -98,6 +103,9 @@ ModalRoute<T> shioriPanelRoute<T>(
   if (side != null) {
     return ShioriSidePanelRoute<T>(
       placement: side,
+      size: size,
+      owned: owned,
+      fitSide: fitSide,
       builder: builder,
       wrapper: (child) => wrap((_) => child),
       semanticLabel: semanticLabel,
@@ -128,6 +136,7 @@ Future<T?> showShioriPanel<T>(
   ShioriPanelSide? side,
   ShioriSheetSize size = ShioriSheetSize.fit,
   bool owned = false,
+  bool fitSide = false,
   bool dismissible = true,
   Color? barrierColor,
   String? semanticLabel,
@@ -139,6 +148,7 @@ Future<T?> showShioriPanel<T>(
     builder: builder,
     dialogBuilder: dialogBuilder,
     side: side,
+    fitSide: fitSide,
     size: size,
     owned: owned,
     dismissible: dismissible,
@@ -160,6 +170,9 @@ bool shioriPanelIsOpen(ModalRoute<dynamic> route) =>
 class ShioriSidePanelRoute<T> extends PopupRoute<T> {
   ShioriSidePanelRoute({
     required this.placement,
+    this.size = ShioriSheetSize.fit,
+    this.owned = false,
+    this.fitSide = false,
     required this.builder,
     required this.barrierLabel,
     required Duration duration,
@@ -185,6 +198,10 @@ class ShioriSidePanelRoute<T> extends PopupRoute<T> {
   static const reveal = 56.0;
 
   final ShioriPanelSide placement;
+  final ShioriSheetSize size;
+  final bool owned, fitSide;
+  // Reparent the live controls, including their text input and scroll state.
+  final _contentKey = GlobalKey();
   final WidgetBuilder builder;
   final String? semanticLabel;
   final Widget Function(Widget)? wrapper;
@@ -245,28 +262,119 @@ class ShioriSidePanelRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    final content = SafeArea(
-      child: LayoutBuilder(
-        builder: (context, bounds) => _side(context, bounds),
-      ),
-    );
+    final content = Builder(builder: _layout);
     return wrapper?.call(content) ?? content;
   }
 
-  Widget _side(BuildContext context, BoxConstraints bounds) => Align(
-    alignment: placement == ShioriPanelSide.start
-        ? AlignmentDirectional.centerStart
-        : AlignmentDirectional.centerEnd,
-    child: Padding(
-      padding: const EdgeInsets.all(margin),
-      child: SizedBox(
-        key: const ValueKey('reader-panel'),
-        width: sideWidth(placement, bounds.maxWidth),
-        height: math.max(0, bounds.maxHeight - 2 * margin),
-        child: _surface(context, Builder(builder: builder)),
+  Widget _layout(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final regions = WindowRegions.of(media);
+    final window = Offset.zero & media.size;
+    final safe = media.viewPadding.deflateRect(window);
+    final other = regions.second;
+    final start =
+        (placement == ShioriPanelSide.start) ==
+        (Directionality.of(context) == TextDirection.ltr);
+    Rect pane = safe;
+    if (other != null) {
+      final preferred = regions.sideBySide
+          ? (start ? regions.first : other)
+          : (regions.primary == regions.first ? other : regions.first);
+      pane = preferred.intersect(safe);
+      // A thin strip beyond an asymmetric fold cannot host a usable form.
+      if (pane.width < 320 || pane.height < 240) {
+        pane = regions.primary.intersect(safe);
+      }
+    }
+    // Desktop keeps its opening presentation. Touch windows can unfold or
+    // rotate while a panel is active; reserve a page beside a 360-wide panel.
+    final room =
+        safe.width >= 2 * (360 + 2 * margin) && safe.width > safe.height;
+    final side =
+        ShioriCapabilities.of(context).pointerFirst ||
+        other != null ||
+        safe.width >= ShioriLayout.page ||
+        room ||
+        shortTouchWindow(context);
+    final controls = ShioriPanelScope(
+      key: _contentKey,
+      presentation: side
+          ? ShioriPanelPresentation.side
+          : ShioriPanelPresentation.sheet,
+      child: Builder(builder: builder),
+    );
+    if (!side) {
+      return SafeArea(
+        bottom: false,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: AnimatedBuilder(
+            animation: _curved,
+            builder: (context, child) => FractionalTranslation(
+              translation: Offset(0, 1 - _curved.value),
+              child: child,
+            ),
+            child: BottomSheet(
+              animationController: controller,
+              enableDrag: dismissible,
+              showDragHandle: !owned && dismissible,
+              backgroundColor: owned ? Colors.transparent : null,
+              onClosing: () {
+                if (isCurrent) navigator!.pop();
+              },
+              builder: (_) => shioriSheetBody(
+                controls,
+                size,
+                owned: owned,
+                dismissible: dismissible,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final preferredWidth = sideWidth(placement, safe.width);
+    final largeType = media.textScaler.scale(16) > 20;
+    final width = math.max(
+      0.0,
+      math.min(
+        fitSide && largeType && ShioriCapabilities.of(context).touchFirst
+            ? math.max(preferredWidth, math.min(400.0, safe.width / 2 - margin))
+            : preferredWidth,
+        pane.width - 2 * margin,
       ),
-    ),
-  );
+    );
+    final height = math.max(0.0, pane.height - 2 * margin);
+    // Only the part of the keyboard inside this pane obscures a search field.
+    final ime =
+        (pane.bottom - margin - (window.bottom - media.viewInsets.bottom))
+            .clamp(0.0, height);
+    final local = media.copyWith(
+      padding: EdgeInsets.zero,
+      viewPadding: EdgeInsets.zero,
+      viewInsets: media.viewInsets.copyWith(bottom: ime),
+    );
+    return _sideTransition(
+      start,
+      Padding(
+        padding: EdgeInsets.fromLTRB(
+          pane.left + margin,
+          pane.top + margin,
+          window.right - pane.right + margin,
+          window.bottom - pane.bottom + margin,
+        ),
+        child: Align(
+          alignment: start ? Alignment.centerLeft : Alignment.centerRight,
+          child: SizedBox(
+            key: const ValueKey('reader-panel'),
+            width: width,
+            height: fitSide ? null : height,
+            child: _surface(context, MediaQuery(data: local, child: controls)),
+          ),
+        ),
+      ),
+    );
+  }
 
   // Made once: a curve listens to its parent until it is disposed.
   CurvedAnimation? _curve;
@@ -288,17 +396,9 @@ class ShioriSidePanelRoute<T> extends PopupRoute<T> {
     super.dispose();
   }
 
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
+  Widget _sideTransition(bool towardStart, Widget child) {
     final curved = _curved;
     final fade = FadeTransition(opacity: curved, child: child);
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    final towardStart = (placement == ShioriPanelSide.start) != rtl;
     return AnimatedBuilder(
       animation: curved,
       builder: (context, child) => Transform.translate(

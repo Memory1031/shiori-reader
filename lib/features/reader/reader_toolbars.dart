@@ -28,6 +28,7 @@ class ReaderTopBar extends StatelessWidget {
   const ReaderTopBar({
     super.key,
     required this.title,
+    this.splitGap = 0,
     required this.onLeave,
     required this.menu,
     required this.onMenu,
@@ -40,6 +41,7 @@ class ReaderTopBar extends StatelessWidget {
     this.onToggleBookmark,
   });
   final String title;
+  final double splitGap;
   final Set<ReaderCommand> disabledCommands;
   final bool showSearch;
   final VoidCallback? onSearch, onToggleBookmark;
@@ -56,73 +58,86 @@ class ReaderTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final hasMenu = menu.any((item) => !disabledCommands.contains(item.$1));
-    return Row(
-      children: [
-        if (returnToOriginIcon case final icon?)
-          IconButton(
-            tooltip: l.readerLinkReturn,
-            onPressed: onLeave,
-            icon: Icon(icon),
-          )
-        else if (returnToOrigin)
-          TextButton(onPressed: onLeave, child: Text(l.readerLinkReturn))
-        else
-          BackButton(onPressed: onLeave),
-        Expanded(
-          child: Tooltip(
-            message: title,
-            child: Text(
-              title,
-              key: const ValueKey('reader-chapter-title'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
+    final leading = [
+      if (returnToOriginIcon case final icon?)
+        IconButton(
+          tooltip: l.readerLinkReturn,
+          onPressed: onLeave,
+          icon: Icon(icon),
+        )
+      else if (returnToOrigin)
+        TextButton(onPressed: onLeave, child: Text(l.readerLinkReturn))
+      else
+        BackButton(onPressed: onLeave),
+      Expanded(
+        child: Tooltip(
+          message: title,
+          child: Text(
+            title,
+            key: const ValueKey('reader-chapter-title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
-        if (onToggleBookmark != null)
-          IconButton(
-            key: const ValueKey('reader-bookmark-toggle'),
-            tooltip: bookmarked ? l.readerBookmarkRemove : l.readerBookmarkAdd,
-            onPressed: onToggleBookmark,
-            isSelected: bookmarked,
-            icon: const Icon(Icons.bookmark_border_rounded),
-            selectedIcon: Icon(
-              Icons.bookmark_rounded,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+      ),
+    ];
+    final actions = [
+      if (onToggleBookmark != null)
+        IconButton(
+          key: const ValueKey('reader-bookmark-toggle'),
+          tooltip: bookmarked ? l.readerBookmarkRemove : l.readerBookmarkAdd,
+          onPressed: onToggleBookmark,
+          isSelected: bookmarked,
+          icon: const Icon(Icons.bookmark_border_rounded),
+          selectedIcon: Icon(
+            Icons.bookmark_rounded,
+            color: Theme.of(context).colorScheme.primary,
           ),
-        if (showSearch)
-          IconButton(
-            key: const ValueKey('reader-search-open'),
-            tooltip: l.readerSearchBook,
-            onPressed: onSearch,
-            icon: const Icon(Icons.search),
-          ),
-        if (hasMenu)
-          PopupMenuButton<ReaderCommand>(
-            tooltip: l.moreActions,
-            icon: const Icon(Icons.more_horiz),
-            onSelected: onMenu,
-            itemBuilder: (_) => [
-              for (final (index, (action, label)) in menu.indexed) ...[
-                if (index > 0 &&
-                    _menuGroup(menu[index - 1].$1) != _menuGroup(action))
-                  const PopupMenuDivider(height: ShioriSpace.small),
-                ShioriMenuItem(
-                  icon: _menuIcon(action),
-                  value: action,
-                  label: label,
-                  enabled: !disabledCommands.contains(action),
-                  disabledReason: action == ReaderCommand.toggleBookmark
-                      ? l.bookmarkUnsupported
-                      : null,
-                ),
-              ],
+        ),
+      if (showSearch)
+        IconButton(
+          key: const ValueKey('reader-search-open'),
+          tooltip: l.readerSearchBook,
+          onPressed: onSearch,
+          icon: const Icon(Icons.search),
+        ),
+      if (hasMenu)
+        PopupMenuButton<ReaderCommand>(
+          tooltip: l.moreActions,
+          icon: const Icon(Icons.more_horiz),
+          onSelected: onMenu,
+          itemBuilder: (_) => [
+            for (final (index, (action, label)) in menu.indexed) ...[
+              if (index > 0 &&
+                  _menuGroup(menu[index - 1].$1) != _menuGroup(action))
+                const PopupMenuDivider(height: ShioriSpace.small),
+              ShioriMenuItem(
+                icon: _menuIcon(action),
+                value: action,
+                label: label,
+                enabled: !disabledCommands.contains(action),
+                disabledReason: action == ReaderCommand.toggleBookmark
+                    ? l.bookmarkUnsupported
+                    : null,
+              ),
             ],
-          )
-        else if (!showSearch && onToggleBookmark == null)
-          const SizedBox(width: ShioriSpace.page),
+          ],
+        )
+      else if (!showSearch && onToggleBookmark == null)
+        const SizedBox(width: ShioriSpace.page),
+    ];
+    if (splitGap == 0) return Row(children: [...leading, ...actions]);
+    return Row(
+      children: [
+        Expanded(child: Row(children: leading)),
+        SizedBox(width: splitGap),
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: actions,
+          ),
+        ),
       ],
     );
   }
@@ -162,9 +177,15 @@ class ReaderBottomBar extends StatelessWidget {
     required this.onSettings,
     this.progressKey,
     this.showProgress = true,
+    this.spread = false,
+    this.singlePane = false,
+    this.splitGap = 0,
   });
   final String contentsTooltip;
   final bool showProgress;
+  final bool spread;
+  final bool singlePane;
+  final double splitGap;
 
   /// Null while the command is unavailable.
   final VoidCallback? onContents, onProgress, onSettings;
@@ -186,7 +207,9 @@ class ReaderBottomBar extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final grouped = DesktopLayoutScope.useDesktopPage(context);
+    final grouped =
+        (!singlePane && DesktopLayoutScope.useDesktopPage(context)) ||
+        (spread && ShioriCapabilities.of(context).touchFirst);
     String tip(String action, String shortcut) =>
         ShioriCapabilities.of(context).pointerFirst
         ? l.readerShortcutTooltip(
@@ -236,7 +259,10 @@ class ReaderBottomBar extends StatelessWidget {
     );
     final settings = Tooltip(
       message: tip(l.readerSettings, ReaderShortcutLabels.settings),
-      child: grouped
+      child:
+          grouped &&
+              (splitGap == 0 ||
+                  MediaQuery.textScalerOf(context).scale(16) <= 24)
           ? TextButton.icon(
               onPressed: onSettings,
               style: actionStyle,
@@ -256,6 +282,24 @@ class ReaderBottomBar extends StatelessWidget {
               ),
             ),
     );
+    if (splitGap > 0) {
+      return Row(
+        children: [
+          Expanded(child: Center(child: contents())),
+          SizedBox(width: splitGap),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(child: progress),
+                const SizedBox(width: ShioriSpace.small),
+                settings,
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     if (!grouped) {
       return LayoutBuilder(
         builder: (context, bounds) {
@@ -542,6 +586,8 @@ class ReaderRunningChrome extends StatelessWidget {
     required this.progress,
     required this.statusRow,
     this.returnWidth = 0,
+    this.chapter,
+    this.splitGap = 0,
   });
   final ReaderChromeMetrics metrics;
 
@@ -551,6 +597,8 @@ class ReaderRunningChrome extends StatelessWidget {
   final Widget progress;
   final bool statusRow;
   final double returnWidth;
+  final String? chapter;
+  final double splitGap;
 
   @override
   Widget build(BuildContext context) {
@@ -563,6 +611,20 @@ class ReaderRunningChrome extends StatelessWidget {
       returnWidth + ShioriSpace.small,
       double.infinity,
     );
+    Widget heading(String text, String key) => Center(
+      child: Text(
+        text,
+        key: ValueKey(key),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: muted,
+          fontWeight: FontWeight.w400,
+        ),
+      ),
+    );
+    final book = heading(title, 'reader-running-title');
     return IgnorePointer(
       child: Stack(
         children: [
@@ -576,19 +638,19 @@ class ReaderRunningChrome extends StatelessWidget {
                 top: ReaderChromeMetrics.edge,
                 bottom: ReaderChromeMetrics.inner,
               ),
-              child: Center(
-                child: Text(
-                  title,
-                  key: const ValueKey('reader-running-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: muted,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ),
+              child: splitGap == 0
+                  ? book
+                  : Row(
+                      children: [
+                        Expanded(child: book),
+                        SizedBox(
+                          width: splitGap + 2 * titleMargin - 2 * margin,
+                        ),
+                        Expanded(
+                          child: heading(chapter!, 'reader-running-chapter'),
+                        ),
+                      ],
+                    ),
             ),
           ),
           Positioned(
@@ -604,7 +666,9 @@ class ReaderRunningChrome extends StatelessWidget {
               child: Center(
                 child: statusRow
                     ? ReaderStatusRow(progress: progress)
-                    : progress,
+                    : splitGap == 0
+                    ? progress
+                    : Align(alignment: Alignment.centerRight, child: progress),
               ),
             ),
           ),
@@ -684,7 +748,11 @@ class ReaderLocationReturn extends StatelessWidget {
   final double width;
   final VoidCallback onPressed;
 
-  static double widthFor(BuildContext context, String label) {
+  static double widthFor(
+    BuildContext context,
+    String label, {
+    double? availableWidth,
+  }) {
     final desired =
         kMinInteractiveDimension +
         ShioriSpace.tight +
@@ -695,7 +763,7 @@ class ReaderLocationReturn extends StatelessWidget {
         );
     // Keep at least two tap targets' worth of space for the running title.
     final available =
-        MediaQuery.sizeOf(context).width / 2 -
+        (availableWidth ?? MediaQuery.sizeOf(context).width) / 2 -
         kMinInteractiveDimension -
         ShioriSpace.small;
     return desired <= available ? desired : kMinInteractiveDimension;

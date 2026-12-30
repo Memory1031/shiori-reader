@@ -77,29 +77,40 @@ ModalBottomSheetRoute<T> shioriSheetRoute<T>(
     sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : null,
-    builder: (context) {
-      Widget child = owned
-          ? builder(context)
-          : SafeArea(top: false, child: builder(context));
-      if (!owned && !dismissible) {
-        child = Padding(
-          padding: const EdgeInsets.only(top: ShioriSpace.page),
-          child: child,
-        );
-      }
-      final factor = size.heightFactor;
-      if (factor == null) return child;
-      if (size == ShioriSheetSize.fitUpToTall) {
-        return LayoutBuilder(
-          builder: (_, bounds) => ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: bounds.maxHeight * factor),
-            child: child,
-          ),
-        );
-      }
-      return FractionallySizedBox(heightFactor: factor, child: child);
-    },
+    builder: (context) => shioriSheetBody(
+      builder(context),
+      size,
+      owned: owned,
+      dismissible: dismissible,
+    ),
   );
+}
+
+/// Shared sizing and gesture-inset treatment, including adaptive reader sheets.
+Widget shioriSheetBody(
+  Widget content,
+  ShioriSheetSize size, {
+  required bool owned,
+  required bool dismissible,
+}) {
+  Widget child = owned ? content : SafeArea(top: false, child: content);
+  if (!owned && !dismissible) {
+    child = Padding(
+      padding: const EdgeInsets.only(top: ShioriSpace.page),
+      child: child,
+    );
+  }
+  final factor = size.heightFactor;
+  if (factor == null) return child;
+  if (size == ShioriSheetSize.fitUpToTall) {
+    return LayoutBuilder(
+      builder: (_, bounds) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: bounds.maxHeight * factor),
+        child: child,
+      ),
+    );
+  }
+  return FractionallySizedBox(heightFactor: factor, child: child);
 }
 
 class _ShioriSheetRoute<T> extends ModalBottomSheetRoute<T> {

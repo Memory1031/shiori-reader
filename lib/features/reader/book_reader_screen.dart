@@ -25,6 +25,7 @@ import 'position/position_resolver.dart';
 import 'reader_screen.dart';
 import 'viewport/page_turn.dart';
 import '../cache/prefetch_sheet.dart';
+import '../../shared/window_layout.dart';
 import 'reader_cache_screen.dart';
 import '../../shared/source_image.dart';
 import '../../shared/widgets/shiori_feedback.dart';
@@ -2099,6 +2100,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
         : null;
     final panel = panels.open<LocalContentLink>(
       ReaderPanelPlacement.end,
+      fitSide: true,
       size: readerNoteSheetSize(panels.context),
       semanticLabel: AppLocalizations.of(context).readerLinks,
       builder: (context, panel) => ReaderNotesPanel(
@@ -2136,6 +2138,7 @@ class _BookReaderScreenState extends State<BookReaderScreen>
     if (_changing || _invalidated) return;
     final panel = panels.open<bool>(
       ReaderPanelPlacement.end,
+      fitSide: true,
       size: ShioriSheetSize.fitUpToTall,
       semanticLabel: AppLocalizations.of(context).prefetchTitle,
       builder: (context, panel) => ListenableBuilder(
@@ -3206,10 +3209,13 @@ class _BookReaderScreenState extends State<BookReaderScreen>
                         final bottom = chromeVisible
                             ? metrics.bottomBar + ShioriSpace.medium
                             : metrics.footer + ShioriSpace.small;
+                        final pane = WindowRegions.of(
+                          MediaQuery.of(context),
+                        ).primaryInsets;
                         return Positioned(
-                          left: ShioriSpace.item,
-                          right: ShioriSpace.item,
-                          bottom: bottom,
+                          left: pane.left + ShioriSpace.item,
+                          right: pane.right + ShioriSpace.item,
+                          bottom: pane.bottom + bottom,
                           child: SafeArea(
                             top: false,
                             child: Center(child: child),

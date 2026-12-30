@@ -57,6 +57,7 @@ Catalog catalog({bool synthetic = false, int groups = 4}) => Catalog(
 
 class BrowsingRepository implements NovelRepository {
   Catalog data = catalog();
+  int catalogLoads = 0;
   final changes = StreamController<Result<LoadResult<Catalog>>>.broadcast(
     sync: true,
   );
@@ -74,7 +75,11 @@ class BrowsingRepository implements NovelRepository {
     NovelKey key, {
     required ReadMode mode,
     required CancellationToken cancellation,
-  }) async => Success(loaded(data));
+  }) async {
+    catalogLoads++;
+    return Success(loaded(data));
+  }
+
   @override
   Future<Result<LoadResult<NovelDetail>>> loadDetail(
     NovelKey key, {
@@ -462,6 +467,29 @@ void main() {
       variant: TargetPlatformVariant.only(platform),
     );
   }
+
+  testWidgets(
+    'the same visible chapter survives a live sheet to side transition',
+    (tester) async {
+      final reader = OnlineReader();
+      await reader.mount(tester, size: const Size(390, 740));
+      await open(tester);
+      await layer(tester, ReaderContentsKind.book);
+      await browse(tester, 1150);
+      final before = visibleRow(tester).key;
+      expect(before, isNotNull);
+      final loads = reader.repository.catalogLoads;
+      tester.view.physicalSize = const Size(951, 669);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reader-panel')), findsOneWidget);
+      expect(visibleRow(tester).key, before);
+      tester.view.physicalSize = const Size(390, 740);
+      await tester.pumpAndSettle();
+      expect(visibleRow(tester).key, before);
+      expect(reader.repository.catalogLoads, loads);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets(
     'catalog selection failure preserves browsing; refresh invalidates it',

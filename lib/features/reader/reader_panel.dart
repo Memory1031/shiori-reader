@@ -23,6 +23,7 @@ Future<T?> showReaderPanel<T>(
   ReaderPanelPlacement placement = ReaderPanelPlacement.end,
   ShioriSheetSize size = ShioriSheetSize.fit,
   bool owned = false,
+  bool fitSide = false,
   Color? barrierColor,
   ThemeData Function(BuildContext)? theme,
   Listenable? themeChanges,
@@ -32,6 +33,7 @@ Future<T?> showReaderPanel<T>(
   side: placement,
   size: size,
   owned: owned,
+  fitSide: fitSide,
   barrierColor: barrierColor,
   theme: theme,
   themeChanges: themeChanges,
@@ -79,6 +81,7 @@ class ReaderPanelHandle<T> {
     Listenable? themeChanges,
     ShioriSheetSize size = ShioriSheetSize.fit,
     bool owned = false,
+    bool fitSide = false,
     Color? barrierColor,
   }) {
     final context = owner.context;
@@ -92,6 +95,7 @@ class ReaderPanelHandle<T> {
       builder: (context) => builder(context, handle),
       size: size,
       owned: owned,
+      fitSide: fitSide,
       barrierColor: barrierColor,
       semanticLabel: semanticLabel,
       theme: theme,
@@ -228,6 +232,7 @@ abstract interface class ReaderPanels {
   ReaderPanelHandle<T>? open<T>(
     ReaderPanelPlacement placement, {
     ShioriSheetSize size = ShioriSheetSize.tall,
+    bool fitSide = false,
     required String semanticLabel,
     required Widget Function(BuildContext context, ReaderPanelHandle<T> panel)
     builder,

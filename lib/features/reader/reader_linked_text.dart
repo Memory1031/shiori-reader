@@ -26,6 +26,7 @@ Future<void> showReaderFootnote(
   final book = ReadingBookScope.maybeOf(context);
   return showReaderPanel<void>(
     context,
+    fitSide: true,
     size: readerNoteSheetSize(context),
     builder: (context) {
       final panel = ReaderFootnotePanel(

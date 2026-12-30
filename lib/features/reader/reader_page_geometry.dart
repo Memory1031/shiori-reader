@@ -10,7 +10,15 @@ import 'reader_margin.dart';
 /// transform. [body] is in page coordinates; [padding] is inside SafeArea.
 @immutable
 final class ReaderPageGeometry {
-  const ReaderPageGeometry._(this.body, this.padding, this.columns, this.gap);
+  const ReaderPageGeometry._(
+    this.body,
+    this.padding,
+    this.columns,
+    this.gap,
+    this.frame,
+    this.splitGap,
+    this.paneInsets,
+  );
 
   static const _compactColumn = 340.0;
   static const _compactGap = 48.0;
@@ -20,6 +28,14 @@ final class ReaderPageGeometry {
   final EdgeInsets padding;
   final int columns;
   final double gap;
+
+  /// Inset the chrome to the actual pages, retaining their outer margins.
+  /// Both halves of a spread have the same width even on an off-centre fold.
+  final EdgeInsets frame;
+  final double splitGap;
+
+  /// Single-pane background bounds, independent of the text width cap.
+  final EdgeInsets paneInsets;
 
   static ReaderPageGeometry resolve({
     required Size size,
@@ -63,6 +79,9 @@ final class ReaderPageGeometry {
         column >= math.max(minimum, 17 * layout.cellWidth) &&
         height >= math.max(400, 12 * layout.lineHeight);
 
+    final pane = spread || second == null
+        ? safe
+        : safe.intersect(regions.primary);
     final Rect body;
     if (spread) {
       body = Rect.fromLTWH(
@@ -73,7 +92,6 @@ final class ReaderPageGeometry {
       );
     } else {
       // A cover, WebView or single text page must not bridge a hinge.
-      final pane = second == null ? safe : safe.intersect(regions.primary);
       final inner = math.max(0.0, pane.width - 2 * margin);
       final width = inlinePresentation
           ? inner
@@ -95,6 +113,19 @@ final class ReaderPageGeometry {
       ),
       spread ? 2 : 1,
       spread ? gap : readerColumnGap,
+      EdgeInsets.fromLTRB(
+        math.max(0, body.left - margin - safe.left),
+        math.max(0, body.top - header - safe.top),
+        math.max(0, safe.right - body.right - margin),
+        math.max(0, safe.bottom - body.bottom - footer),
+      ),
+      spread && vertical ? gap : 0,
+      EdgeInsets.fromLTRB(
+        pane.left - safe.left,
+        pane.top - safe.top,
+        safe.right - pane.right,
+        safe.bottom - pane.bottom,
+      ),
     );
   }
 }

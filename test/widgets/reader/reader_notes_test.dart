@@ -98,6 +98,10 @@ void main() {
   testWidgets('the notes sheet takes the theme of the context it opens from', (
     tester,
   ) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     const paper = Color(0xfff2e8d5);
     await tester.pumpWidget(
       _app(

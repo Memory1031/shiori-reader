@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/shiori_theme.dart';
 import '../../shared/widgets/shiori_feedback.dart';
 import 'reader_chrome.dart';
+import '../../shared/window_layout.dart';
 
 /// A window's foreground reader can present external notices on its own
 /// paper, without a popup route or a dependency on the import controller.
@@ -127,9 +128,12 @@ class ReaderFeedbackState extends State<ReaderFeedback> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final metrics = ReaderChromeMetrics.of(context);
+    final media = MediaQuery.of(context);
+    final regions = WindowRegions.of(media);
+    final pane = regions.primaryInsets;
     final width =
-        MediaQuery.sizeOf(context).width -
-        MediaQuery.paddingOf(context).horizontal;
+        regions.primary.width -
+        media.removeDisplayFeatures(regions.primary).padding.horizontal;
     final gutter = math.max(
       ShioriSpace.item,
       (width - ShioriLayout.feedback) / 2,
@@ -146,10 +150,11 @@ class ReaderFeedbackState extends State<ReaderFeedback> {
           data: theme.copyWith(
             snackBarTheme: theme.snackBarTheme.copyWith(
               insetPadding: EdgeInsets.fromLTRB(
-                gutter,
+                gutter + pane.left,
                 0,
-                gutter,
-                (visible ? metrics.bottomBar : metrics.footer) +
+                gutter + pane.right,
+                pane.bottom +
+                    (visible ? metrics.bottomBar : metrics.footer) +
                     ShioriSpace.small,
               ),
             ),
@@ -232,7 +237,7 @@ class _ReaderNotice extends StatelessWidget {
             builder: (context, bounds) {
               final metrics = ReaderChromeMetrics.of(context);
               final room =
-                  MediaQuery.sizeOf(context).height -
+                  WindowRegions.of(MediaQuery.of(context)).primary.height -
                   MediaQuery.viewPaddingOf(context).vertical -
                   metrics.topBar -
                   metrics.bottomBar -

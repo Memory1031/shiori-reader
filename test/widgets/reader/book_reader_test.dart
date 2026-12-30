@@ -305,7 +305,14 @@ void main() {
       await tester.tap(find.text('Volumes'));
       await tester.pumpAndSettle();
       final target = fixtureChapterKey(FixtureScenario.multiVolume, 2);
-      await tester.scrollUntilVisible(find.byKey(ValueKey(target)), 200);
+      await tester.scrollUntilVisible(
+        find.byKey(ValueKey(target)),
+        200,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('reader-panel')),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.tap(find.byKey(ValueKey(target)));
       await tester.pumpAndSettle();
       expect(

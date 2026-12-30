@@ -30,6 +30,10 @@ void main() {
   testWidgets(
     'legacy scroll preference has no scrolling viewport or mode selector',
     (tester) async {
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final store = Store()
         ..value = ReaderSettings(
           mode: ReaderMode.scroll,

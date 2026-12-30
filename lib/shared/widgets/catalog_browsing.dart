@@ -111,6 +111,7 @@ class CatalogLocationNotification extends Notification {
 /// attachment, lazy rows and post-layout browsing capture follow one lifecycle.
 mixin CatalogViewport<T extends StatefulWidget> on State<T> {
   CatalogBrowsingState? _session;
+  Size? _viewportSize;
   int _attachment = -1;
   ScrollController? _scroll;
   ScrollController? get catalogScroll => _scroll;
@@ -173,6 +174,8 @@ mixin CatalogViewport<T extends StatefulWidget> on State<T> {
     CatalogBrowsingState? session,
     Object data,
   ) {
+    final previousSize = _viewportSize;
+    _viewportSize = size;
     final replaced = _session != session;
     if (replaced) {
       _session = session;
@@ -182,12 +185,26 @@ mixin CatalogViewport<T extends StatefulWidget> on State<T> {
     if (ModalRoute.of(context)?.isCurrent != false && _attachment < 0) {
       _attachment = session.attach();
     }
-    return session.configure(
-          _attachment,
-          data,
-          catalogBrowsingLayout(context, size),
-        ) ||
-        replaced;
+    // Resizing an open panel invalidates pixel offsets, not the chapter
+    // being browsed. Retain only its row, never an old controller or extent.
+    final row = !replaced && previousSize != size && session._data == data
+        ? ownedBrowsing?.position?.center
+        : null;
+    final changed = session.configure(
+      _attachment,
+      data,
+      catalogBrowsingLayout(context, size),
+    );
+    if (changed && row != null) {
+      // A nonzero center sliver grows from the viewport's trailing edge.
+      session.remember(
+        _attachment,
+        session.revision,
+        row,
+        row > 0 ? size.height : 0,
+      );
+    }
+    return changed || replaced;
   }
 
   void resetRows() {

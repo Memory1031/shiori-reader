@@ -18,6 +18,10 @@ void main() {
     testWidgets(
       '$language parsed footnote tap opens bottom sheet without turning',
       (tester) async {
+        tester.view
+          ..physicalSize = const Size(390, 844)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
         final annotation = List.filled(50, 'Original annotation.').join('\n');
         final files = epubFiles();
         files['OPS/text/a.xhtml'] = utf8.encode(
@@ -108,6 +112,10 @@ void main() {
   testWidgets('footnote sheet surface follows the reader theme', (
     tester,
   ) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final theme = readerTheme(
       ReaderSettings(paper: ReaderPaper.warm),
       Brightness.light,

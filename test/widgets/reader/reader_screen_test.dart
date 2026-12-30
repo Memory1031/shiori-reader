@@ -181,6 +181,10 @@ void main() {
   testWidgets('progress panel surface follows the reader paper', (
     tester,
   ) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final env = FixtureEnvironment(scenario: FixtureScenario.shortChapter);
     await tester.pumpWidget(
       ShioriApp(

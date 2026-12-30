@@ -337,6 +337,7 @@ extension _BookReaderSearch on _BookReaderScreenState {
     final panel = ReaderPanelHandle<void>.open(
       this,
       placement: ReaderPanelPlacement.end,
+      fitSide: true,
       size: readerNoteSheetSize(context),
       theme: (_) => theme,
       builder: (context, panel) => ReaderFootnotePanel(

@@ -9,11 +9,15 @@ class ReaderControlsHint extends StatelessWidget {
   const ReaderControlsHint({
     super.key,
     required this.pageWidth,
+    this.splitGap = 0,
+    this.frame = EdgeInsets.zero,
     required this.wheelTurnsPages,
     required this.onDismiss,
   });
 
   final double pageWidth;
+  final double splitGap;
+  final EdgeInsets frame;
   final bool wheelTurnsPages;
   final VoidCallback onDismiss;
 
@@ -23,7 +27,17 @@ class ReaderControlsHint extends StatelessWidget {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
     if (ShioriCapabilities.of(context).pointerFirst) {
-      return _shortcuts(context);
+      return Padding(
+        padding: frame,
+        child: LayoutBuilder(
+          builder: (context, bounds) => Padding(
+            padding: EdgeInsets.only(
+              right: splitGap > 0 ? (bounds.maxWidth + splitGap) / 2 : 0,
+            ),
+            child: _shortcuts(context),
+          ),
+        ),
+      );
     }
 
     Widget zone(IconData icon, String label) => Column(
@@ -39,72 +53,94 @@ class ReaderControlsHint extends StatelessWidget {
       ],
     );
 
-    // The tap surface is the centred text column (or spread), not the screen.
+    // Use the same body width and origin as the tappable page.
     final middle = pageWidth * (1 - 2 * readerSideFraction);
+    Widget controls() => zone(Icons.touch_app_outlined, l.readerControlsHint);
     final edge = BorderSide(color: accent.withValues(alpha: .25));
+    final swipeHint = Padding(
+      padding: const EdgeInsets.all(ShioriSpace.page),
+      child: Text(
+        l.readerSwipeHint,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodyMedium,
+      ),
+    );
+    final dismiss = FilledButton(
+      onPressed: onDismiss,
+      style: FilledButton.styleFrom(minimumSize: const Size(136, 48)),
+      child: Text(l.readerGotIt),
+    );
     return BlockSemantics(
       child: GestureDetector(
         onTap: onDismiss,
         excludeFromSemantics: true,
         child: ColoredBox(
           color: theme.scaffoldBackgroundColor.withValues(alpha: .92),
-          child: LayoutBuilder(
-            builder: (context, bounds) => SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: bounds.maxHeight),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: pageWidth,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: zone(
-                              Icons.arrow_back_rounded,
-                              l.readerPreviousPage,
+          child: Padding(
+            padding: frame,
+            child: LayoutBuilder(
+              builder: (context, bounds) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: bounds.maxHeight),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: pageWidth,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: zone(
+                                Icons.arrow_back_rounded,
+                                l.readerPreviousPage,
+                              ),
                             ),
-                          ),
-                          Container(
-                            width: middle,
-                            alignment: Alignment.center,
-                            constraints: BoxConstraints(
-                              minHeight: bounds.maxHeight * .48,
+                            Container(
+                              width: middle,
+                              alignment: Alignment.center,
+                              constraints: BoxConstraints(
+                                minHeight: bounds.maxHeight * .48,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border(left: edge, right: edge),
+                              ),
+                              child: splitGap == 0
+                                  ? controls()
+                                  : Row(
+                                      children: [
+                                        Expanded(child: controls()),
+                                        SizedBox(width: splitGap),
+                                        Expanded(
+                                          child: ExcludeSemantics(
+                                            child: controls(),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                             ),
-                            decoration: BoxDecoration(
-                              border: Border(left: edge, right: edge),
+                            Expanded(
+                              child: zone(
+                                Icons.arrow_forward_rounded,
+                                l.readerNextPage,
+                              ),
                             ),
-                            child: zone(
-                              Icons.touch_app_outlined,
-                              l.readerControlsHint,
-                            ),
-                          ),
-                          Expanded(
-                            child: zone(
-                              Icons.arrow_forward_rounded,
-                              l.readerNextPage,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(ShioriSpace.page),
-                      child: Text(
-                        l.readerSwipeHint,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ),
-                    FilledButton(
-                      onPressed: onDismiss,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(136, 48),
-                      ),
-                      child: Text(l.readerGotIt),
-                    ),
-                    const SizedBox(height: ShioriSpace.item),
-                  ],
+                      if (splitGap == 0) ...[
+                        swipeHint,
+                        dismiss,
+                      ] else
+                        Row(
+                          children: [
+                            Expanded(child: swipeHint),
+                            SizedBox(width: splitGap),
+                            Expanded(child: Center(child: dismiss)),
+                          ],
+                        ),
+                      const SizedBox(height: ShioriSpace.item),
+                    ],
+                  ),
                 ),
               ),
             ),

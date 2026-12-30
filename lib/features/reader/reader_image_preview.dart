@@ -10,6 +10,7 @@ import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../shared/source_image.dart';
+import '../../shared/window_layout.dart';
 import 'reader_image.dart';
 
 Future<void> showReaderImagePreview(
@@ -231,6 +232,8 @@ class _ReaderImagePreviewState extends State<ReaderImagePreview>
     // App typography (including the Windows UI face) on a true-black stage.
     final strings = AppLocalizations.of(context);
     final dark = shioriTheme(Brightness.dark, accent: appAccentOf(context));
+    final media = MediaQuery.of(context);
+    final regions = WindowRegions.of(media);
     final page = PopScope<void>(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
@@ -255,84 +258,96 @@ class _ReaderImagePreviewState extends State<ReaderImagePreview>
             bindings: {
               const SingleActivator(LogicalKeyboardKey.escape): _close,
             },
-            child: Scaffold(
-              appBar: AppBar(
-                backgroundColor: Colors.black,
-                foregroundColor: Colors.white,
-                automaticallyImplyLeading: false,
-                actions: [
-                  if (_imageReady)
-                    IconButton(
-                      tooltip: _busy
-                          ? strings.imageExportSaving
-                          : strings.imageExportSave,
-                      onPressed: _busy ? null : () => _save(),
-                      icon: _busy
-                          ? SizedBox.square(
-                              dimension: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                semanticsLabel: strings.imageExportSaving,
-                              ),
-                            )
-                          : Icon(
-                              Icons.save_alt,
-                              semanticLabel: strings.imageExportSave,
-                            ),
+            child: ColoredBox(
+              color: Colors.black,
+              child: Padding(
+                padding: regions.primaryInsets,
+                child: MediaQuery(
+                  data: media
+                      .removeDisplayFeatures(regions.primary)
+                      .copyWith(size: regions.primary.size),
+                  child: Scaffold(
+                    appBar: AppBar(
+                      backgroundColor: Colors.black,
+                      foregroundColor: Colors.white,
+                      automaticallyImplyLeading: false,
+                      actions: [
+                        if (_imageReady)
+                          IconButton(
+                            tooltip: _busy
+                                ? strings.imageExportSaving
+                                : strings.imageExportSave,
+                            onPressed: _busy ? null : () => _save(),
+                            icon: _busy
+                                ? SizedBox.square(
+                                    dimension: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      semanticsLabel: strings.imageExportSaving,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.save_alt,
+                                    semanticLabel: strings.imageExportSave,
+                                  ),
+                          ),
+                        CloseButton(onPressed: _close),
+                      ],
                     ),
-                  CloseButton(onPressed: _close),
-                ],
-              ),
-              body: SafeArea(
-                minimum: const EdgeInsets.only(bottom: 24),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
+                    body: SafeArea(
+                      minimum: const EdgeInsets.only(bottom: 24),
+                      child: Column(
                         children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _close,
-                            onDoubleTapDown: (details) =>
-                                _doubleTapPosition = details.localPosition,
-                            onDoubleTap: _toggleZoom,
-                            child: InteractiveViewer(
-                              transformationController: _transform,
-                              onInteractionStart: (_) => _zoom.stop(),
-                              minScale: 1,
-                              maxScale: 4,
-                              child: SizedBox.expand(
-                                child: SourceImage(
-                                  failureBuilder: readerImageFailure,
-                                  media: widget.block.media,
-                                  repository: widget.repository,
-                                  semanticLabel: widget.block.alt,
-                                  decodeScale: 2,
-                                  onIntrinsicSize: (_) {
-                                    if (mounted && !_imageReady) {
-                                      setState(() => _imageReady = true);
-                                    }
-                                  },
+                          Expanded(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _close,
+                                  onDoubleTapDown: (details) =>
+                                      _doubleTapPosition =
+                                          details.localPosition,
+                                  onDoubleTap: _toggleZoom,
+                                  child: InteractiveViewer(
+                                    transformationController: _transform,
+                                    onInteractionStart: (_) => _zoom.stop(),
+                                    minScale: 1,
+                                    maxScale: 4,
+                                    child: SizedBox.expand(
+                                      child: SourceImage(
+                                        failureBuilder: readerImageFailure,
+                                        media: widget.block.media,
+                                        repository: widget.repository,
+                                        semanticLabel: widget.block.alt,
+                                        decodeScale: 2,
+                                        onIntrinsicSize: (_) {
+                                          if (mounted && !_imageReady) {
+                                            setState(() => _imageReady = true);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                if (_feedback != null) _status(strings),
+                              ],
                             ),
                           ),
-                          if (_feedback != null) _status(strings),
+                          if (widget.block.caption?.isNotEmpty == true)
+                            Padding(
+                              padding: const EdgeInsets.all(ShioriSpace.item),
+                              child: Text(
+                                widget.block.caption!,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
                         ],
                       ),
                     ),
-                    if (widget.block.caption?.isNotEmpty == true)
-                      Padding(
-                        padding: const EdgeInsets.all(ShioriSpace.item),
-                        child: Text(
-                          widget.block.caption!,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),

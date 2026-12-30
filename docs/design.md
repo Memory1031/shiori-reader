@@ -130,12 +130,12 @@ Shiori 的视觉语言与组件约定。实现以 [主题与 token](../lib/app/t
 
 ### 弹窗
 
-- 面板类交互通过 `showShioriPanel` / `shioriPanelRoute` 打开，由共享入口按窗口逻辑宽度选择外壳：
-  小于 840 使用底部弹层，宽窗口的普通页面使用居中 Dialog；阅读器指定 start / end 后使用左右侧栏。
+- 面板类交互通过 `showShioriPanel` / `shioriPanelRoute` 打开，由共享入口选择外壳：
+  普通页面小于 840 使用底部弹层，宽窗口使用居中 Dialog；[阅读器](reader.md)指定 start / end，按可用空间选择侧栏或底部弹层。
   阅读器使用 `ReaderPanelHandle` 管理所属页面的生命周期和单一弹层槽位，临时交互可用 `showReaderPanel`。
   目录、书签在左侧；设置、搜索、进度、章节注释、单条脚注和预取在右侧，不再使用进度锚定浮层或脚注居中弹窗。
 - 页面只提供内容、左右侧语义和关闭结果，不自行按平台或宽度选择路由。`ShioriPanelScope` 提供已打开路由的
-  呈现形式，供内容安排关闭按钮、内边距和动作；弹层打开后保持外壳类型直到关闭，缩放只调整可用尺寸。
+  呈现形式，供内容安排关闭按钮、内边距和动作；普通页面保持打开时的外壳，触控阅读器可在同一路由中切换外壳。
 - 底部弹层的动作按钮在底部等分整行，次要动作用 `OutlinedButton`；普通 Dialog 的动作靠右，
   次要动作用 `TextButton`。需要自带 `AlertDialog` 的确认 / 结果内容通过 `dialogBuilder` 提供，避免双重外壳。
 - 普通 Dialog 最大宽度 `ShioriLayout.panel`，长内容必须可滚动；阅读器侧栏保持正文 viewport 不变。

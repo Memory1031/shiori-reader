@@ -22,6 +22,20 @@ class WindowRegions {
         : first;
   }
 
+  /// Outside the primary pane, before applying any system safe-area inset.
+  EdgeInsets get primaryInsets {
+    final other = second;
+    if (other == null) return EdgeInsets.zero;
+    final bounds = first.expandToInclude(other);
+    final pane = primary;
+    return EdgeInsets.fromLTRB(
+      pane.left,
+      pane.top,
+      bounds.right - pane.right,
+      bounds.bottom - pane.bottom,
+    );
+  }
+
   static WindowRegions of(MediaQueryData media) {
     final window = Offset.zero & media.size;
     for (final feature in media.displayFeatures) {

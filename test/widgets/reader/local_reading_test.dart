@@ -718,8 +718,14 @@ void main() {
         await tester.tap(find.byTooltip('Book contents'));
         await tester.pumpAndSettle();
         expect(find.byType(LocalNavigationView), findsOneWidget);
-        // Local contents open over the page instead of leaving the reader.
-        expect(find.byType(BottomSheet), findsOneWidget);
+        // At 800 × 600 the catalog overlays the left page.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('reader-panel')),
+            matching: find.byType(LocalNavigationView),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('In-volume contents'), findsNothing);
         expect(
           tester

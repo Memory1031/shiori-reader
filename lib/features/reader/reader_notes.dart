@@ -17,6 +17,7 @@ Future<LocalContentLink?> showReaderNotes(
   required String? Function(ChapterKey target) titleOf,
 }) => showReaderPanel<LocalContentLink>(
   readerContext,
+  fitSide: true,
   size: readerNoteSheetSize(readerContext),
   builder: (sheet) => ReaderNotesPanel(
     links: links,

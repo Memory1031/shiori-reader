@@ -188,7 +188,8 @@ void expectProgressSide(WidgetTester tester) {
     rect.right,
     moreOrLessEquals(tester.view.physicalSize.width - ReaderPanelRoute.margin),
   );
-  expect(rect.top, ReaderPanelRoute.margin);
+  expect(rect.center.dy, tester.view.physicalSize.height / 2);
+  expect(rect.top, greaterThan(ReaderPanelRoute.margin));
 }
 
 /// A [BookReaderScreen] pushed over a home page, as the app opens it.
