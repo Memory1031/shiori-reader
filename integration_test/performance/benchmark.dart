@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shiori/data/local/files/app_paths.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'completion_probe.dart';
+import 'fold.dart';
 import 'measurement.dart';
 import 'pagination.dart';
 import 'probe.dart' show runOfflineImages;
@@ -78,6 +79,8 @@ Future<void> main() async {
     switch (stage) {
       case 'core':
         await runCore(log, checks, checkpoint);
+      case 'fold':
+        await runFold(log, checks, checkpoint);
       case 'stress':
         await runStress(log, checkpoint);
       case 'completion':

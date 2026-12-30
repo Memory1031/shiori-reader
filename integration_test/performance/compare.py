@@ -8,6 +8,9 @@ import sys
 QUICK = ['core']
 FULL = QUICK + ['images', 'stress', 'completion', 'seed', 'epub.first', 'txt.first',
                 'txt.delayed', 'epub.delayed', 'epub.saved', 'txt.saved']
+SUITES = {'quick': QUICK, 'full': FULL, 'fold': ['fold']}
+FOLD_TEXT = {f'P7.{kind}.{path}' for kind in ('single', 'short')
+             for path in ('direct', 'directBack', 'burst', 'burstBack', 'drag', 'font')}
 
 
 def metrics(report):
@@ -29,7 +32,8 @@ def metrics(report):
                 raster=p95([f[2] for f in frames]),
                 gap=p95(gaps) if gaps else None,
                 over=100 * sum(max(f[1:]) > budget for f in frames) / len(frames),
-                rss=sample['peakRss'] / 1048576, chunks=sample.get('measuredChunks'))
+                rss=sample['peakRss'] / 1048576, chunks=sample.get('measuredChunks'),
+                settle=sample.get('settleMs'), discarded=sample.get('discardedChunks'))
         if stage['stage'] == 'images' and stage.get('status') == 'pass':
             memory = stage['checks']['images']['memory']
             rows['images'] = dict(rss=max(m['peakRss'] for m in memory) / 1048576)
@@ -52,6 +56,13 @@ def summarize(report):
             continue
         if stage['stage'] == 'core':
             lines.extend(['', f"九次翻页写入 {checks['writes']} 次，取消写入 {checks['cancelWrites']} 次。"])
+        elif stage['stage'] == 'fold':
+            lines.extend(['', '操作 | 最终窗口到正文可见 ms | 中间版式测量块', '---|---:|---:'])
+            for name, sample in stage['samples'].items():
+                if name in FOLD_TEXT:
+                    lines.append(f"{name} | {sample['settleMs']:.2f} | {sample['discardedChunks']}")
+            lines.extend(['', f"图文往返：取图 {checks['mediaRequests']} 次，"
+                          f"显示的图像句柄 {checks['rasters']} 个。"])
         elif stage['stage'] == 'completion':
             lines.append('完成页：' + '、'.join(checks['completion']) + '。')
         elif '.' in stage['stage']:
@@ -73,7 +84,7 @@ def conditions(report):
     if report['status'] != 'pass':
         raise ValueError(report.get('error', '未完成'))
     stages = report['stages']
-    if [s['stage'] for s in stages] != {'quick': QUICK, 'full': FULL}[report['suite']]:
+    if [s['stage'] for s in stages] != SUITES[report['suite']]:
         raise ValueError('场景不完整')
     if any(s['status'] != 'pass' for s in stages):
         raise ValueError('场景失败')
@@ -93,6 +104,15 @@ def outcomes(report):
             if checks['cancelWrites'] or not checks['writes'] or checks['imagePages'] < 1:
                 raise ValueError('取消、保存或图文断言失败')
             result['saved'] = checks['nineTurns'], checks['afterReflow']
+        elif stage['stage'] == 'fold':
+            if set(stage['samples']) != FOLD_TEXT | {'P7.mixed'}:
+                raise ValueError('动态窗口场景不完整')
+            if checks['mediaRequests'] != 1 or checks['rasters'] < 1:
+                raise ValueError('图文重排未通过')
+            for name in FOLD_TEXT:
+                sample = stage['samples'][name]
+                if not 0 < sample['settleMs'] <= sample['elapsedMs'] or sample['discardedChunks'] < 0:
+                    raise ValueError(f'{name} 重排测量错误')
         elif stage['stage'] == 'completion':
             if set(checks['completion']) != {'curl', 'cover', 'slide'}:
                 raise ValueError('完成页效果不完整')
@@ -121,7 +141,7 @@ def hint(field, name, a, b, enough, frame):
     if not enough:
         return '仅观察'
     base, after = median(a), median(b)
-    if field == 'ms' and abs(after - base) < frame:
+    if field in ('ms', 'settle') and abs(after - base) < frame:
         return '不足一帧'
     if min(b) <= max(a):
         return '区间重叠' if after > base else '—'
@@ -164,8 +184,10 @@ def compare(before, after):
         'ms：耗时；rss：峰值 MiB；over：超预算帧占比（差值为百分点）；chunks：测量块数。', '',
         '操作 | 指标 | 基线中位 | 候选中位 | 逐组差值（候选−基线） | 提示',
         '---|---|---:|---:|---|---']
+    if first['suite'] == 'fold':
+        lines[2] += ' settle：最终尺寸到正文可见的毫秒数；discarded：中间版式测量块数。'
     for name in left[0]:
-        for field in ('ms', 'rss', 'over', 'chunks'):
+        for field in ('ms', 'rss', 'over', 'chunks', 'settle', 'discarded'):
             if left[0][name].get(field) is None:
                 continue
             a, b = ([row[name][field] for row in side] for side in (left, right))

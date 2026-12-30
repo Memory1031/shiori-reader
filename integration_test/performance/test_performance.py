@@ -64,6 +64,29 @@ def sample(start=0, ms=100):
 
 
 class ComparisonTest(unittest.TestCase):
+    def test_fold_compares_settling_and_discarded_work_separately(self):
+        report = sample()
+        report['suite'] = 'fold'
+        report['device']['product.model'] = 'Test device'
+        report['source']['dirty'] = False
+        stage = report['stages'][0]
+        original = stage['samples']['P2.first']
+        stage.update(stage='fold', checks=dict(mediaRequests=1, rasters=1),
+                     samples={name: dict(original, settleMs=50, discardedChunks=24)
+                              for name in compare.FOLD_TEXT})
+        stage['samples']['P7.mixed'] = original
+        text = compare.compare([report], [report])
+        self.assertIn('P7.short.drag | discarded | 24.00', text)
+        self.assertIn('P7.single.burstBack | settle | 50.00', text)
+        self.assertNotIn('P7.mixed | settle', text)
+        self.assertIn('P7.short.drag | 50.00 | 24', compare.summarize(report))
+        stage['samples']['P7.short.drag']['settleMs'] = 110
+        with self.assertRaisesRegex(ValueError, '重排测量'):
+            compare.outcomes(report)
+        del stage['samples']['P7.short.drag']
+        with self.assertRaisesRegex(ValueError, '场景不完整'):
+            compare.outcomes(report)
+
     def test_mismatch_is_not_a_slowdown(self):
         other = sample()
         other['fixture'] += 1

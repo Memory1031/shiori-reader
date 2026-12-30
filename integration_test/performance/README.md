@@ -7,12 +7,14 @@
 ```sh
 python3 integration_test/performance/run_android.py --suite quick
 python3 integration_test/performance/run_android.py --suite full
+python3 integration_test/performance/run_android.py --suite fold
 python3 integration_test/performance/compare.py --baseline before --candidate after
 ```
 
 脚本在临时项目里构建仅限 Profile 的 Shiori Benchmark（`dev.shiori.reader.benchmark`），不使用发布密钥，不申请网络和安装权限，不注册外部打开入口。只在独立包内生成合成书、关闭自动更新。若发现已有同名包则拒绝运行。正常结束、场景失败和采样中断均默认卸载本次安装的探针；`--keep-installed` 只停止探针，保留数据供排查，重跑前须自行移除。USB 断连时需重新连接后确认清理结果。
 
 - **quick**：使用生产分页组件。测首次及连续翻页、取消与图文、深跳与重复定位、进度面板、字号与横竖屏重排、快速试调、跨章后立即倒翻及预热就绪后倒翻。检查目标文字、位置、页界和进度写入。用 `--rounds 6` 可一次构建，在六个独立进程中复测同一版本。
+- **fold**：单独测动态窗口。把生产阅读器按逻辑尺寸等比显示在手机内，在十万字单段和短段的约 93% 位置，测试 466×678 单页与 951×669 双页的直接切换、连续展开折回、拖宽及字号联动。另测图文五次往返，记录取图次数与显示过的图像句柄数。除全程耗时外，`settle` 从最后一次尺寸更新计至目标正文完成布局和绘制的帧末（ms），`discarded` 是被替换的中间版式累计测量块数。该模式测量真实设备上的应用重排，不模拟系统折叠事件或物理铰链。
 - **full**：追加十万字单段、长段、短段、TXT 布局及富文本、三种完成页效果、真实 EPUB/TXT 入库续读及十轮图片解码。续读从 Dart main 计至书架就绪，书架就绪后等待 450 ms 或 5 s，再从抬手计至目标正文可见；同进程退回再开与翻页保存后重启单列。通过合成库的 SQLite 触发器检查中间写入。图片场景记录自然 GC 下的 RSS，不开启 VM service，不与旧版强制 GC 堆采样混比。
 
 每轮在 `.tooling/reader-benchmark/runs/` 创建新目录，包含 `report.json` 和 `summary.md`。帧按引擎 buildStart 归入操作区间，`timingsUs` 依次为 vsync、UI、Raster（微秒）；UI 或 Raster 超出刷新周期即为超预算。RSS 采样间隔 100 ms；测量块数是操作结束时当前排版的累计值。报告含本机设备标识，仅供本地使用。

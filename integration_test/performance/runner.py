@@ -9,7 +9,7 @@ import tempfile
 import time
 
 from build_probe import ROOT, APP, build, revision, verify_apk
-from compare import QUICK, FULL, summarize
+from compare import SUITES, summarize
 
 REMOTE = f'/sdcard/Android/data/{APP}/files/'
 
@@ -84,7 +84,7 @@ class Device:
                           f'{APP}/dev.shiori.reader.MainActivity')
         if 'Error:' in launch:
             raise RuntimeError(launch)
-        deadline = time.monotonic() + (240 if name in ('stress', 'images') else 100)
+        deadline = time.monotonic() + (240 if name in ('stress', 'images', 'fold') else 100)
         try:
             while time.monotonic() < deadline:
                 time.sleep(1)
@@ -139,7 +139,7 @@ def run(device, suite, stages, source, offset):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--suite', choices=['quick', 'full'], required=True)
+    parser.add_argument('--suite', choices=SUITES, required=True)
     parser.add_argument('--serial')
     parser.add_argument('--adb', default='adb')
     parser.add_argument('--keep-installed', action='store_true')
@@ -149,7 +149,7 @@ def main():
         parser.error('only quick supports multiple rounds')
     device = Device(args.adb, args.serial)
     device.preflight()
-    stages = FULL if args.suite == 'full' else QUICK
+    stages = SUITES[args.suite]
     source = revision()
     with tempfile.TemporaryDirectory(prefix='shiori-profile-') as folder:
         apk = build(Path(folder), stages * args.rounds)
