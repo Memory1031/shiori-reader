@@ -299,6 +299,7 @@ class _SearchBodyState extends State<_SearchBody> {
             final columns = desktopShelfListColumns(
               constraints.crossAxisExtent,
               MediaQuery.textScalerOf(context),
+              touch: !pointerFirst && desktop,
             );
             final count = state.items.length;
             return SliverList.builder(

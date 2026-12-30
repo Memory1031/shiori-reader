@@ -35,7 +35,7 @@ class ShioriPanelScope extends InheritedWidget {
   static ShioriPanelPresentation resolve(
     BuildContext context, {
     ShioriPanelSide? side,
-  }) => !DesktopLayoutScope.useDesktopPage(context)
+  }) => DesktopLayoutScope.widthOf(context) < ShioriLayout.page
       ? ShioriPanelPresentation.sheet
       : side == null
       ? ShioriPanelPresentation.dialog

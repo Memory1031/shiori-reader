@@ -79,6 +79,9 @@ abstract final class ShioriSpace {
 /// ([detailSide] or [detailSideWide] beside the rest, [detailGap] apart)
 /// from [detailColumns].
 abstract final class ShioriLayout {
+  static const medium = 600.0, short = 480.0;
+  // Two 364px touch rows with a section gap; measured inside the gutters.
+  static const touchColumns = 760.0;
   static const feedback = 480.0;
   static const page = 840.0, list = 760.0, panel = 560.0;
   static const rail = 72.0, sidebar = 232.0, sidebarBreakpoint = 1200.0;

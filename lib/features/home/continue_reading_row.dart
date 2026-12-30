@@ -7,11 +7,13 @@ import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/window_layout.dart';
+import '../../shared/widgets/desktop_content_frame.dart';
 import '../../shared/widgets/book_cover.dart';
 import '../local_books/local_book_plate.dart';
 import 'continue_reading_info.dart';
 
-/// The desktop shelf's compact resume entry: one row as wide as the shelf
+/// The wide shelf's compact resume entry: one row as wide as the shelf
 /// frame, with its heading folded in. The whole row resumes on click; the
 /// button is its only keyboard stop.
 class ContinueReadingRow extends StatelessWidget {
@@ -40,10 +42,18 @@ class ContinueReadingRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final strings = AppLocalizations.of(context);
+    final short = shortTouchWindow(context);
+    final split = DesktopLayoutScope.contentSplitOf(context);
+    final cover = short ? 36.0 : coverWidth;
     final radius = BorderRadius.circular(ShioriShape.control);
     final text = ContinueReadingInfo(
       progress: progress,
-      sideWidth: progressWidth,
+      sideWidth: split != null
+          ? null
+          : short
+          ? 88
+          : progressWidth,
+      compact: short,
     );
     final button = FilledButton.tonal(
       onPressed: onContinue,
@@ -68,17 +78,17 @@ class ContinueReadingRow extends StatelessWidget {
         canRequestFocus: false,
         excludeFromSemantics: true,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: minHeight),
+          constraints: BoxConstraints(minHeight: short ? 72 : minHeight),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
+            padding: EdgeInsets.symmetric(
               horizontal: ShioriSpace.item,
-              vertical: 10,
+              vertical: short ? ShioriSpace.small : 10,
             ),
             child: Row(
               children: [
                 SizedBox(
-                  width: coverWidth,
-                  height: coverWidth / ShioriShape.coverRatio,
+                  width: cover,
+                  height: cover / ShioriShape.coverRatio,
                   child: BookCover(
                     book: progress.snapshot,
                     images: images,
@@ -86,9 +96,23 @@ class ContinueReadingRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: ShioriSpace.item),
-                Expanded(
-                  child: _ResumeLayout(text: text, button: button),
-                ),
+                if (split == null)
+                  Expanded(
+                    child: _ResumeLayout(text: text, button: button),
+                  )
+                else ...[
+                  SizedBox(
+                    width: split.left - 2 * ShioriSpace.item - cover,
+                    child: text,
+                  ),
+                  SizedBox(width: split.width),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: button,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

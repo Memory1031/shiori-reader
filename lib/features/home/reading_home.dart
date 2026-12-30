@@ -11,6 +11,7 @@ import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../shared/capabilities.dart';
+import '../../shared/window_layout.dart';
 import 'continue_reading_card.dart';
 import 'continue_reading_row.dart';
 import 'desktop_shell.dart';
@@ -430,6 +431,9 @@ class _ReadingHomeState extends State<ReadingHome> {
   Widget? _continueHeader(BuildContext context) {
     final progress = _library.continueReadingProgress;
     if (progress == null) return null;
+    final medium =
+        DesktopLayoutScope.widthOf(context) >= ShioriLayout.medium &&
+        ShioriCapabilities.of(context).touchFirst;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         ShioriSpace.page,
@@ -440,16 +444,24 @@ class _ReadingHomeState extends State<ReadingHome> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            AppLocalizations.of(context).detailContinue,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          const SizedBox(height: ShioriSpace.small),
-          ContinueReadingCard(
-            progress: progress,
-            images: widget.images,
-            onContinue: () => _continue(progress.novelKey),
-          ),
+          if (!medium)
+            Text(
+              AppLocalizations.of(context).detailContinue,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          if (!medium) const SizedBox(height: ShioriSpace.small),
+          if (medium)
+            ContinueReadingRow(
+              progress: progress,
+              images: widget.images,
+              onContinue: () => _continue(progress.novelKey),
+            )
+          else
+            ContinueReadingCard(
+              progress: progress,
+              images: widget.images,
+              onContinue: () => _continue(progress.novelKey),
+            ),
         ],
       ),
     );
@@ -466,12 +478,57 @@ class _ReadingHomeState extends State<ReadingHome> {
         );
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) => DesktopLayoutScope(
-      width: bounds.maxWidth,
-      child: Builder(builder: _desktop),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final regions = WindowRegions.of(media);
+    final split =
+        regions.sideBySide &&
+        _navigation.section == HomeSection.shelf &&
+        !_history.hasPages &&
+        _library.sorted.isNotEmpty &&
+        regions.first.width - media.padding.left >= ShioriLayout.rail + 260 &&
+        regions.second!.width - media.padding.right >= 320;
+    // Only the shelf spans two panes. Other destinations keep their whole
+    // navigator in an unobstructed pane, including a horizontal tabletop fold.
+    final pane = split ? Offset.zero & media.size : regions.primary;
+    final padding = EdgeInsets.fromLTRB(
+      pane.left,
+      pane.top,
+      media.size.width - pane.right,
+      media.size.height - pane.bottom,
+    );
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Padding(
+        padding: padding,
+        child: MediaQuery(
+          data: media.removeDisplayFeatures(pane).copyWith(size: pane.size),
+          child: SafeArea(
+            top: false,
+            bottom: false,
+            child: LayoutBuilder(
+              builder: (context, bounds) => DesktopLayoutScope(
+                width: bounds.maxWidth,
+                shelfSplit: split
+                    ? Rect.fromLTRB(
+                        regions.first.right -
+                            media.padding.left -
+                            ShioriLayout.rail,
+                        0,
+                        regions.second!.left -
+                            media.padding.left -
+                            ShioriLayout.rail,
+                        pane.height,
+                      )
+                    : null,
+                child: Builder(builder: _desktop),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   bool _mainSection(HomeSection section) =>
       section == HomeSection.shelf ||
@@ -621,12 +678,16 @@ class _ReadingHomeState extends State<ReadingHome> {
   /// frame, so the page has no app bar.
   Widget _desktopShelf(BuildContext context) {
     final recent = _library.continueReadingProgress;
+    final split = DesktopLayoutScope.splitOf(context);
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
             if (_statistics case final recorder?)
-              StatisticsNotice(controller: recorder),
+              Padding(
+                padding: EdgeInsets.only(left: split?.right ?? 0),
+                child: StatisticsNotice(controller: recorder),
+              ),
             ?_environment(context),
             Expanded(
               child: PageStorage(

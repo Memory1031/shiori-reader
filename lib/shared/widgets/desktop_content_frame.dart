@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../app/theme/shiori_theme.dart';
+import '../window_layout.dart';
 
 /// Shell width before navigation takes its share. Standalone routes use the
 /// window width. This is layout information only, not navigation state.
@@ -9,20 +10,53 @@ class DesktopLayoutScope extends InheritedWidget {
   const DesktopLayoutScope({
     super.key,
     required this.width,
+    this.shelfSplit,
     required super.child,
   });
   final double width;
+
+  /// Edges of the separating feature in the safe shelf workspace, after the rail.
+  final Rect? shelfSplit;
+
+  static Rect? splitOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<DesktopLayoutScope>()
+      ?.shelfSplit;
+
+  /// Relative to the shelf content frame. Reserve a gutter on both sides,
+  /// including when a half-open fold reports a zero-width seam.
+  static Rect? contentSplitOf(BuildContext context) {
+    final split = splitOf(context);
+    if (split == null) return null;
+    return split
+        .shift(Offset(-ShioriLayout.gutter(widthOf(context)), 0))
+        .inflate(ShioriSpace.item);
+  }
 
   static double widthOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<DesktopLayoutScope>()?.width ??
       MediaQuery.sizeOf(context).width;
 
-  static bool useDesktopPage(BuildContext context) =>
-      widthOf(context) >= ShioriLayout.page;
+  // A short touch window saves the height of the bottom bar. This only
+  // changes workspace navigation, not the presentation of root overlays.
+  static bool needsRail(BuildContext context, double width) {
+    if (splitOf(context) != null) return true;
+    if (width < ShioriLayout.medium || !shortTouchWindow(context)) return false;
+    final frame = width - ShioriLayout.rail - 2 * ShioriLayout.gutter(width);
+    // Keep the bottom tabs when large labels would crowd a short workspace.
+    return frame >= 400 * MediaQuery.textScalerOf(context).scale(15) / 15;
+  }
+
+  static bool useDesktopPage(BuildContext context) {
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<DesktopLayoutScope>();
+    return scope == null
+        ? MediaQuery.sizeOf(context).width >= ShioriLayout.page
+        : scope.width >= ShioriLayout.page || needsRail(context, scope.width);
+  }
 
   @override
   bool updateShouldNotify(DesktopLayoutScope oldWidget) =>
-      width != oldWidget.width;
+      width != oldWidget.width || shelfSplit != oldWidget.shelfSplit;
 }
 
 /// Geometry in the Workspace's coordinates, before optional row tint bleed.
@@ -98,53 +132,73 @@ class DesktopPageToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final short = shortTouchWindow(context);
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 64),
+      constraints: BoxConstraints(minHeight: short ? 56 : 64),
       child: Padding(
-        padding: const EdgeInsets.only(
-          top: ShioriSpace.item,
-          bottom: ShioriSpace.medium,
-        ),
-        child: _ToolbarLayout(
-          direction: Directionality.of(context),
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (leading != null) ...[
-                  leading!,
-                  const SizedBox(width: ShioriSpace.small),
-                ],
-                Flexible(
-                  child: Wrap(
-                    spacing: ShioriSpace.medium,
-                    runSpacing: ShioriSpace.tight,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      ?secondary,
-                    ],
-                  ),
-                ),
+        padding: short
+            ? const EdgeInsets.symmetric(vertical: ShioriSpace.tight)
+            : const EdgeInsets.only(
+                top: ShioriSpace.item,
+                bottom: ShioriSpace.medium,
+              ),
+        child: _slots(
+          context,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (leading != null) ...[
+                leading!,
+                const SizedBox(width: ShioriSpace.small),
               ],
-            ),
-            Wrap(
-              spacing: ShioriSpace.medium,
-              runSpacing: ShioriSpace.small,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: actions,
-            ),
-          ],
+              Flexible(
+                child: Wrap(
+                  spacing: ShioriSpace.medium,
+                  runSpacing: ShioriSpace.tight,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    ?secondary,
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: ShioriSpace.medium,
+            runSpacing: ShioriSpace.small,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: actions,
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _slots(BuildContext context, Widget heading, Widget controls) {
+    final split = DesktopLayoutScope.contentSplitOf(context);
+    if (split == null) {
+      return _ToolbarLayout(
+        direction: Directionality.of(context),
+        children: [heading, controls],
+      );
+    }
+    return Row(
+      children: [
+        SizedBox(width: split.left, child: heading),
+        SizedBox(width: split.width),
+        Expanded(
+          child: Align(alignment: Alignment.centerRight, child: controls),
+        ),
+      ],
     );
   }
 }

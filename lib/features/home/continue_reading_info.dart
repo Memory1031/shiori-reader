@@ -11,10 +11,12 @@ class ContinueReadingInfo extends StatelessWidget {
     super.key,
     required this.progress,
     this.sideWidth,
+    this.compact = false,
   });
 
   final ReadingProgress progress;
   final double? sideWidth;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -43,14 +45,16 @@ class ContinueReadingInfo extends StatelessWidget {
           children: [
             Text(
               progress.snapshot.title,
-              maxLines: 2,
+              maxLines: compact ? 1 : 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium,
             ),
             const SizedBox(height: ShioriSpace.tight),
             Text(
               readingLocationLabel(context, progress),
-              maxLines: progress.chapterTitleSnapshot == null ? 2 : 1,
+              maxLines: !compact && progress.chapterTitleSnapshot == null
+                  ? 2
+                  : 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,

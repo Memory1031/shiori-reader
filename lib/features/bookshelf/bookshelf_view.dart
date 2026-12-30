@@ -1,17 +1,22 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import '../../shared/widgets/shiori_panel.dart';
+
 import '../../app/theme/shiori_theme.dart';
 import '../../domain/contracts/contracts.dart';
 import '../../domain/models/models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/capabilities.dart';
+import '../../shared/window_layout.dart';
 import '../../shared/widgets/book_cover.dart';
 import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
+import '../../shared/widgets/desktop_menu.dart';
 import '../../shared/widgets/shiori_menu.dart';
+import '../../shared/widgets/shiori_panel.dart';
 import '../../shared/widgets/state_views.dart';
 import 'desktop_shelf.dart';
 import 'shelf_progress.dart';
-import '../../shared/widgets/desktop_menu.dart';
 import '../local_books/local_book_plate.dart';
 import '../local_books/local_reparse_flow.dart';
 import '../local_books/local_reparse_controller.dart';
@@ -43,9 +48,9 @@ class BookshelfView extends StatefulWidget {
   final LocalBookReparse? localReparse;
   final BookBatchActions? batchActions;
 
-  /// The pointer-first shelf: a fixed toolbar over centered content,
-  /// a density-driven grid, a one- or two-column list, and book
-  /// menus on right click, the Menu key and Shift+F10. [showTitle] does not
+  /// The wide shelf: a fixed toolbar over centered content,
+  /// a density-driven grid, a one- or two-column list, and
+  /// book menus on long press, right click, the Menu key and Shift+F10. [showTitle] does not
   /// apply; the toolbar always titles the shelf.
   final bool desktop;
 
@@ -140,7 +145,10 @@ class _BookshelfViewState extends State<BookshelfView> {
     placeholder: FileBookplate(title: book.title),
   );
 
-  void _layoutChanged() => setState(() => _revealed = null);
+  void _layoutChanged() => setState(() {
+    _revealed = null;
+    _lastGrid = null;
+  });
 
   /// The book's actions, shared by the pointer menu and the touch sheet so
   /// both offer the same choices. A null entry separates groups.
@@ -412,7 +420,7 @@ class _BookshelfViewState extends State<BookshelfView> {
       builder: (context, bounds) {
         final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
         final swipeExtent = 148.0 * scale.clamp(1, 1.5);
-        final titleHeight = _grid ? _ShelfGridCard.titleHeight(context) : 0;
+        final titleHeight = _grid ? _ShelfGridCard.titleHeight(context) : 0.0;
         final columns = (bounds.maxWidth / (110 * scale.clamp(1, 1.5)))
             .floor()
             .clamp(2, 6);
@@ -667,24 +675,18 @@ class _BookshelfViewState extends State<BookshelfView> {
                   ShioriSpace.page,
                   ShioriSpace.item + bottomInset,
                 ),
-                sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    crossAxisSpacing: 16,
-                    mainAxisSpacing: 22,
-                    // Cover, the title gap and two title lines at the card style.
-                    mainAxisExtent:
-                        ((bounds.maxWidth -
-                                    2 * ShioriSpace.page -
-                                    (columns - 1) * ShioriSpace.item) /
-                                columns) /
-                            ShioriShape.coverRatio +
-                        _ShelfGridCard.titleGap +
-                        titleHeight +
-                        2,
-                  ),
-                  itemCount: books.length,
-                  itemBuilder: (_, i) => item(i),
+                sliver: _gridBooks(
+                  columns: columns,
+                  card:
+                      (bounds.maxWidth -
+                          2 * ShioriSpace.page -
+                          (columns - 1) * ShioriSpace.item) /
+                      columns,
+                  spacing: ShioriSpace.item,
+                  rowSpacing: 22,
+                  titleHeight: titleHeight,
+                  count: books.length,
+                  item: item,
                 ),
               )
             else if (books.isNotEmpty)
@@ -752,16 +754,19 @@ class _BookshelfViewState extends State<BookshelfView> {
     final strings = AppLocalizations.of(context);
     final books = controller.sorted;
     final scaler = MediaQuery.textScalerOf(context);
+    final touch = ShioriCapabilities.of(context).touchFirst;
+    final short = shortTouchWindow(context);
+    final divider = DesktopLayoutScope.splitOf(context);
     final gutter = desktopShelfGutter(DesktopLayoutScope.widthOf(context));
     final maxFrame = _grid ? ShioriLayout.shelfGrid : ShioriLayout.shelfList;
-    final titleHeight = _grid ? _ShelfGridCard.titleHeight(context) : 0;
+    final titleHeight = _grid ? _ShelfGridCard.titleHeight(context) : 0.0;
 
     return LayoutBuilder(
       builder: (context, bounds) {
         final geometry = desktopContentGeometry(
           availableWidth: bounds.maxWidth,
           gutter: gutter,
-          maxWidth: maxFrame,
+          maxWidth: divider == null ? maxFrame : double.infinity,
         );
         final frame = geometry.contentWidth;
         // Keep the viewport across the Workspace for edge scrollbar and wheel
@@ -770,8 +775,11 @@ class _BookshelfViewState extends State<BookshelfView> {
           padding: EdgeInsets.symmetric(horizontal: geometry.inset),
           sliver: sliver,
         );
-        final grid = desktopShelfGrid(frame, scaler);
-        final listColumns = desktopShelfListColumns(frame, scaler);
+        final split = DesktopLayoutScope.contentSplitOf(context);
+        final grid = desktopShelfGrid(frame, scaler, touch: touch);
+        final listColumns = split != null
+            ? 2
+            : desktopShelfListColumns(frame, scaler, touch: touch);
 
         Widget item(int index) {
           final book = books[index].snapshot;
@@ -785,6 +793,7 @@ class _BookshelfViewState extends State<BookshelfView> {
               selected: _selecting
                   ? _batch.selection.selected.contains(book.key)
                   : null,
+              onLongPress: _selecting || !touch ? null : () => _actions(book),
               onMenu: _selecting ? null : (anchor) => _menu(book, anchor),
               cover: cover,
               title: book.title,
@@ -826,6 +835,7 @@ class _BookshelfViewState extends State<BookshelfView> {
           final start = row * listColumns;
           // A pair is one lazy layout unit, but still two books for screen readers.
           return DesktopBookPair(
+            split: split,
             first: IndexedSemantics(index: start, child: item(start)),
             second: start + 1 < books.length
                 ? IndexedSemantics(index: start + 1, child: item(start + 1))
@@ -863,7 +873,9 @@ class _BookshelfViewState extends State<BookshelfView> {
                   if (widget.header case final header?)
                     framed(
                       SliverPadding(
-                        padding: const EdgeInsets.only(bottom: rowGap),
+                        padding: EdgeInsets.only(
+                          bottom: short ? ShioriSpace.small : rowGap,
+                        ),
                         sliver: _headerSliver(header),
                       ),
                     ),
@@ -888,6 +900,17 @@ class _BookshelfViewState extends State<BookshelfView> {
                         child: _empty(strings),
                       ),
                     )
+                  else if (books.isNotEmpty && _grid && split != null)
+                    framed(
+                      _splitGrid(
+                        split,
+                        frame,
+                        scaler,
+                        titleHeight,
+                        books.length,
+                        item,
+                      ),
+                    )
                   else if (books.isNotEmpty && _grid)
                     framed(
                       SliverPadding(
@@ -898,22 +921,14 @@ class _BookshelfViewState extends State<BookshelfView> {
                         // Capped cards leave the spare width at the end.
                         sliver: SliverConstrainedCrossAxis(
                           maxExtent: grid.extent,
-                          sliver: SliverGrid.builder(
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: grid.columns,
-                                  crossAxisSpacing: gap,
-                                  mainAxisSpacing: rowGap,
-                                  // Cover, the title gap, two title lines
-                                  // and rounding slack.
-                                  mainAxisExtent:
-                                      grid.card / ShioriShape.coverRatio +
-                                      _ShelfGridCard.titleGap +
-                                      titleHeight +
-                                      2,
-                                ),
-                            itemCount: books.length,
-                            itemBuilder: (_, i) => item(i),
+                          sliver: _gridBooks(
+                            columns: grid.columns,
+                            card: grid.card,
+                            spacing: shelfGridGap(touch),
+                            rowSpacing: rowGap,
+                            titleHeight: titleHeight,
+                            count: books.length,
+                            item: item,
                           ),
                         ),
                       ),
@@ -937,6 +952,126 @@ class _BookshelfViewState extends State<BookshelfView> {
           ],
         );
       },
+    );
+  }
+
+  Widget _gridBooks({
+    required int columns,
+    required double card,
+    required double spacing,
+    required double rowSpacing,
+    required double titleHeight,
+    required int count,
+    required Widget Function(int) item,
+  }) {
+    final height =
+        card / ShioriShape.coverRatio +
+        _ShelfGridCard.titleGap +
+        titleHeight +
+        2;
+    return _anchoredGrid(
+      columns,
+      height + rowSpacing,
+      SliverGrid.builder(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: spacing,
+          mainAxisSpacing: rowSpacing,
+          mainAxisExtent: height,
+        ),
+        itemCount: count,
+        itemBuilder: (_, index) => item(index),
+      ),
+    );
+  }
+
+  // On a touch resize the same pixel offset can land dozens of books
+  // away. Keep the first visible row's leading book and fractional offset.
+  ({int columns, double stride, double offset})? _lastGrid;
+
+  Widget _anchoredGrid(int columns, double stride, Widget grid) {
+    if (ShioriCapabilities.of(context).pointerFirst) return grid;
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final prior = _lastGrid;
+        _lastGrid = (
+          columns: columns,
+          stride: stride,
+          offset: constraints.scrollOffset,
+        );
+        if (prior != null &&
+            prior.offset > 0 &&
+            (columns != prior.columns || stride != prior.stride)) {
+          final row = prior.offset / prior.stride;
+          final book = row.floor() * prior.columns;
+          final target =
+              constraints.precedingScrollExtent +
+              ((book ~/ columns) + row % 1) * stride;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
+            final position = Scrollable.of(context).position;
+            position.jumpTo(
+              target.clamp(position.minScrollExtent, position.maxScrollExtent),
+            );
+          });
+        }
+        return grid;
+      },
+    );
+  }
+
+  // Both panes use one scroll position and one row-major reading order.
+  // A hinge need not be centered: budget each half independently.
+  Widget _splitGrid(
+    Rect split,
+    double width,
+    TextScaler scaler,
+    double titleHeight,
+    int count,
+    Widget Function(int) item,
+  ) {
+    final left = desktopShelfGrid(split.left, scaler, touch: true);
+    final right = desktopShelfGrid(width - split.right, scaler, touch: true);
+    final card = math.min(left.card, right.card);
+    final columns = left.columns + right.columns;
+    final height =
+        card / ShioriShape.coverRatio +
+        _ShelfGridCard.titleGap +
+        titleHeight +
+        2;
+    Widget pane(int start, int n) => Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: ShioriSpace.item,
+      children: [
+        for (var i = start; i < start + n; i++)
+          SizedBox(
+            width: card,
+            height: height,
+            child: i < count
+                ? IndexedSemantics(index: i, child: item(i))
+                : null,
+          ),
+      ],
+    );
+    return _anchoredGrid(
+      columns,
+      height + rowGap,
+      SliverFixedExtentList.builder(
+        itemExtent: height + rowGap,
+        itemCount: (count + columns - 1) ~/ columns,
+        addSemanticIndexes: false,
+        itemBuilder: (_, row) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: split.left,
+              child: pane(row * columns, left.columns),
+            ),
+            SizedBox(width: split.width),
+            Expanded(child: pane(row * columns + left.columns, right.columns)),
+          ],
+        ),
+      ),
     );
   }
 }

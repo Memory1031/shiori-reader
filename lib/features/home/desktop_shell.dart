@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme/shiori_theme.dart';
+import '../../shared/capabilities.dart';
+import '../../shared/window_layout.dart';
 import '../../shared/widgets/shiori_logo.dart';
+import '../../shared/widgets/shiori_menu.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import 'home_navigation.dart';
 
@@ -125,7 +128,11 @@ class _DesktopShellState extends State<DesktopShell> {
           color: Theme.of(context).scaffoldBackgroundColor,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final layout = shellLayoutFor(constraints.maxWidth);
+              final split = DesktopLayoutScope.splitOf(context);
+              final layout =
+                  DesktopLayoutScope.needsRail(context, constraints.maxWidth)
+                  ? ShellLayout.rail
+                  : shellLayoutFor(constraints.maxWidth);
               final compact = layout == ShellLayout.bar
                   ? widget.compactNavigation?.call(context)
                   : null;
@@ -166,6 +173,7 @@ class _DesktopShellState extends State<DesktopShell> {
                       key: _workspaceHost,
                       child: DesktopLayoutScope(
                         width: constraints.maxWidth,
+                        shelfSplit: split,
                         child: layout == ShellLayout.bar && compact != null
                             ? MediaQuery.removePadding(
                                 context: context,
@@ -229,10 +237,43 @@ class ShellNavigation extends StatelessWidget {
     onPressed: item.onPressed ?? () => onSelect(item.section!),
   );
 
+  // Keep a full tap target for every visible destination. Reserve one for
+  // overflow rather than leaving a clipped icon below the safe area.
+  List<Widget> _shortRail(BuildContext context) {
+    final items = [...groups.expand((g) => g), ...footer];
+    final usable =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewPaddingOf(context).vertical -
+        2 * ShioriSpace.tight;
+    final slots = usable ~/ kMinInteractiveDimension;
+    if (slots >= items.length) return items.map(_item).toList();
+    final shown = (slots - 1).clamp(1, items.length);
+    return [
+      for (final item in items.take(shown)) _item(item),
+      PopupMenuButton<ShellItem>(
+        key: const ValueKey('rail-overflow'),
+        icon: const Icon(Icons.more_horiz),
+        onSelected: (item) =>
+            (item.onPressed ?? () => onSelect(item.section!))(),
+        itemBuilder: (_) => [
+          for (final item in items.skip(shown))
+            ShioriMenuItem(
+              value: item,
+              label: item.label,
+              icon: item.section == selected
+                  ? item.selectedIcon ?? item.icon
+                  : item.icon,
+            ),
+        ],
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final separator = Theme.of(context).colorScheme.outlineVariant;
     final edge = BorderSide(color: separator.withValues(alpha: .7), width: .5);
+    final short = shortTouchWindow(context);
     final Widget content = switch (layout) {
       ShellLayout.bar => SafeArea(
         top: false,
@@ -255,7 +296,7 @@ class ShellNavigation extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (layout == ShellLayout.sidebar)
+              if (!short && layout == ShellLayout.sidebar)
                 const SizedBox(
                   height: 56,
                   child: Padding(
@@ -266,7 +307,7 @@ class ShellNavigation extends StatelessWidget {
                     ),
                   ),
                 )
-              else
+              else if (!short)
                 const SizedBox(height: 56, child: Center(child: ShioriMark())),
               Expanded(
                 child: ListView(
@@ -274,33 +315,36 @@ class ShellNavigation extends StatelessWidget {
                     horizontal: ShioriSpace.medium,
                     vertical: ShioriSpace.tight,
                   ),
-                  children: [
-                    for (final (index, group) in groups.indexed) ...[
-                      if (index > 0)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: ShioriSpace.small,
-                            horizontal: ShioriSpace.small,
-                          ),
-                          child: Divider(height: 1, color: separator),
-                        ),
-                      for (final item in group) _item(item),
-                    ],
-                  ],
+                  children: short
+                      ? _shortRail(context)
+                      : [
+                          for (final (index, group) in groups.indexed) ...[
+                            if (index > 0)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: ShioriSpace.small,
+                                  horizontal: ShioriSpace.small,
+                                ),
+                                child: Divider(height: 1, color: separator),
+                              ),
+                            for (final item in group) _item(item),
+                          ],
+                        ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  ShioriSpace.medium,
-                  ShioriSpace.tight,
-                  ShioriSpace.medium,
-                  ShioriSpace.medium,
+              if (!short)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    ShioriSpace.medium,
+                    ShioriSpace.tight,
+                    ShioriSpace.medium,
+                    ShioriSpace.medium,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [for (final item in footer) _item(item)],
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [for (final item in footer) _item(item)],
-                ),
-              ),
             ],
           ),
         ),
@@ -351,6 +395,7 @@ class _ShellNavigationItem extends StatelessWidget {
     );
     final radius = BorderRadius.circular(ShioriShape.control);
     final labelled = layout == ShellLayout.sidebar;
+    final touch = ShioriCapabilities.of(context).touchFirst;
     Widget body = labelled
         ? Padding(
             padding: const EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
@@ -389,10 +434,15 @@ class _ShellNavigationItem extends StatelessWidget {
     );
     body = switch (layout) {
       ShellLayout.sidebar => ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 42),
+        constraints: BoxConstraints(
+          minHeight: touch ? kMinInteractiveDimension : 42,
+        ),
         child: body,
       ),
-      ShellLayout.rail => SizedBox(height: 44, child: body),
+      ShellLayout.rail => SizedBox(
+        height: touch ? kMinInteractiveDimension : 44,
+        child: body,
+      ),
       ShellLayout.bar => Center(
         child: SizedBox(width: 56, height: 36, child: body),
       ),
@@ -414,7 +464,7 @@ class _ShellNavigationItem extends StatelessWidget {
       );
     }
     return Padding(
-      padding: layout == ShellLayout.bar
+      padding: layout == ShellLayout.bar || shortTouchWindow(context)
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(vertical: 1),
       child: body,

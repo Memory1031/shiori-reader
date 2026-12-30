@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../app/theme/shiori_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/capabilities.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import 'book_batch_actions.dart';
 
@@ -71,7 +72,9 @@ class BookSelectionEntry extends StatelessWidget {
     return compact
         ? IconButton(
             key: const ValueKey('book-multi-select'),
-            style: DesktopLayoutScope.useDesktopPage(context)
+            style:
+                DesktopLayoutScope.useDesktopPage(context) &&
+                    ShioriCapabilities.of(context).pointerFirst
                 ? IconButton.styleFrom(visualDensity: VisualDensity.compact)
                 : null,
             tooltip: l.bookMultiSelect,
@@ -105,7 +108,9 @@ class BookSelectionToolbar extends StatelessWidget {
       title: l.bookSelectedCount(selection.selected.length),
       leading: IconButton(
         key: const ValueKey('book-selection-exit'),
-        style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+        style: ShioriCapabilities.of(context).touchFirst
+            ? null
+            : IconButton.styleFrom(visualDensity: VisualDensity.compact),
         tooltip: l.importCancel,
         onPressed: actions.busy ? null : actions.leave,
         icon: const Icon(Icons.close),

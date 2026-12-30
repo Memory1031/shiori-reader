@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/shiori_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/capabilities.dart';
+import '../../shared/window_layout.dart';
 import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
 import 'detail_sections.dart';
@@ -12,7 +14,7 @@ import 'detail_sections.dart';
 /// width, in a window [window] wide.
 ///
 /// The frame is centered in the available width and capped at
-/// [ShioriLayout.detail]. Two columns need [ShioriLayout.detailColumns]
+/// [ShioriLayout.detail]. Two columns need the input-specific minimum
 /// scaled by the full text scale, so large text falls back to one column
 /// instead of squeezing the side column.
 ({
@@ -23,7 +25,12 @@ import 'detail_sections.dart';
   double side,
   double main,
 })
-desktopDetailLayout(double available, double window, TextScaler scaler) {
+desktopDetailLayout(
+  double available,
+  double window,
+  TextScaler scaler, {
+  bool touch = false,
+}) {
   final gutter = ShioriLayout.gutter(window);
   final geometry = desktopContentGeometry(
     availableWidth: available,
@@ -39,7 +46,10 @@ desktopDetailLayout(double available, double window, TextScaler scaler) {
     gutter: gutter,
     frame: frame,
     inset: geometry.inset,
-    columns: frame >= ShioriLayout.detailColumns * scale,
+    columns:
+        frame >=
+        (touch ? ShioriLayout.touchColumns : ShioriLayout.detailColumns) *
+            scale,
     side: side,
     main: frame - side - ShioriLayout.detailGap,
   );
@@ -167,8 +177,15 @@ class _DesktopDetailState extends State<DesktopDetail> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _coverPart,
-            const SizedBox(height: ShioriSpace.page),
+            if (shortTouchWindow(context))
+              Center(child: SizedBox(width: 96, child: _coverPart))
+            else
+              _coverPart,
+            SizedBox(
+              height: shortTouchWindow(context)
+                  ? ShioriSpace.small
+                  : ShioriSpace.page,
+            ),
             ..._locationPart,
             _readPart,
             const SizedBox(height: ShioriSpace.small),
@@ -249,6 +266,9 @@ class _DesktopDetailState extends State<DesktopDetail> {
             bounds.maxWidth,
             DesktopLayoutScope.widthOf(context),
             MediaQuery.textScalerOf(context),
+            touch:
+                DesktopLayoutScope.useDesktopPage(context) &&
+                ShioriCapabilities.of(context).touchFirst,
           );
           Widget framed(Widget child) =>
               DesktopContentFrame(maxWidth: ShioriLayout.detail, child: child);
@@ -358,15 +378,18 @@ class DesktopDetailBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    final button = ShioriCapabilities.of(context).touchFirst
+        ? kMinInteractiveDimension
+        : slot;
     return DesktopPageToolbar(
       title: AppLocalizations.of(context).novelDetailsTitle,
       leading: canPop
-          ? const SizedBox.square(
-              dimension: slot,
-              child: BackButton(key: ValueKey('detail-back')),
+          ? SizedBox.square(
+              dimension: button,
+              child: const BackButton(key: ValueKey('detail-back')),
             )
           : null,
-      actions: [SizedBox.square(dimension: slot, child: menu)],
+      actions: [SizedBox.square(dimension: button, child: menu)],
     );
   }
 }

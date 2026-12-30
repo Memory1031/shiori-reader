@@ -1,28 +1,32 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import '../../shared/widgets/desktop_menu.dart';
 
 import '../../app/theme/shiori_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../shared/capabilities.dart';
 import '../../shared/widgets/book_list_tile.dart';
 import '../../shared/widgets/desktop_content_frame.dart';
+import '../../shared/widgets/desktop_menu.dart';
 import 'book_selection_widgets.dart';
 import 'shelf_progress.dart';
 
 /// Columns and card width for the desktop shelf grid in [width].
 ///
 /// Columns are added as the frame widens instead of stretching covers: a
-/// card never drops below [minCard] (unless one column is all that fits)
+/// card never drops below the input-specific minimum (unless only one fits)
 /// or grows past [maxCard], and the grid stays left-aligned when capped.
 /// Text size scales covers only up to [maxDensityScale]; titles keep the
 /// full text scale.
 ({int columns, double card, double extent}) desktopShelfGrid(
   double width,
-  TextScaler scaler,
-) {
+  TextScaler scaler, {
+  bool touch = false,
+}) {
+  final gap = shelfGridGap(touch);
   final scale = (scaler.scale(15) / 15).clamp(1.0, maxDensityScale);
-  final min = minCard * scale;
+  // Six touch covers still fit after the 72px rail appears at 840.
+  final min = (touch ? 106.0 : minCard) * scale;
   final columns = math.max(1, ((width + gap) / (min + gap)).floor());
   final card = math.max(
     0.0,
@@ -37,11 +41,20 @@ import 'shelf_progress.dart';
 
 const minCard = 132.0, maxCard = 168.0, gap = 20.0, rowGap = 24.0;
 const maxDensityScale = 1.3;
+double shelfGridGap(bool touch) => touch ? ShioriSpace.item : gap;
 
 /// Use the inset list frame, not the window (which includes the rail/sidebar).
 /// Let larger titles claim more width before allowing the second column.
-int desktopShelfListColumns(double width, TextScaler scaler) =>
-    width >= 960 * math.max(1.0, scaler.scale(15) / 15) ? 2 : 1;
+int desktopShelfListColumns(
+  double width,
+  TextScaler scaler, {
+  bool touch = false,
+}) =>
+    width >=
+        (touch ? ShioriLayout.touchColumns : 960) *
+            math.max(1.0, scaler.scale(15) / 15)
+    ? 2
+    : 1;
 
 /// Only the two visible neighbours share a height. This lets a wrapped title
 /// grow the pair without fixing the height of every other row in the shelf.
@@ -51,9 +64,11 @@ class DesktopBookPair extends StatelessWidget {
     required this.first,
     this.second,
     this.stacked = false,
+    this.split,
   });
 
   final bool stacked;
+  final Rect? split;
   final Widget first;
   final Widget? second;
 
@@ -61,7 +76,10 @@ class DesktopBookPair extends StatelessWidget {
   Widget build(BuildContext context) => Table(
     columnWidths: stacked
         ? const {}
-        : const {1: FixedColumnWidth(ShioriSpace.section)},
+        : {
+            if (split != null) 0: FixedColumnWidth(split!.left),
+            1: FixedColumnWidth(split?.width ?? ShioriSpace.section),
+          },
     defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
     children: stacked
         ? [
@@ -109,9 +127,11 @@ class ShelfLayoutToggle extends StatelessWidget {
         selected: {grid},
         showSelectedIcon: false,
         onSelectionChanged: (value) => layout.value = value.first,
-        style: const ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          padding: WidgetStatePropertyAll(
+        style: ButtonStyle(
+          visualDensity: ShioriCapabilities.of(context).touchFirst
+              ? VisualDensity.standard
+              : VisualDensity.compact,
+          padding: const WidgetStatePropertyAll(
             EdgeInsets.symmetric(horizontal: ShioriSpace.medium),
           ),
         ),
@@ -143,6 +163,10 @@ class DesktopShelfToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final strings = AppLocalizations.of(context);
+    final importWidth = ShioriCapabilities.of(context).touchFirst
+        ? labelledImport *
+              math.max(1.0, MediaQuery.textScalerOf(context).scale(15) / 15)
+        : labelledImport;
     return LayoutBuilder(
       builder: (context, bounds) => DesktopPageToolbar(
         title: strings.homeShelf,
@@ -161,7 +185,7 @@ class DesktopShelfToolbar extends StatelessWidget {
             ShelfLayoutToggle(layout: layout),
           ],
           if (onImport case final onImport?) ...[
-            if (bounds.maxWidth < labelledImport)
+            if (bounds.maxWidth < importWidth)
               IconButton(
                 onPressed: onImport,
                 tooltip: strings.importTitle,
@@ -251,7 +275,9 @@ class _DesktopBookRowState extends State<DesktopBookRow> {
     final more = widget.selected != null
         ? BookSelectionCheck(selected: widget.selected!)
         : SizedBox(
-            width: 40,
+            width: ShioriCapabilities.of(context).touchFirst
+                ? kMinInteractiveDimension
+                : 40,
             child: IconButton(
               key: widget.moreKey,
               tooltip: AppLocalizations.of(context).moreActions,
